@@ -4,6 +4,11 @@ Versions follow `MAJOR.MINOR.PATCH`: a new minor version for new abilities, a pa
 release is tagged in git (`git tag -l`); the running version shows at the bottom of the sidebar.
 
 ## Unreleased
+- **Failed tasks say why in the log:** a task ending in error was logged only as "ended with an error after 188s"
+  (30+ such lines, mostly cloud models); the line now carries the error itself, so Health and `task_trace log` show the
+  cause without opening each trace.
+- **Small UI fixes:** the sign-in page names `data/initial-password.txt` with a forward slash (it showed a Windows
+  backslash on Linux too), and the Expert use page's background glow no longer repeats as faint bands on a tall screen.
 - **browser_open can save a screenshot:** a new optional `screenshot` input saves a JPEG of the opened page in the
   workspace, so a picture can reach the user even from `scripts/tool.mjs`, where each call starts a fresh browser and
   a later `browser_look` found no page. Workspace paths only; sign-in pages are still never captured, and a refused

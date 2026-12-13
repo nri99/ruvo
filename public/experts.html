@@ -32,6 +32,9 @@
     background:
       radial-gradient(ellipse 70% 35% at 50% -10%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 72%),
       var(--bg);
+    /* The glow is sized to the body: on a short page it tiled down the screen as faint bands (2026-12-07). */
+    background-repeat: no-repeat;
+    min-height: 100vh;
     color: var(--fg);
     font: 14px/1.52 'Segoe UI Variable Text', 'Inter', 'Segoe UI', system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;

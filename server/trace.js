@@ -163,7 +163,10 @@ export function createTracer({ dir = TRACE_DIR, getAgent, now = Date.now, log = 
       const file = path.join(dir, day, `${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}-${String(summary.name || 'agent').replace(/[^\w-]+/g, '_').slice(0, 40)}-${String(summary.id).replace(/[^\w-]+/g, '').slice(0, 12)}.json`);
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, JSON.stringify(tr, null, 1));
-      if (summary.status === 'error') log?.warn('task', `${summary.name} (${summary.model}) ended with an error after ${tr.seconds}s`, { trace: `${day}/${path.basename(file, '.json')}` });
+      // With the reason (2026-12-07): the log said only "ended with an error after 188s" for 30+ cloud task failures,
+      // so finding out why meant opening each trace by hand.
+      const reason = [...events].reverse().find((e) => e.type === 'error')?.content;
+      if (summary.status === 'error') log?.warn('task', `${summary.name} (${summary.model}) ended with an error after ${tr.seconds}s${reason ? `: ${clip(reason, 200)}` : ''}`, { trace: `${day}/${path.basename(file, '.json')}` });
       prune(dir, endedAt);
       return file;
     } catch (e) {

@@ -82,9 +82,12 @@ check('a filtered list by another agent name is empty', listTraces({ dir, agent:
 // A failed run is also logged as a warning.
 tracer.observe(sum('running'));
 add({ id: 'e7', ts: t + 10, type: 'user', content: 'second task' });
+add({ id: 'e7b', ts: t + 20, type: 'error', content: 'Provider returned 429: daily quota reached' });
 t += 5000;
 tracer.observe(sum('error'));
 check('a task ending in error is logged with its trace id', logged.some((m) => /ended with an error after 5s/.test(m)), JSON.stringify(logged));
+// The reason goes in the log line (2026-12-07): it used to say only "ended with an error after 188s".
+check('...and with the reason it failed', logged.some((m) => /ended with an error after 5s: Provider returned 429: daily quota reached/.test(m)), JSON.stringify(logged));
 // Old traces are pruned after 30 days.
 fs.mkdirSync(path.join(dir, '2026-10-01'), { recursive: true });
 fs.writeFileSync(path.join(dir, '2026-10-01', 'old.json'), '{}');

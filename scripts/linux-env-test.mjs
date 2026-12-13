@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { toolScriptCommand } from '../server/tools.js';
 import { osReleaseName, lspciGpus, lddMissing, packageManager, linuxLibHint } from '../server/environment.js';
 import { needsHeadless, chromeSandboxBlocked } from '../server/browser.js';
@@ -154,6 +155,14 @@ check('lspci: graphics cards, revision dropped, other devices ignored', () => {
     assert.ok(at > 0 && kill > at, `portFree at ${at}, killOrphanedServers at ${kill}`);
   });
 }
+
+// The sign-in page named data\initial-password.txt with a Windows backslash, also on Linux (seen on test installs,
+// 2026-12-07); the README writes data/initial-password.txt.
+check('sign-in page names the password file with a forward slash (right on Windows and Linux)', () => {
+  const html = fs.readFileSync(fileURLToPath(new URL('../public/login.html', import.meta.url)), 'utf8');
+  assert.match(html, /data\/initial-password\.txt/);
+  assert.doesNotMatch(html, /data\\initial-password/);
+});
 
 if (failed) { console.log(`\n${failed} check(s) failed`); process.exit(1); }
 console.log('\nall checks passed');

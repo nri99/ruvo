@@ -1,4 +1,4 @@
-# Life tasks: ca Ruvo do them today?
+# Life tasks: can Ruvo do them today?
 
 Goal: Ruvo manages the user's whole life. This is a list of tasks the user would plausibly
 hand to it, each rated against what Ruvo can do. First rated 2026-10-09 (commit `55062d3`);

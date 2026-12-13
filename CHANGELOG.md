@@ -4,6 +4,10 @@ Versions follow `MAJOR.MINOR.PATCH`: a new minor version for new abilities, a pa
 release is tagged in git (`git tag -l`); the running version shows at the bottom of the sidebar.
 
 ## Unreleased
+- **browser_open can save a screenshot:** a new optional `screenshot` input saves a JPEG of the opened page in the
+  workspace, so a picture can reach the user even from `scripts/tool.mjs`, where each call starts a fresh browser and
+  a later `browser_look` found no page. Workspace paths only; sign-in pages are still never captured, and a refused
+  screenshot is a note while the page itself still opens (`scripts/browser-screenshot-test.mjs`).
 - **One-line install and a model at setup:** `scripts/install.ps1` (Windows, `irm … | iex`) and `scripts/install.sh`
   (Linux, `curl … | bash`) check Git and Node.js (on Windows they offer winget), get the code, download the browser,
   the engine and a model, then start Ruvo; running one again updates the install. `npm run setup` now offers to

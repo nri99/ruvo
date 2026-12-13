@@ -4,19 +4,35 @@
 // the model sees (scripts/tool-list-test.mjs).
 export default function browserTools(ctx) {
   const { ANSWER_REFUSED, COMMIT_CLICK, NO_FILL, PROFILE_FIELDS, agent, askedBeforeStep, backedAnswer, browserApproval, checkSearchUrl, couponSiteNote, fillForm, fn, formKey, formatTablePages, fs, fullUrl, guardSite, hostOf, inWorkspace, learnSite, memo, notFoundNote, onFilledForm, originals, path, personalField, recordConnectedSite, resolve, saidByUser, searchHint, signInUrl, skipsSiteSearch, track, trackerFor, uploadReport, withBookingDetails } = ctx;
+  // browser_open's screenshot: a JPEG of the opened page saved in the workspace, so a picture can be shown to the
+  // user even from a one-off tool run (scripts/tool.mjs gets a fresh browser per call, so browser_look after it
+  // finds no page). Workspace only; capture() already refuses sign-in pages.
+  const savePageShot = async (name) => {
+    const abs = resolve(String(name).replace(/\.(png|jpe?g|webp)$/i, '') + '.jpg');
+    if (!inWorkspace(abs)) throw new Error(`Screenshot not saved: ${abs} is outside the workspace. Give a file name inside it, e.g. "page.jpg".`);
+    const image = await agent.browser.capture();
+    if (!image) return 'Screenshot not saved: the page did not load.\n\n';
+    await fs.mkdir(path.dirname(abs), { recursive: true });
+    await fs.writeFile(abs, Buffer.from(image, 'base64'));
+    agent.recordFileChange?.({ path: abs, display: path.relative(agent.workspace, abs), created: true, added: 0, removed: 0, diff: `Screenshot of ${agent.browser.page?.url?.() || 'the page'}` });
+    return `Screenshot saved: ${abs}\n\n`;
+  };
   return {
     browser_open: {
       schema: fn('browser_open', 'Open a URL in your interactive browser (visible to the user). Returns the page with numbered interactive elements you can click or type into.', {
         url: { type: 'string', description: 'The URL to open' },
+        screenshot: { type: 'string', description: 'Optional: also save a picture of the opened page to this workspace file (e.g. "house.jpg"), to show the user' },
       }, ['url']),
-      run: async ({ url }) => {
+      run: async ({ url, screenshot }) => {
         // OpenTable: party, date and time from the request go in the link (sites.js withBookingDetails).
         const booking = withBookingDetails(fullUrl(String(url || '')), agent.currentRequest());
         if (booking.note) url = booking.url;
         const skip = skipsSiteSearch(fullUrl(String(url || '')), agent.currentRequest(), memo().typedHosts);
         if (skip) throw new Error(skip);
         const snap = await guardSite(url, () => agent.browser.open(url));
-        return learnSite(notFoundNote(snap) + booking.note + checkSearchUrl(fullUrl(String(url || '')), agent.currentRequest()) + couponSiteNote(fullUrl(String(url || ''))) + searchHint(fullUrl(String(url || ''))) + snap);
+        // A refused screenshot (sign-in page, outside the workspace) is a note: the page itself still opened.
+        const saved = screenshot ? await savePageShot(screenshot).catch((e) => `Screenshot not saved: ${e.message.replace(/^Screenshot not saved: /, '')}\n\n`) : '';
+        return saved + learnSite(notFoundNote(snap) + booking.note + checkSearchUrl(fullUrl(String(url || '')), agent.currentRequest()) + couponSiteNote(fullUrl(String(url || ''))) + searchHint(fullUrl(String(url || ''))) + snap);
       },
     },
 

@@ -31,6 +31,8 @@ export function expandDealSweep(args = {}) {
   if (kind === 'flight') {
     const froms = list(args.from), tos = list(args.to), range = String(args.depart || '').match(RANGE);
     if (froms.length < 2 && tos.length < 2 && !range) return null;
+    if (!froms.length) throw new Error('Flight search needs a departure airport or city (from).');
+    if (!tos.length) throw new Error('Flight search needs a destination (to): give one or more airport codes or cities, e.g. "SFO, OAK, DEN".');
     if (range && args.return && !args.nights) throw new Error('With a date range, give nights (the trip length) instead of return.');
     const places = froms.flatMap((f) => tos.map((t) => [f, t]));
     const dates = range ? spreadDates(range[1], range[2], Math.max(1, Math.floor(MAX / places.length)), Number(args.every_days) || 1) : [args.depart];
@@ -40,6 +42,7 @@ export function expandDealSweep(args = {}) {
   if (kind === 'hotel' || kind === 'stay' || kind === 'rental') {
     const wheres = list(args.where), range = String(args.checkin || '').match(RANGE);
     if (wheres.length < 2 && !range) return null;
+    if (!wheres.length) throw new Error('Hotel search needs a destination (where): give one or more cities or places.');
     const nights = Number(args.nights) || 0;
     if (range && !nights) throw new Error('With a date range, give nights (how many nights to stay).');
     const dates = range ? spreadDates(range[1], range[2], Math.max(1, Math.floor(MAX / Math.max(1, wheres.length))), Number(args.every_days) || 1) : [args.checkin];

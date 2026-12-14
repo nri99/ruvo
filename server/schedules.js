@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { preferredLocalModel } from './modelpick.js';
 import { normalizeDate } from './records.js';
 
 const FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'schedules.json');
@@ -160,6 +161,40 @@ export function removeSchedule(id) {
 
 export function describeSchedule(s) {
   return `- [${s.id}] ${s.kind === 'task' ? 'task' : 'reminder'}: ${s.title} (${s.spec.label}; next ${s.next ? new Date(s.next).toLocaleString() : 'none'})${s.kind === 'task' ? `: ${s.text.slice(0, 120)}` : s.text ? `: ${s.text.slice(0, 120)}` : ''}`;
+}
+
+// Resolves which model a scheduled task should run on without clearing prior output when a pinned
+// cloud model is unavailable (e.g., signed out of ChatGPT). New unpinned schedules fall back local-first.
+export function resolveScheduledRun({ schedule, agentModel = '', fallbackModel = '', cloudBlock = () => '', models = [], tiers = {} } = {}) {
+  const title = schedule?.title || 'Scheduled task';
+  const pinned = String(agentModel || schedule?.model || '').trim();
+  if (pinned) {
+    if (/^cloud:/i.test(pinned)) {
+      const reason = String(cloudBlock(pinned) || '').trim();
+      if (reason) {
+        return {
+          ok: false,
+          model: pinned,
+          reason,
+          error: `Scheduled task "${title}" did not run because its model (${pinned}) is unavailable: ${reason} Sign in again in Settings → Cloud models, or switch this agent's model (for example to Best available or a local model).`,
+        };
+      }
+    }
+    return { ok: true, model: pinned };
+  }
+  const candidate = String(fallbackModel || '').trim();
+  if (candidate && (!/^cloud:/i.test(candidate) || !cloudBlock(candidate))) {
+    return { ok: true, model: candidate };
+  }
+  const local = preferredLocalModel(models, tiers?.everyday);
+  if (local) return { ok: true, model: local, fallbackFrom: candidate || undefined };
+  const reason = candidate ? String(cloudBlock(candidate) || '').trim() : 'No model available';
+  return {
+    ok: false,
+    model: candidate,
+    reason,
+    error: `Scheduled task "${title}" did not run: no usable model is available (${candidate ? `${candidate}: ${reason}` : 'no local or ready cloud model'}).`,
+  };
 }
 
 // Runs due schedules every 30 s. remind(s, lateMs) and runTask(s, lateMs) are supplied by index.js.

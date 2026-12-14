@@ -279,7 +279,12 @@ export async function cachePut(url, { title = '', text = '', kind = '', ttlMs = 
   } catch { /* cache write best-effort */ return false; }
 }
 
-const cacheWords = (query) => [...new Set((String(query || '').toLowerCase().match(/[a-z0-9]{3,}/g) || []))].slice(0, 8);
+const CACHE_STOP = new Set('the and for with from that this into than then its his her their about best most what which when where why how who whom whose was were did does are can will would should could have has had been being some any all one two new top good more much many very just also only like get use used using find make give show tell help need want way ways between latest current overview guide review compare comparison versus really actually list today now year years'.split(' '));
+const cacheWords = (query) => {
+  const all = [...new Set(String(query || '').toLowerCase().match(/[a-z0-9]{3,}/g) || [])];
+  const filtered = all.filter((w) => !CACHE_STOP.has(w) && !/^(?:19|20)\d\d$/.test(w));
+  return (filtered.length ? filtered : all).slice(0, 8);
+};
 
 // Expands query terms with technical synonym clusters so paraphrased passages still retrieve from FTS5.
 export function expandQuerySynonyms(query) {

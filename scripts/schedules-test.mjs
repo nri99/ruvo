@@ -1,6 +1,6 @@
 // Offline unit + planted-bug tests for server/schedules.js (natural-language schedule parsing & nextRun).
 // Run: node scripts/schedules-test.mjs
-import { parseWhen, nextRun, describeSchedule } from '../server/schedules.js';
+import { parseWhen, nextRun, describeSchedule, resolveScheduledRun } from '../server/schedules.js';
 
 let failed = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${info && !ok ? ` (${info})` : ''}`); if (!ok) failed++; };
@@ -117,6 +117,61 @@ check('every year without a date throws', throws(() => parseWhen('yearly at 9am'
   const dRem = describeSchedule({ id: 'def', kind: 'reminder', title: 'Dentist', text: '', spec: { label: 'once' }, next: null });
   check('describeSchedule formats tasks and reminders with/without next',
     dTask.includes('[abc] task: Daily News') && dTask.includes('Check headlines') && dRem.includes('[def] reminder: Dentist') && dRem.includes('next none'));
+}
+
+// resolveScheduledRun: pinned blocked cloud model vs unpinned local fallback
+{
+  const blockFn = (m) => (m.startsWith('cloud:chatgpt/') ? 'Not signed in with ChatGPT: use Continue with ChatGPT in Settings → Cloud models.' : '');
+  const pinnedBlocked = resolveScheduledRun?.({
+    schedule: { title: 'Daily Bounty & Paid Gig Scout' },
+    agentModel: 'cloud:chatgpt/gpt-6.1-terra',
+    fallbackModel: 'Qwen3.5-9B-IQ4_XS',
+    cloudBlock: blockFn,
+    models: [{ name: 'Qwen3.5-9B-IQ4_XS', tools: true }, { name: 'cloud:google/gemini-3.8-flash', tools: true }],
+    tiers: { everyday: 'Qwen3.5-9B-IQ4_XS' },
+  });
+  check('pinned blocked cloud:chatgpt schedule fails clearly without switching cloud providers',
+    pinnedBlocked?.ok === false
+    && pinnedBlocked.model === 'cloud:chatgpt/gpt-6.1-terra'
+    && /Daily Bounty & Paid Gig Scout/.test(pinnedBlocked.error)
+    && /cloud:chatgpt\/gpt-6\.1-terra/.test(pinnedBlocked.error)
+    && /Not signed in with ChatGPT/.test(pinnedBlocked.error)
+    && /Settings → Cloud models/.test(pinnedBlocked.error),
+    JSON.stringify(pinnedBlocked));
+
+  const unpinnedLocalFallback = resolveScheduledRun?.({
+    schedule: { title: 'Morning Brief' },
+    agentModel: '',
+    fallbackModel: 'cloud:chatgpt/gpt-6.1-terra',
+    cloudBlock: blockFn,
+    models: [{ name: 'cloud:google/gemini-3.8-flash', tools: true }, { name: 'Qwen3.5-9B-IQ4_XS', tools: true }],
+    tiers: { everyday: 'Qwen3.5-9B-IQ4_XS' },
+  });
+  check('unpinned new schedule falls back to local model (never another cloud model) when last agent is blocked cloud',
+    unpinnedLocalFallback?.ok === true && unpinnedLocalFallback.model === 'Qwen3.5-9B-IQ4_XS',
+    JSON.stringify(unpinnedLocalFallback));
+
+  const unpinnedNoModels = resolveScheduledRun?.({
+    schedule: { title: 'Morning Brief' },
+    agentModel: '',
+    fallbackModel: 'cloud:chatgpt/gpt-6.1-terra',
+    cloudBlock: blockFn,
+    models: [{ name: 'cloud:google/gemini-3.8-flash', tools: true }],
+    tiers: {},
+  });
+  check('unpinned schedule with blocked cloud and no local model fails clearly',
+    unpinnedNoModels?.ok === false && /no usable model/i.test(unpinnedNoModels.error),
+    JSON.stringify(unpinnedNoModels));
+
+  const readyCloud = resolveScheduledRun?.({
+    schedule: { title: 'Ready Scout' },
+    agentModel: 'cloud:google/gemini-3.8-flash',
+    cloudBlock: blockFn,
+    models: [{ name: 'Qwen3.5-9B-IQ4_XS', tools: true }],
+  });
+  check('ready pinned cloud model runs as configured',
+    readyCloud?.ok === true && readyCloud.model === 'cloud:google/gemini-3.8-flash',
+    JSON.stringify(readyCloud));
 }
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');

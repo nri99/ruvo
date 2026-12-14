@@ -17,7 +17,7 @@ import { connectEmail, disconnectEmail, emailStatus } from './email.js';
 import { serverCodeHash } from './codehash.js';
 import { checkInbox, loadWatchState, resetEmailWatch, setEmailWatch, startEmailWatcher } from './emailwatch.js';
 import { addSubscription, pushDevices, pushPublicKey, removeSubscription, sendPush } from './push.js';
-import { loadSchedules, removeSchedule, startScheduler, updateSchedule } from './schedules.js';
+import { loadSchedules, removeSchedule, resolveScheduledRun, startScheduler, updateSchedule } from './schedules.js';
 import { stripToolStatusComments } from './toolstatus.js';
 import { resumable } from './resume.js';
 import { browserOpenCommand, portFree } from './startupcheck.js';
@@ -1215,17 +1215,34 @@ startScheduler({
     hub.notify({ agentId: s.agentId || undefined, title: `Reminder: ${s.title}`, body: `${s.text || s.title}${missed}`, tag: `schedule-${s.id}` });
     hub.broadcastSchedules();
   },
-  runTask(s) {
+  async runTask(s) {
     let a = agents.get(s.agentId);
+    const { cloudBlock } = await import('./cloud.js');
+    const fallbackModel = [...agents.values()].at(-1)?.model || '';
+    const models = a ? [] : await listModels().catch(failed('schedule:models', []));
+    const plan = resolveScheduledRun({ schedule: s, agentModel: a?.model || '', fallbackModel, cloudBlock, models, tiers: settings.tiers });
+    if (!plan.ok) {
+      log.warn('schedule', plan.error);
+      if (a) {
+        a.addEvent({ type: 'error', content: plan.error });
+        a.setStatus('error');
+      }
+      hub.notify({ agentId: a?.id, title: `${s.title} failed`, body: plan.error.slice(0, 240), tag: a ? `agent-${a.id}` : `schedule-${s.id}` });
+      hub.broadcastSchedules();
+      return;
+    }
     if (!a) {
-      a = hub.createAgent({ name: s.title, model: s.model || [...agents.values()].at(-1)?.model, role: s.role || 'general' });
+      a = hub.createAgent({ name: s.title, model: plan.model, role: s.role || 'general' });
       updateSchedule(s.id, { agentId: a.id });
     }
     // The final answer is what reaches the user's phone: a test run once ended on where it saved a file.
     const text = `[Scheduled task "${s.title}", ${new Date().toLocaleString()}. The user isn't watching: your final answer is sent to their phone, so put the result itself in it, short. Save files only if the instructions ask.]\n${s.text}`;
     if (a.status === 'running' || a.status === 'waiting') { a.send(text); return; } // still busy: runs next
     a.clear();
-    a.waitForIdle().then(({ status, answer }) => hub.broadcast({ type: 'alert', agentId: a.id, title: `${s.title}${status === 'error' ? ' failed' : ''}`, body: stripToolStatusComments(answer).replace(/[#*_`>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240), tag: `agent-${a.id}` }));
+    a.waitForIdle().then(({ status, answer, error }) => {
+      const summary = status === 'error' && error ? error : answer;
+      hub.broadcast({ type: 'alert', agentId: a.id, title: `${s.title}${status === 'error' ? ' failed' : ''}`, body: stripToolStatusComments(summary).replace(/[#*_`>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240), tag: `agent-${a.id}` });
+    });
     a.send(text);
     hub.broadcastSchedules();
   },

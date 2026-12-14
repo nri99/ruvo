@@ -75,13 +75,16 @@ export function autoWorkhorseOrder(order) {
   return order.map((n, i) => ({ n, r: rank(n, i) })).sort((a, b) => b.r - a.r).map((x) => x.n);
 }
 
+export const isToolsOnlyModel = (name) => /(?:^|\/)toolcall(?::|$)/i.test(String(name || ''));
+export const isToolsOnlyError = (err) => /requires a non-empty ['"]?tools['"]? array|can only respond with a tool choice/i.test(String(err?.message || err || ''));
+
 // The order to try: ChatGPT models first (the owner's plan, no per-token cost; its catalog lists the best first), then
 // other cloud models by generation (gemini-4 before 3.8), small and special-purpose ones last; models sitting out skipped.
 export function autoOrder(names, { now = Date.now(), cooldown = autoCooldown } = {}) {
   const stripParams = (s) => String(s).replace(/^cloud:[^/]+\//, '').replace(/\b\d+(?:\.\d+)?\s*[x×]\s*\d+(?:\.\d+)?[bB]\b/g, '').replace(/(?<![a-z0-9])\d+(?:\.\d+)?[bB]\b/g, '').replace(/[-_]\d+(?:\.\d+)?[bB](?=$|[-_:/])/g, '');
   const gen = (n) => Number((stripParams(n).match(/(\d+(?:\.\d+)?)/) || [0, 0])[1]);
   const rank = (n, i) => (/^cloud:chatgpt\//.test(n) ? 10000 - i : gen(n) * 10 - (WEAK.test(n) ? 1000 : 0) - (/latest/i.test(n) ? 50 : 0));
-  return names.map((n, i) => ({ n, r: rank(n, i), i })).filter((x) => !(cooldown.get(x.n) > now)).sort((a, b) => b.r - a.r || a.i - b.i).map((x) => x.n);
+  return names.filter((n) => !isToolsOnlyModel(n)).map((n, i) => ({ n, r: rank(n, i), i })).filter((x) => !(cooldown.get(x.n) > now)).sort((a, b) => b.r - a.r || a.i - b.i).map((x) => x.n);
 }
 export const autoFallbackLocals = (role, firstLocal, tiers = settings.tiers) => [...new Set([role && tiers?.[role], tiers?.everyday, firstLocal].filter((m) => m && !isCloudModel(m)))];
 
@@ -116,7 +119,7 @@ async function chatAuto(args) {
       last = err;
       if (args.cacheKey && autoSticky.get(args.cacheKey) === model) autoSticky.delete(args.cacheKey);
       if (/^cloud:/.test(model)) {
-        const until = Date.now() + (['quota', 'auth', 'gone', 'blocked'].includes(err.kind) ? 3600000 : 600000);
+        const until = Date.now() + (['quota', 'auth', 'gone', 'blocked', 'tools_only'].includes(err.kind) ? 3600000 : 600000);
         autoCooldown.set(model, until);
         const prov = providerOf(model);
         if (prov) provFails.set(prov, (provFails.get(prov) || 0) + 1);
@@ -275,8 +278,15 @@ export async function chat({ model, vision, requestedCtx, buildMessages, tools, 
     const opts = Array.isArray(retryWaits) || timeoutMs
       ? { ...(Array.isArray(retryWaits) ? { waits: retryWaits } : {}), ...(timeoutMs ? { timeoutMs } : {}) }
       : undefined;
-    const result = await chatCloud({ model, messages: buildMessages(requestedCtx || 128000), tools, signal, onThinking, onContent, onStatus, effort, cacheKey }, opts);
-    return { ...result, engine: 'cloud', ctx: requestedCtx || 128000 };
+    try {
+      const result = await chatCloud({ model, messages: buildMessages(requestedCtx || 128000), tools, signal, onThinking, onContent, onStatus, effort, cacheKey }, opts);
+      return { ...result, engine: 'cloud', ctx: requestedCtx || 128000 };
+    } catch (err) {
+      if (isToolsOnlyError(err)) {
+        throw Object.assign(new Error(`${model.replace(/^cloud:[^/]+\//, '')} is a tool-call-only model and cannot reply without tools (it requires a non-empty 'tools' array and only outputs tool calls). Switch this agent to a general chat model in its settings.`), { kind: 'tools_only', cause: err });
+      }
+      throw err;
+    }
   }
   const sampling = samplingFor(model, think);
   const m = settings.engine === 'llamacpp' ? (await listLlamaModels()).find((x) => x.name === model) : null;

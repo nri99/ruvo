@@ -49,7 +49,7 @@ try {
   // End-to-end deepResearch pre-check leaves unrelated cache out when webcache has off-topic entries
   const oldData = process.env.AGENT_STUDIO_DATA;
   process.env.AGENT_STUDIO_DATA = tmpDir;
-  const { cachePut, closeWebCache } = await import('../server/webcache.js');
+  const { cachePut, cacheSearchPassages, closeWebCache } = await import('../server/webcache.js');
   await cachePut(denverHit.url, { title: denverHit.title, text: denverHit.text });
   const dossier = await deepResearch({
     question: llmQuestion,
@@ -58,11 +58,67 @@ try {
     search: async () => '1. Qwen3.5 9B\n   https://ollama.com/library/qwen3.5:9b\n   Qwen3.5 9B Q4_K_M weights and RX 6650 XT compatibility\n',
     read: async () => 'URL: https://ollama.com/library/qwen3.5:9b\nTitle: Qwen3.5 9B\nQwen3.5 9B Q4_K_M weights are 5.6GB and run locally on AMD Radeon GPUs.',
   });
+  check('deepResearch dossier never includes unrelated cached Visit Denver page',
+    !dossier.includes('visitdenver.com') && dossier.includes('ollama.com/library/qwen3.5:9b'));
+
+  // Regression: money/monetization cached pages must NOT pass topical gate or pollute Rust tools queries
+  const moneyPages = [
+    {
+      url: 'https://vanja.io/one-person-company/',
+      title: 'Indie Hacking in the AI Era: Odds, 10 Routes, a 90-Day Plan',
+      text: 'How solo developers build open source developer tools, monetize products online, and ship new code projects for steady passive income and revenue.',
+    },
+    {
+      url: 'https://www.indiehackers.com/post/maintaining-open-source-projects-that-millions-use-62997ab10c',
+      title: 'Maintaining open-source projects that millions use - Indie Hackers',
+      text: 'Tips for developers maintaining open source tools and software projects, sponsorships, consulting revenue, and sustainable funding.',
+    },
+    {
+      url: 'https://www.remogrid.com/blog/online-income/how-to-monetize-a-github-profile-2026',
+      title: 'How Developers Monetize GitHub in 2026: Sponsors, Bounties & SaaS Starters',
+      text: 'Developers can monetize GitHub repositories and open source CLI tools through sponsors, paid licenses, SaaS starters, and bounty platforms.',
+    },
+    {
+      url: 'https://www.reo.dev/blog/monetize-open-source-software',
+      title: 'How to Monetize Open Source Software: 7 Strategies (2026)',
+      text: 'Strategies to monetize open source software projects and developer tools on GitHub without alienating the community.',
+    },
+  ];
+  const rustQuery = 'What are the best new open source Rust tools for developers?';
+  const rustCliQuery = 'open source Rust CLI tools for developers on GitHub';
+  check('isCachePassageRelevant rejects money/monetization cached pages on Rust tools queries',
+    moneyPages.every((p) => !isCachePassageRelevant(rustQuery, p) && !isCachePassageRelevant(rustCliQuery, p)),
+    JSON.stringify(moneyPages.filter((p) => isCachePassageRelevant(rustQuery, p) || isCachePassageRelevant(rustCliQuery, p)).map((p) => p.url)));
+
+  const rustPage = {
+    url: 'https://rustystars.dev/categories/system-tools',
+    title: 'System tools: Rust repos',
+    text: 'Curated directory of new open source Rust CLI and system tools for developers, including ripgrep, fd, bat, eza, zoxide, and Windows utilities.',
+  };
+  check('isCachePassageRelevant accepts genuine Rust tools cached page',
+    isCachePassageRelevant(rustQuery, rustPage) === true && isCachePassageRelevant(rustCliQuery, rustPage) === true);
+
+  for (const p of moneyPages) await cachePut(p.url, { title: p.title, text: p.text });
+  await cachePut(rustPage.url, { title: rustPage.title, text: rustPage.text });
+  const fillerLeadQuery = 'What are some of the best new open source Rust CLI tools for developers?';
+  const rustHits = await cacheSearchPassages(fillerLeadQuery, { limit: 5 });
+  check('cacheSearchPassages skips stopwords so trailing "Rust CLI" matches Rust page first',
+    rustHits.length > 0 && rustHits[0].url === rustPage.url,
+    JSON.stringify(rustHits.map((h) => h.url)));
+
+  const rustDossier = await deepResearch({
+    question: fillerLeadQuery,
+    queries: ['new open source Rust CLI tools'],
+    maxSources: 1,
+    search: async () => '1. Awesome Rust CLI\n   https://rust-cli.example.test/list\n   Rust CLI tools overview\n',
+    read: async () => 'URL: https://rust-cli.example.test/list\nTitle: Awesome Rust CLI\nPopular Rust CLI tools include ripgrep, fd, bat, and delta.',
+  });
   closeWebCache();
   if (oldData === undefined) delete process.env.AGENT_STUDIO_DATA;
   else process.env.AGENT_STUDIO_DATA = oldData;
-  check('deepResearch dossier never includes unrelated cached Visit Denver page',
-    !dossier.includes('visitdenver.com') && dossier.includes('ollama.com/library/qwen3.5:9b'));
+  check('deepResearch Rust dossier does not recall unrelated money/monetization cached pages',
+    moneyPages.every((p) => !rustDossier.includes(p.url)) && rustDossier.includes('rust-cli.example.test/list'),
+    rustDossier.slice(0, 400));
 
   // 3. environment.js GPU VRAM parser & model dir discovery
   const { discoverModelDirs, environmentText, parseGpuVramOutput } = await import('../server/environment.js');

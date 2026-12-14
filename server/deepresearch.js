@@ -479,7 +479,8 @@ function cleanPageText(pageText) {
     .trim();
 }
 
-const CACHE_RELEVANCE_STOP = new Set('who whom whose what which when where why how was were did does is are the and for with from that this into than then its his her their about best most compare comparison vs between latest current overview guide review exist supports support local official verifiable verifiably released general identify actual exact find check give using available right late early distinguish measured hypothetical options option system speculative speculate source sources information details concrete recommend recommendations fit run fast'.split(' '));
+const CACHE_RELEVANCE_STOP = new Set('who whom whose what which when where why how was were did does is are the and for with from that this into than then its his her their about best most compare comparison vs between latest current overview guide review exist supports support local official verifiable verifiably released general identify actual exact find check give using available right late early distinguish measured hypothetical options option system speculative speculate source sources information details concrete recommend recommendations fit run fast new open free tool tools developer developers dev software project projects app apps code build make work working way ways good top popular real people use used help need want can will would should could like more much many some any all one two year years time day days list great modern useful worth actually really online web site sites page pages article post blog github repo repos data file files get getting set just also only very well high low small large big simple easy quick full main key major common different other various several based built written made running explain describe summarize analyze evaluate'.split(' '));
+const ANCHOR_DATE_WORDS = new Set('january february march april may june july august september october november december monday tuesday wednesday thursday friday saturday sunday'.split(' '));
 
 // Strict topical gate for cache pre-check so unrelated pages stored from earlier tasks never pollute a new research dossier.
 export function isCachePassageRelevant(question, passage) {
@@ -487,7 +488,8 @@ export function isCachePassageRelevant(question, passage) {
   const url = String(passage?.url || '');
   const title = String(passage?.title || '');
   if (!url || !/^https?:\/\//i.test(url) || body.length < 80) return false;
-  const rawTerms = [...new Set((String(question || '').toLowerCase().match(/[a-z0-9][a-z0-9-]{2,}/g) || []))];
+  const qStr = String(question || '');
+  const rawTerms = [...new Set((qStr.toLowerCase().match(/[a-z0-9][a-z0-9-]{2,}/g) || []))];
   const topical = rawTerms
     .filter((w) => w.length >= 3 && !/^(?:19|20)\d\d$/.test(w) && !CACHE_RELEVANCE_STOP.has(w))
     .slice(0, 12);
@@ -495,14 +497,29 @@ export function isCachePassageRelevant(question, passage) {
   const titleUrl = `${title} ${url}`.toLowerCase();
   const hay = `${title} ${body}`.toLowerCase();
   const hasTerm = (target, t) => {
-    const esc = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(`(?:^|[^a-z0-9])${esc}`, 'i').test(target);
+    const stem = t.length >= 4 && t.endsWith('s') && !/(ss|us|is)$/i.test(t) ? t.slice(0, -1) : t;
+    const esc = stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?:^|[^a-z0-9])${esc}(?:s|es)?(?=$|[^a-z0-9])`, 'i').test(target);
   };
+  const anchors = [];
+  for (const m of qStr.matchAll(/\b([A-Za-z][A-Za-z0-9-]{2,})\b/g)) {
+    const tok = m[1];
+    const low = tok.toLowerCase();
+    if (CACHE_RELEVANCE_STOP.has(low) || ANCHOR_DATE_WORDS.has(low)) continue;
+    const isAllCapsOrCamel = /^[A-Z0-9-]{3,}$/.test(tok) || /[a-z][A-Z]/.test(tok);
+    const isCapitalizedMidSentence = m.index > 0 && /^[A-Z]/.test(tok);
+    if ((isAllCapsOrCamel || isCapitalizedMidSentence) && !anchors.includes(low)) anchors.push(low);
+  }
+  if (anchors.length) {
+    const anchorHits = anchors.filter((a) => hasTerm(hay, a)).length;
+    const needAnchors = anchors.length <= 2 ? anchors.length : Math.ceil(anchors.length * 0.5);
+    if (anchorHits < needAnchors) return false;
+  }
   const bodyTitleHits = topical.filter((t) => hasTerm(hay, t)).length;
   const titleUrlHits = topical.filter((t) => hasTerm(titleUrl, t)).length;
-  const need = topical.length >= 3 ? Math.max(3, Math.min(4, Math.ceil(topical.length * 0.45))) : Math.min(2, topical.length);
-  if (bodyTitleHits < need) return false;
-  return titleUrlHits >= 1 || bodyTitleHits >= Math.ceil(topical.length * 0.6);
+  if (titleUrlHits < 1) return false;
+  const need = topical.length <= 2 ? topical.length : Math.max(3, Math.ceil(topical.length * 0.5));
+  return bodyTitleHits >= need;
 }
 
 // Keeps only clean text, dates/numbers, and top matching passages from a read result.

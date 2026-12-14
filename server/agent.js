@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { capabilities, chat, clearAutoSticky, fastModelFor, planModelFor, reviewModelFor, settings, tierModelFor } from './llm.js';
+import { capabilities, chat, clearAutoSticky, fastModelFor, isToolsOnlyError, isToolsOnlyModel, planModelFor, reviewModelFor, settings, tierModelFor } from './llm.js';
 import { withTape } from './tape.js';
 import { modelCorrection } from './llamacpp.js';
 import { createTools, customTools } from './tools.js';
@@ -65,6 +65,18 @@ export function canSkipExpertForVerifiedResearch({ deepResearch, claims, turnCal
 const CLEAN_READONLY_TOOLS = new Set(['lookup', 'weather', 'places', 'directions', 'dates', 'units', 'money', 'web_search', 'fetch_url', 'research', 'travel_agent', 'deal_search', 'security', 'update_plan', 'recall', 'more_tools']);
 const STRUCTURED_DATA_TOOLS = new Set(['lookup', 'weather', 'places', 'directions', 'security', 'travel_agent', 'deal_search']);
 const FAILED_TOOL_OUTPUT_RE = /^(?:error|failed|not run|not read|not dived|couldn't|the user denied|stopped redundant|no results)\b|\bexited with code [1-9]\b/i;
+const FINAL_ANSWER_TOOL = {
+  type: 'function',
+  function: {
+    name: 'final_answer',
+    description: 'Deliver the final plain-text answer to the user when no other tools may be called.',
+    parameters: {
+      type: 'object',
+      properties: { answer: { type: 'string', description: 'The complete final answer for the user.' } },
+      required: ['answer'],
+    },
+  },
+};
 
 // Skips unnecessary local Expert Review VRAM swaps on clean single-turn read-only tasks backed by structured
 // tools (lookup/weather/places/directions/security/travel_agent/deal_search) that pass all deterministic checks.
@@ -881,6 +893,35 @@ export class Agent {
         for (const m of msgs.splice(i, j - i)) { total -= this.msgChars(m); dropped.push(m); }
       }
     }
+    // Last-resort safeguard: if parallel tool outputs in the latest turn alone exceed the context budget,
+    // shorten them (keeping key facts via shortenToolResult, then head-trimming if still over) so the
+    // next model call doesn't crash with context-window overflow. Full copies stay in this.evidence.
+    if (budget > 0 && this.historyChars() > budget * 0.92) {
+      const latestCall = msgs.findLastIndex((m) => m.tool_calls?.length);
+      const latestTools = msgs.slice(latestCall + 1).filter((m) => m.role === 'tool' && typeof m.content === 'string')
+        .sort((a, b) => b.content.length - a.content.length);
+      for (const m of latestTools) {
+        if (this.historyChars() <= budget * COMPACT_LOW) break;
+        if (m.content.length > 1500 && !m.shortened) {
+          const s = shortenToolResult(m.content);
+          if (s.length < m.content.length) { m.content = s; m.shortened = true; }
+        }
+      }
+      if (this.historyChars() > budget * 0.92) {
+        const perToolFloor = Math.max(400, Math.floor((budget * 0.75) / Math.max(1, latestTools.length)));
+        for (const m of latestTools.sort((a, b) => b.content.length - a.content.length)) {
+          const excess = this.historyChars() - Math.floor(budget * 0.88);
+          if (excess <= 0) break;
+          if (m.content.length <= perToolFloor) continue;
+          const keep = Math.max(perToolFloor, m.content.length - excess - 64);
+          if (keep < m.content.length) {
+            const cut = m.content.length - keep;
+            m.content = `${m.content.slice(0, keep)}\n[... ${cut} characters trimmed to fit context window]`;
+            m.compacted = true;
+          }
+        }
+      }
+    }
     return { before, dropped };
   }
 
@@ -1206,9 +1247,13 @@ export class Agent {
 
   // One short, tool-free model call (lessons, corrections). Returns the reply text.
   async quickChat(system, user, timeoutMs = 120000) {
+    const model = fastModelFor(this.model, this.role);
+    if (isToolsOnlyModel(model) || this.toolsOnlyModel) {
+      throw Object.assign(new Error('Tool-call-only model cannot run tool-less helper prompts.'), { kind: 'tools_only' });
+    }
     let reply = '';
     await chat({
-      model: fastModelFor(this.model, this.role),
+      model,
       vision: this.visionEnabled(),
       requestedCtx: this.numCtx || undefined,
       buildMessages: () => [{ role: 'system', content: system }, { role: 'user', content: user }],
@@ -1423,7 +1468,8 @@ export class Agent {
         this.addEvent({ type: 'error', content: err.message });
         this.setStatus('error');
       }
-      for (const resolve of this.idleWaiters.splice(0)) resolve({ status: this.status, answer: '(no answer)' });
+      const preStepErr = err.name === 'AbortError' || abort.signal.aborted ? '' : err.message;
+      for (const resolve of this.idleWaiters.splice(0)) resolve({ status: this.status, answer: '(no answer)', ...(preStepErr ? { error: preStepErr } : {}) });
       return;
     }
     this.taskMemo = null; // repeated searches/page reads are tracked per task
@@ -1571,16 +1617,20 @@ export class Agent {
           await readOwnItems(this, abort.signal);
         }
         // The tool list stays during the wrap-up (changing it would invalidate the prompt cache);
-        // only if the model then answers with nothing are tools removed.
+        // only if the model then answers with nothing are tools removed. Tools-only models still
+        // receive a synthetic final_answer tool so providers that reject empty tools arrays succeed.
+        const activeModel = tierModelFor(this.model, this.role);
         const tools = wrapRetry ? [] : this.activeTools();
         const toolNames = tools.map(([n]) => n);
-        const toolSchemas = tools.map(([, t]) => t.schema);
+        let toolSchemas = tools.length
+          ? tools.map(([, t]) => t.schema)
+          : ((isToolsOnlyModel(activeModel) || this.toolsOnlyModel) ? [FINAL_ANSWER_TOOL] : []);
         const cacheKey = toolNames.join(',');
         if (!this.promptCache || this.promptCache.key !== cacheKey) {
           this.promptCache = { key: cacheKey, prompt: taskPromptMessages(this, toolNames, this.taskContext) };
         }
         const prompt = this.promptCache.prompt;
-        const overhead = prompt.reduce((n, m) => n + m.content.length, 0) + JSON.stringify(toolSchemas).length;
+        let overhead = prompt.reduce((n, m) => n + m.content.length, 0) + JSON.stringify(toolSchemas).length;
         const think = this.caps.thinking && (this.think === 'on' || (this.think === 'auto' && thinkNext));
         this.shrinkOldToolResults(); // old pages down to their facts, in batches (keeps the prompt cache)
         // Cloud models: history kept under ~64K tokens (2026-11-23: a Travel agent re-sent ~48K a step, 1.2M tokens in a
@@ -1590,8 +1640,8 @@ export class Agent {
 
         const ev = this.addEvent({ type: 'assistant', content: '', thinking: '', streaming: true, model: this.model, think });
         const stepStart = Date.now(); // wallSeconds: the whole step, with loading the model and waiting (2026-11-19)
-        const res = await chat({
-          model: tierModelFor(this.model, this.role),
+        const sendStep = (schemas, stepOverhead) => chat({
+          model: activeModel,
           role: this.role,
           preferWorkhorse: this.model === 'auto:best' && consecutiveToolErrors < 2,
           escalate: this.model === 'auto:best' && consecutiveToolErrors >= 2,
@@ -1605,20 +1655,40 @@ export class Agent {
           requestedCtx: this.numCtx || undefined,
           buildMessages: (ctx) => {
             if (this.ctxSize !== ctx) { this.ctxSize = ctx; this.emitSummary(); }
-            this.compactNow(ctx, overhead, wrapUp && !asksForFile(this.currentRequest()) ? 1 : COMPACT_HIGH);
+            this.compactNow(ctx, stepOverhead, wrapUp && !asksForFile(this.currentRequest()) ? 1 : COMPACT_HIGH);
             return [...prompt, ...this.messages.map(({ compacted, notes, groundingUnverified, shortened, ...m }) => m)];
           },
-          tools: toolSchemas,
+          tools: schemas,
           think,
           signal: abort.signal,
           onStatus: (s) => this.setActivity(s),
           onThinking: (t) => this.delta(ev, 'thinking', t),
           onContent: (t) => this.delta(ev, 'content', t),
         });
+        let res;
+        try {
+          res = await sendStep(toolSchemas, overhead);
+        } catch (err) {
+          if (!toolSchemas.length && (err?.kind === 'tools_only' || isToolsOnlyError(err))) {
+            this.toolsOnlyModel = true;
+            toolSchemas = [FINAL_ANSWER_TOOL];
+            overhead = prompt.reduce((n, m) => n + m.content.length, 0) + JSON.stringify(toolSchemas).length;
+            res = await sendStep(toolSchemas, overhead);
+          } else {
+            throw err;
+          }
+        }
         this.calibrate(res.stats, overhead);
 
         let content = res.content;
         let toolCalls = res.tool_calls;
+        if (!tools.length && Array.isArray(toolCalls) && toolCalls.some((c) => c?.function?.name === 'final_answer')) {
+          const fa = toolCalls.find((c) => c?.function?.name === 'final_answer');
+          let args = fa?.function?.arguments ?? {};
+          if (typeof args === 'string') { try { args = JSON.parse(args); } catch { args = {}; } }
+          if (!content.trim() && typeof args?.answer === 'string') content = args.answer;
+          toolCalls = toolCalls.filter((c) => c?.function?.name !== 'final_answer');
+        }
         if (!toolCalls.length && content) {
           toolCalls = parseTextToolCalls(content, toolNames, Object.fromEntries(tools.map(([n, t]) => [n, t.schema?.function?.parameters])));
           for (const c of toolCalls) if (c.bareArgs) { content = content.slice(0, content.lastIndexOf(c.bareArgs)).trim(); delete c.bareArgs; }
@@ -2519,7 +2589,8 @@ export class Agent {
       const body = failed ? (this.events.findLast((e) => e.type === 'error')?.content || '') : (last?.content || '');
       this.hub.push?.({ title: `${this.name} ${failed ? 'stopped with an error' : 'finished'}`, body: plainText(body).slice(0, 240), tag: `agent-${this.id}`, agentId: this.id });
     }
-    for (const resolve of this.idleWaiters.splice(0)) resolve({ status: this.status, answer: last?.content || '(no answer)' });
+    const lastError = this.status === 'error' ? (this.events.findLast((e) => e.type === 'error')?.content || '') : '';
+    for (const resolve of this.idleWaiters.splice(0)) resolve({ status: this.status, answer: last?.content || '(no answer)', ...(lastError ? { error: lastError } : {}) });
     // Remember which lessons this answer relied on, so a rating can confirm or retire them.
     if (last && this.taskContext?.lessonIds?.length) { last.lessonsUsed = this.taskContext.lessonIds; this.touch(); }
     // A task waiting on the user (a question, a sign-in) isn't finished: learning from it now would

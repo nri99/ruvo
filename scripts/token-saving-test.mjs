@@ -71,6 +71,33 @@ const ag2 = new Agent(hub, { name: 'Follow-up test', model: 'x', workspace: fs.m
 ag2.evidence = ['deal_search {}\n2. $361 round trip — Delta, 1 stop, leaves 1:45 PM Saturday, October 2, arrives 6:10 PM, total for 2 travelers: $722 total'];
 const flagged = (txt) => ag2.factClaims(txt).map((c) => c.value).join(' ');
 check('a fare and time read earlier in the chat aren\'t called unsourced', !/\$722|1:45/.test(flagged('Nothing beat the **$722** round trip for two (Delta, leaves 1:45 PM on October 2).')), flagged('Nothing beat the **$722** round trip for two (Delta, leaves 1:45 PM on October 2).'));
+
+// Oversized latest-turn parallel tool results (e.g., 4x 10K deal_search results) must still fit the context window.
+const ag3 = new Agent(hub, { name: 'Parallel overflow test', model: 'x', workspace: fs.mkdtempSync(path.join(tmp, 'ws-')) });
+ag3.charsPerToken = 3.5;
+const bigDeal = (idx) => `Searched 8 combinations, cheapest shown $${300 + idx}\n1. PNS -> CITY${idx}, 2027-01-05 to 2027-01-07: cheapest shown $${300 + idx}\n`
+  + Array.from({ length: 120 }, (_, k) => `Option ${k}: Airline ${idx} $${400 + k} https://flights.example.test/${idx}/${k} extra itinerary filler text`).join('\n');
+const fullDeals = [0, 1, 2, 3].map((i) => bigDeal(i).slice(0, 10000));
+ag3.messages = [
+  { role: 'user', content: 'Find the cheapest travel deals for 2027 from PNS.' },
+  {
+    role: 'assistant',
+    content: '',
+    tool_calls: [0, 1, 2, 3].map((i) => ({ id: `d${i}`, function: { name: 'deal_search', arguments: { to: `CITY${i}` } } })),
+  },
+  ...fullDeals.map((content, i) => ({ role: 'tool', tool_name: 'deal_search', tool_call_id: `d${i}`, content })),
+];
+ag3.evidence = [...fullDeals];
+const testCtx = 16384;
+const testOverhead = 20000;
+const testBudget = (testCtx - 4096) * ag3.charsPerToken - testOverhead;
+ag3.shrink(testCtx, testOverhead, 0.85);
+check('shrink trims oversized latest-turn parallel tool results to fit context budget while keeping facts & full evidence',
+  ag3.historyChars() <= testBudget * 0.92
+  && ag3.messages.filter((m) => m.role === 'tool').every((m) => /cheapest shown \$30\d/.test(m.content))
+  && ag3.evidence.every((e, i) => e === fullDeals[i]),
+  `historyChars=${ag3.historyChars()} budget=${testBudget}`);
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exitCode = failed ? 1 : 0;

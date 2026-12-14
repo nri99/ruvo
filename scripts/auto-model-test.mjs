@@ -170,6 +170,49 @@ check('ChatGPT plan limit switches to the next consented model and skips remaini
   check('hung cloud socket aborts on per-request timeout and fails over cleanly',
     hangRes.content === 'recovered from hang' && hangRes.model === 'cloud:cloudflare/@cf/openai/gpt-oss-120b',
     JSON.stringify(hangRes));
+
+  // Tools-only models (e.g., OpenRouter scaledown/toolcall:free) are excluded from auto:best and give a clear error on tool-less calls.
+  check('isToolsOnlyModel identifies toolcall-only models and leaves normal chat models alone',
+    llm.isToolsOnlyModel?.('cloud:openrouter/scaledown/toolcall:free') === true
+    && llm.isToolsOnlyModel?.('cloud:google/gemini-4-hydrogen') === false
+    && llm.isToolsOnlyModel?.('Qwen3.5-9B-IQ4_XS') === false);
+  check('isToolsOnlyError detects OpenRouter tools-only 400 message',
+    llm.isToolsOnlyError?.(new Error('OpenRouter error 400: "The toolcall model requires a non-empty \'tools\' array; it can only respond with a tool choice"')) === true
+    && llm.isToolsOnlyError?.(new Error('Rate limit exceeded')) === false);
+  const filteredOrder = llm.autoOrder(['cloud:openrouter/scaledown/toolcall:free', 'cloud:google/gemini-3.8-flash'], { cooldown: new Map() });
+  check('autoOrder skips tools-only models in Best available',
+    !filteredOrder.includes('cloud:openrouter/scaledown/toolcall:free') && filteredOrder.includes('cloud:google/gemini-3.8-flash'),
+    JSON.stringify(filteredOrder));
+
+  c.setProvider('openrouter', { name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', keyEnv: 'AUTO_TEST_KEY', models: ['scaledown/toolcall:free'] });
+  c.setConsent('openrouter', true);
+  let directToolsOnlyErr = null;
+  globalThis.fetch = async () => new Response('{"error":{"message":"The toolcall model requires a non-empty \'tools\' array; it can only respond with a tool choice"}}', { status: 400 });
+  try {
+    await llm.chat({ model: 'cloud:openrouter/scaledown/toolcall:free', buildMessages: () => [{ role: 'user', content: 'hi' }] });
+  } catch (e) { directToolsOnlyErr = e; }
+  check('chat throws clear tools_only error when a tools-only model is called without tools',
+    directToolsOnlyErr?.kind === 'tools_only' && /tool-call-only model/i.test(directToolsOnlyErr?.message || ''),
+    String(directToolsOnlyErr?.message || 'no error'));
+
+  // Dynamic tools-only error on an unflagged model name cools it down and fails over in auto:best
+  llm.clearAutoCooldown();
+  llm.clearAutoSticky();
+  c.setProvider('openrouter', { name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', keyEnv: 'AUTO_TEST_KEY', models: ['vendor/router-9b'] });
+  c.setProvider('google', { name: 'Google AI Studio', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', keyEnv: 'AUTO_TEST_KEY', models: ['gemini-3.8-flash'] });
+  c.setConsent('google', true);
+  c.setConsent('cloudflare', false);
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init?.body || '{}');
+    if (String(url).includes('openrouter.ai') && !body.tools?.length) {
+      return new Response('{"error":{"message":"The toolcall model requires a non-empty \'tools\' array; it can only respond with a tool choice"}}', { status: 400 });
+    }
+    return new Response('data: {"choices":[{"delta":{"content":"fallback from tools-only"}}]}\n\ndata: [DONE]\n\n', { status: 200 });
+  };
+  const toolsOnlyFailover = await llm.chat({ model: 'auto:best', cacheKey: 'tools-only-auto', retryWaits: [1], buildMessages: () => [{ role: 'user', content: 'hi' }] });
+  check('auto:best fails over cleanly when a cloud model rejects tool-less calls as tools-only',
+    toolsOnlyFailover.content === 'fallback from tools-only' && toolsOnlyFailover.model === 'cloud:google/gemini-3.8-flash',
+    JSON.stringify(toolsOnlyFailover));
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

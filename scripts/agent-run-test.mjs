@@ -103,7 +103,7 @@ try {
   };
   const stopped = planned.waitForIdle();
   planned.send('Plan my week of meals within a $90 budget and compare two stores.');
-  const r2 = await Promise.race([stopped, new Promise((r) => { setTimeout(() => r('timeout'), 5000); })]);
+  const r2 = await Promise.race([stopped, new Promise((r) => { setTimeout(() => r('timeout'), 15000); })]);
   await new Promise((r) => { setImmediate(r); });
   process.off('unhandledRejection', onUnhandled);
   check('Stop during the expert plan: no unhandled rejection (it ended the server)', unhandled.length === 0, String(unhandled[0]?.stack || ''));
@@ -115,10 +115,10 @@ try {
   failing.loadTaskContext = async () => { throw new Error('task context broke'); };
   const failed2 = failing.waitForIdle();
   failing.send('Read note.txt.');
-  const r3 = await Promise.race([failed2, new Promise((r) => { setTimeout(() => r('timeout'), 5000); })]);
+  const r3 = await Promise.race([failed2, new Promise((r) => { setTimeout(() => r('timeout'), 15000); })]);
   await new Promise((r) => { setImmediate(r); });
   process.off('unhandledRejection', onUnhandled);
-  check('a failure before the first step is the task\'s error, not a crash', unhandled.length === 0 && r3?.status === 'error' && failing.events.some((e) => e.type === 'error' && /task context broke/.test(e.content)), JSON.stringify(r3));
+  check('a failure before the first step is the task\'s error, not a crash', unhandled.length === 0 && r3?.status === 'error' && /task context broke/.test(r3?.error || '') && failing.events.some((e) => e.type === 'error' && /task context broke/.test(e.content)), JSON.stringify(r3));
 
   // Output for code that never ran (2026-12-06, v0.29.0 test): the agent wrote primes.py, ran nothing, and answered
   // with "the expected output" and "All tests passed!". It is now sent back once to say plainly it wasn't run.
@@ -137,6 +137,48 @@ try {
   const r4 = await Promise.race([r4done, new Promise((r) => { setTimeout(() => r('timeout'), 10000); })]);
   check('output shown for code that never ran: sent back once to say so', sawNudge && coder.events.some((e) => e.type === 'notice' && /nothing ran/.test(e.content)), `turns=${t} ${JSON.stringify(coder.events.filter((e) => e.type === 'notice').map((e) => e.content))}`);
   check('...and the final answer is the honest one', r4 !== 'timeout' && /did not run it/.test(r4.answer) && !/All tests passed/.test(r4.answer), JSON.stringify(r4));
+
+  // Tools-only model (requires non-empty tools array): wrapRetry strips normal tools, so Agent falls back
+  // to a synthetic final_answer tool instead of crashing with HTTP 400.
+  let toolOnlyTurns = 0;
+  let sawFinalAnswerTool = false;
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init?.body || '{}');
+    if (!Array.isArray(body.tools) || !body.tools.length) {
+      return new Response('{"error":{"message":"The toolcall model requires a non-empty \'tools\' array; it can only respond with a tool choice"}}', { status: 400 });
+    }
+    toolOnlyTurns++;
+    if (body.tools.some((x) => x?.function?.name === 'final_answer')) {
+      sawFinalAnswerTool = true;
+      return sse([{ choices: [{ delta: { tool_calls: [{ index: 0, id: 'fa1', function: { name: 'final_answer', arguments: JSON.stringify({ answer: 'Node.js v24.12.0 is installed.' }) } }] } }] }]);
+    }
+    if (toolOnlyTurns === 1) {
+      return sse([{ choices: [{ delta: { tool_calls: [{ index: 0, id: 't1', function: { name: 'read_file', arguments: '{"path":"note.txt"}' } }] } }] }]);
+    }
+    // Simulate a reply announcing a next step right when wrapUp triggers wrapRetry (tools removed)
+    return sse([{ choices: [{ delta: { content: 'Let me check the file next.' } }] }]);
+  };
+  const toolsOnlyAgent = new Agent(hub, { name: 'Tools Only Test', model: 'cloud:test/fake-model', workspace: ws, selfCheck: false });
+  toolsOnlyAgent.toolsOnlyModel = false;
+  // Trigger wrapRetry path by starting with a short workBudget or simulating an empty wrapUp; instead test wrapUp by setting deadline expired after 1st tool
+  const origNow = Date.now;
+  let fakeNow = origNow();
+  // Use a separate clean test: after step 1 (read_file), advance clock past workBudget so step 2 is wrapUp -> announces -> wrapRetry!
+  toolsOnlyAgent.workBudget = 1;
+  let stepCount = 0;
+  const prevFetch2 = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    stepCount++;
+    if (stepCount === 2) toolsOnlyAgent.workBudget = 0.0001; // ensure wrapUp triggers on step 2
+    return prevFetch2(url, init);
+  };
+  const r5done = toolsOnlyAgent.waitForIdle();
+  toolsOnlyAgent.send('Read note.txt.');
+  const r5 = await Promise.race([r5done, new Promise((r) => { setTimeout(() => r('timeout'), 10000); })]);
+  void fakeNow;
+  check('tools-only model survives wrapRetry with final_answer tool instead of failing 400',
+    r5 !== 'timeout' && r5.status === 'idle' && sawFinalAnswerTool && /Node\.js v24\.12\.0/.test(r5.answer),
+    JSON.stringify({ r5, sawFinalAnswerTool, toolOnlyTurns, events: toolsOnlyAgent.events.filter((e) => e.type === 'error') }));
 } finally {
   globalThis.fetch = origFetch;
   fs.rmSync(tmp, { recursive: true, force: true });

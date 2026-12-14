@@ -13,3 +13,13 @@ When: find me jobs, find me a job, job search, jobs i'm qualified for, jobs that
 9. Interview prep: questions likely for that posting (technical and behavioral), each with a short answer built from the résumé's real experience.
 10. Trackers and alerts: a tracker is a spreadsheet (job, company, link, date applied, status, next step). A job alert is one schedule call: kind "task", when in the user's words ("weekdays at 8am"), and instructions that say to run job_search with the titles, level, location and posted_within_days 2, and list the new postings with links. Don't build scripts or Windows tasks for it.
 11. Work efficiently: open each link at most once, and stop once you have enough good matches.
+
+## Learned 2026-11-30
+Verify that claimed "ready" jobs actually allow application with existing data by inspecting the specific application form fields, rather than relying on summaries.
+
+
+1. **Extract Direct Links**: Identify the exact application URL for each candidate job (e.g., Greenhouse, Lever, or company-specific forms).
+2. **Inspect Form Fields**: Open the direct application link in a browser or tool. Do not rely on the job description summary; read the actual input fields required (e.g., "Full Name," "Work Eligibility," "LinkedIn URL").
+3. **Compare Against Saved Answers**: Check if the user's `application-profile.json` contains values for every mandatory field identified in step 2.
+4. **Categorize Accurately**: Classify jobs as "READY" only if all mandatory fields are covered. Mark as "NEEDS ANSWERS" if any field is missing, and list specifically which fields are absent.
+5. **Avoid Summary Assumptions**: Never claim a job is "Ready" based solely on the job title or description; always verify the application interface requirements directly.

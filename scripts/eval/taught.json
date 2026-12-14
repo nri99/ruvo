@@ -25,9 +25,9 @@
  },
  "l1-tip": {
   "since": "2026-10-17",
-  "passes": 65,
+  "passes": 71,
   "regressions": 0,
-  "lastPass": "2026-11-29"
+  "lastPass": "2026-12-07"
  },
  "l1-weather": {
   "since": "2026-10-17",
@@ -103,9 +103,9 @@
  },
  "l3-cover-letter": {
   "since": "2026-10-17",
-  "passes": 33,
+  "passes": 34,
   "regressions": 0,
-  "lastPass": "2026-11-16"
+  "lastPass": "2026-11-30"
  },
  "l3-drive-or-fly": {
   "since": "2026-10-17",
@@ -253,9 +253,9 @@
  },
  "l6-jobs-entry-it": {
   "since": "2026-10-17",
-  "passes": 30,
+  "passes": 31,
   "regressions": 1,
-  "lastPass": "2026-11-16"
+  "lastPass": "2026-11-30"
  },
  "l6-jobs-nurse": {
   "since": "2026-10-17",
@@ -283,9 +283,9 @@
  },
  "l6-tracker": {
   "since": "2026-10-17",
-  "passes": 26,
+  "passes": 27,
   "regressions": 0,
-  "lastPass": "2026-11-16"
+  "lastPass": "2026-11-30"
  },
  "l7-anywhere": {
   "since": "2026-10-17",
@@ -307,9 +307,9 @@
  },
  "l7-flexible-month": {
   "since": "2026-10-17",
-  "passes": 28,
+  "passes": 29,
   "regressions": 3,
-  "lastPass": "2026-11-21"
+  "lastPass": "2026-12-02"
  },
  "l7-flight-fixed": {
   "since": "2026-10-17",
@@ -374,7 +374,7 @@
  "l9-cross-check": {
   "since": "2026-10-17",
   "passes": 24,
-  "regressions": 0,
+  "regressions": 1,
   "lastPass": "2026-11-09"
  },
  "l9-hotel": {
@@ -464,7 +464,7 @@
  "l12-grocery-week": {
   "since": "2026-10-18",
   "passes": 26,
-  "regressions": 5,
+  "regressions": 6,
   "lastPass": "2026-11-17"
  },
  "l13-entry-remote": {
@@ -475,9 +475,9 @@
  },
  "l14-job-hunt": {
   "since": "2026-10-19",
-  "passes": 14,
+  "passes": 15,
   "regressions": 9,
-  "lastPass": "2026-11-17"
+  "lastPass": "2026-11-30"
  },
  "l15-big-tech-jobs": {
   "since": "2026-10-22",
@@ -518,7 +518,7 @@
  "l21-ranked-providers": {
   "since": "2026-10-23",
   "passes": 8,
-  "regressions": 10,
+  "regressions": 11,
   "lastPass": "2026-11-17"
  },
  "t-car-loan": {

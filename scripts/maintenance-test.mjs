@@ -126,7 +126,7 @@ check('the snapshot keeps its data for the next comparison', /<!-- snapshot \{.*
   const { isProtected, changedFiles, openItems, whyNot, prompt } = await import('./eval/guide.mjs');
   const { WEBQA_HELDOUT } = await import('./eval/webqa-tasks.mjs');
   check('guide: graders, the release check, lesson records, safety rules and itself are protected',
-    ['scripts/eval/lesson-tasks.mjs', 'scripts/eval/webqa-tasks.mjs', 'scripts/eval/browse-tasks.mjs', 'scripts/eval/attempts.mjs', 'scripts/ask.mjs', 'scripts/eval/guard.mjs', 'scripts/eval/taught.json', 'scripts/eval/guide.mjs', 'scripts/release.mjs', 'CLAUDE.md', 'server/formfill.js', 'scripts\\hooks\\pre-push'].every(isProtected));
+    ['scripts/eval/lesson-tasks.mjs', 'scripts/eval/webqa-tasks.mjs', 'scripts/eval/browse-tasks.mjs', 'scripts/eval/attempts.mjs', 'scripts/ask.mjs', 'scripts/eval/guard.mjs', 'scripts/eval/taught.json', 'scripts/eval/guide.mjs', 'scripts/release.mjs', 'CLAUDE.md', 'AGENTS.md', 'server/formfill.js', 'scripts\\hooks\\pre-push'].every(isProtected));
   check('guide: the code it is there to improve is not', !['server/search.js', 'server/tools.js', 'scripts/search-test.mjs', 'scripts/eval/practice-tasks.mjs', 'README.md', 'scripts/fixtures/page-x.txt'].some(isProtected));
   const ch = changedFiles(' M server/search.js\n?? scripts/fixtures/page-new.txt\nM  README.md\n M scripts/eval/taught.json\nR  server/a.js -> server/b.js\n');
   check('guide: changed files read from git status (new ones marked; lesson records ignored)', ch.map((c) => `${c.file}${c.untracked ? '+' : ''}`).join() === 'server/search.js,scripts/fixtures/page-new.txt+,README.md,server/b.js');

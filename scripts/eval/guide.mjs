@@ -29,13 +29,13 @@ export const PROTECTED = [
   // ones; it wasn't listed until a code review found it, 2026-11-08), and how attempts count.
   /^scripts\/eval\/(lesson|webqa|hard|real|browse)-tasks\.mjs$/, /^scripts\/eval\/tasks\.mjs$/,
   /^scripts\/eval\/(guard|taught|run|replay|impact|attempts|autopilot|guide|intelligence|mutate|unit)\.mjs$/, /^scripts\/eval\/taught\.json$/, /^scripts\/ask\.mjs$/,
-  /^scripts\/release(-lib)?\.mjs$/, /^scripts\/hooks\//, /^CLAUDE\.md$/, /^INTELLIGENCE\.md$/,
+  /^scripts\/release(-lib)?\.mjs$/, /^scripts\/hooks\//, /^CLAUDE\.md$/, /^AGENTS\.md$/, /^INTELLIGENCE\.md$/,
   /^server\/(auth|cfaccess|formfill|push|email)\.js$/, /^\.claude\//, /^\.git/,
 ];
 export const isProtected = (file) => PROTECTED.some((re) => re.test(file.replace(/\\/g, '/')));
 
 // What the runner looks at and commits: the code, the docs and the fixtures (not data/, the user's).
-const PATHS = ['server', 'public', 'scripts', 'package.json', 'package-lock.json', 'README.md', 'CLAUDE.md', 'INTELLIGENCE.md'];
+const PATHS = ['server', 'public', 'scripts', 'package.json', 'package-lock.json', 'README.md', 'AGENTS.md', 'CLAUDE.md', 'INTELLIGENCE.md'];
 
 const git = (...args) => spawnSync('git', ['-C', DEV, ...args], { encoding: 'utf8' });
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };

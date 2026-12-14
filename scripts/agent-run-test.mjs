@@ -140,45 +140,40 @@ try {
 
   // Tools-only model (requires non-empty tools array): wrapRetry strips normal tools, so Agent falls back
   // to a synthetic final_answer tool instead of crashing with HTTP 400.
+  const toolsOnlyAgent = new Agent(hub, { name: 'Tools Only Test', model: 'cloud:test/fake-model', workspace: ws, selfCheck: false });
+  toolsOnlyAgent.toolsOnlyModel = false;
   let toolOnlyTurns = 0;
+  let sawEmptyTools400 = false;
   let sawFinalAnswerTool = false;
   globalThis.fetch = async (url, init) => {
     const body = JSON.parse(init?.body || '{}');
+    // Ignore background learn/quickChat calls from earlier test agents in this file.
+    if (!JSON.stringify(body.messages || []).includes('Read note.txt.')) {
+      return sse([{ choices: [{ delta: { content: 'NONE' } }] }]);
+    }
     if (!Array.isArray(body.tools) || !body.tools.length) {
+      sawEmptyTools400 = true;
       return new Response('{"error":{"message":"The toolcall model requires a non-empty \'tools\' array; it can only respond with a tool choice"}}', { status: 400 });
     }
-    toolOnlyTurns++;
     if (body.tools.some((x) => x?.function?.name === 'final_answer')) {
       sawFinalAnswerTool = true;
       return sse([{ choices: [{ delta: { tool_calls: [{ index: 0, id: 'fa1', function: { name: 'final_answer', arguments: JSON.stringify({ answer: 'Node.js v24.12.0 is installed.' }) } }] } }] }]);
     }
+    toolOnlyTurns++;
     if (toolOnlyTurns === 1) {
+      // Request wrapUp deterministically before step 1 so step 2 runs inside wrapUp (no wall-clock race).
+      toolsOnlyAgent.finishNow();
       return sse([{ choices: [{ delta: { tool_calls: [{ index: 0, id: 't1', function: { name: 'read_file', arguments: '{"path":"note.txt"}' } }] } }] }]);
     }
-    // Simulate a reply announcing a next step right when wrapUp triggers wrapRetry (tools removed)
+    // Inside wrapUp, announcing a next step triggers wrapRetry (tools stripped -> 400 -> final_answer retry).
     return sse([{ choices: [{ delta: { content: 'Let me check the file next.' } }] }]);
-  };
-  const toolsOnlyAgent = new Agent(hub, { name: 'Tools Only Test', model: 'cloud:test/fake-model', workspace: ws, selfCheck: false });
-  toolsOnlyAgent.toolsOnlyModel = false;
-  // Trigger wrapRetry path by starting with a short workBudget or simulating an empty wrapUp; instead test wrapUp by setting deadline expired after 1st tool
-  const origNow = Date.now;
-  let fakeNow = origNow();
-  // Use a separate clean test: after step 1 (read_file), advance clock past workBudget so step 2 is wrapUp -> announces -> wrapRetry!
-  toolsOnlyAgent.workBudget = 1;
-  let stepCount = 0;
-  const prevFetch2 = globalThis.fetch;
-  globalThis.fetch = async (url, init) => {
-    stepCount++;
-    if (stepCount === 2) toolsOnlyAgent.workBudget = 0.0001; // ensure wrapUp triggers on step 2
-    return prevFetch2(url, init);
   };
   const r5done = toolsOnlyAgent.waitForIdle();
   toolsOnlyAgent.send('Read note.txt.');
-  const r5 = await Promise.race([r5done, new Promise((r) => { setTimeout(() => r('timeout'), 10000); })]);
-  void fakeNow;
+  const r5 = await Promise.race([r5done, new Promise((r) => { setTimeout(() => r('timeout'), 15000); })]);
   check('tools-only model survives wrapRetry with final_answer tool instead of failing 400',
-    r5 !== 'timeout' && r5.status === 'idle' && sawFinalAnswerTool && /Node\.js v24\.12\.0/.test(r5.answer),
-    JSON.stringify({ r5, sawFinalAnswerTool, toolOnlyTurns, events: toolsOnlyAgent.events.filter((e) => e.type === 'error') }));
+    r5 !== 'timeout' && r5.status === 'idle' && sawEmptyTools400 && sawFinalAnswerTool && /Node\.js v24\.12\.0/.test(r5.answer),
+    JSON.stringify({ r5, sawEmptyTools400, sawFinalAnswerTool, toolOnlyTurns, events: toolsOnlyAgent.events.filter((e) => e.type === 'error') }));
 } finally {
   globalThis.fetch = origFetch;
   fs.rmSync(tmp, { recursive: true, force: true });

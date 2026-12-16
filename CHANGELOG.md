@@ -4,6 +4,18 @@ Versions follow `MAJOR.MINOR.PATCH`: a new minor version for new abilities, a pa
 release is tagged in git (`git tag -l`); the running version shows at the bottom of the sidebar.
 
 ## Unreleased
+
+## v0.30.0 (2026-12-16)
+- **Ruvo Coder:** a coding agent for your repo on your own GPU, in the web UI or in the terminal with `asc`, a
+  full-screen terminal app in the spirit of Claude Code and Codex CLI (`npm link` once, then `asc` in any repo; `asc -p`
+  and `--json` for scripts). One server backend serves both, so a session, its settings and its safety rules match. It
+  checks its own work after every edit (`node --check`, `tsc`, `cargo check`, `py_compile`), keeps a visible to-do list,
+  reviews the result against the request, and offers four permission modes enforced by the server (ask, accept edits,
+  plan, auto), `/rewind` checkpoints, `RUVO.md`/`AGENTS.md`/`CLAUDE.md` project notes, custom slash commands and hooks.
+  The terminal app keeps the input box at the bottom while you type ahead, scrolls the transcript, colors diffs, shows
+  exactly what a command or script will run before you approve it, and has arrow-key `/model` and `/resume` pickers.
+- **Real-browser work from the coder:** the coder has no browser tools of its own (they cost ~14K prompt tokens), and
+  now sends anything that needs the real browser to a researcher helper that has them.
 - **ChatGPT models don't silently vanish:** when ChatGPT ends the sign-in (a refused refresh), its saved models stay
   in the model list as unavailable, saying to sign in again; after your own Sign out they are hidden as before.
 - **Searching one file works:** `search_files` given a single file (not a folder) always answered "No matches", even

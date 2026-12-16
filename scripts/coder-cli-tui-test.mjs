@@ -7,6 +7,8 @@ import {
   createScreenRenderer, createInputDecoder, createEditorState, editorText, reduceEditor,
   createTuiState, appendTranscriptBlock, renderTuiFrame, createTuiController,
 } from './coder-cli-tui.mjs';
+import { approvalPreviewLines } from './coder-cli-ui.mjs';
+import { formatBanner } from './coder-cli.mjs';
 
 let failed = 0;
 const check = (name, ok, detail = '') => {
@@ -145,6 +147,40 @@ for (const sig of ['SIGTERM', 'uncaughtException']) {
   await new Promise((r) => setTimeout(r, 80));
   check('Esc during a running turn calls onInterrupt', ints.length === 1 && ints[0]?.escape === true, JSON.stringify(ints));
   ctl.destroy();
+}
+
+// 6. Approvals show what will run (code, command), never just "Approve run_python".
+{
+  const st = createTuiState({ workspace: 'C:/tmp/demo', model: 'm', color: false });
+  st.overlay = { kind: 'approval', selected: 0, ev: { name: 'run_python', args: { code: 'import subprocess\nprint(subprocess.run(["node", "--test"]))' } } };
+  const rows = renderTuiFrame(st, { cols: 90, rows: 30, now: 0 }).rows.map(strip).join('\n');
+  check('approval overlay shows the Python code it will run', rows.includes('import subprocess') && rows.includes('print(subprocess.run'), rows);
+  st.overlay = { kind: 'approval', selected: 0, ev: { name: 'run_command', args: { command: 'npm test' } } };
+  const rows2 = renderTuiFrame(st, { cols: 90, rows: 30, now: 0 }).rows.map(strip).join('\n');
+  check('approval overlay shows the command it will run', rows2.includes('$ npm test'), rows2);
+  const long = Array.from({ length: 30 }, (_, i) => `line_${i} = ${i}`).join('\n');
+  const lp = approvalPreviewLines({ args: { code: long } }, { maxLines: 8 });
+  check('long code previews keep the first lines and count the rest', lp.length === 8 && lp[0] === 'line_0 = 0' && lp[7] === '… +23 more lines', JSON.stringify(lp));
+}
+
+// 7. Rows are cleared before they are written, never erased after: a row that fills the last column
+//    leaves the cursor in "pending wrap", and a trailing ESC[K then wipes the box's right border.
+{
+  const t = fakeTerm();
+  const r = createScreenRenderer({ stdin: t.stdin, stdout: t.stdout, processRef: new EventEmitter() });
+  r.enter();
+  const full = `╭${'─'.repeat(78)}╮`;
+  r.flush({ rows: [full, 'short'], cursor: { row: 2, col: 1 } });
+  const o = t.out();
+  check('frame rows are cleared first (ESC[2K) and not followed by ESC[K', o.includes(`\x1b[2K${full}`) && !o.includes(`${full}\x1b[K`), JSON.stringify(o.slice(-200)));
+  r.destroy();
+}
+
+// 8. The welcome box keeps its right border in every mode and with a long model name.
+for (const [mode, model] of [['ask', 'Qwen3.6-35B-A3B-UD-IQ3_S'], ['accept-edits', 'Qwen3.6-35B-A3B-UD-IQ3_S'], ['auto', 'a-very-long-model-name-that-would-not-fit-in-the-box-Q4_K_M']]) {
+  const lines = formatBanner({ version: '1.0.0', model, workspace: 'C:/tmp/demo', branch: 'main', permissionMode: mode, sessionId: 'abc12345', color: true }).split('\n').map(strip);
+  const widths = new Set(lines.map((l) => [...l].length));
+  check(`welcome box rows line up (${mode})`, widths.size === 1 && lines.slice(1, -1).every((l) => l.endsWith('│')), JSON.stringify(lines));
 }
 
 if (failed) { console.log(`${failed} check(s) failed`); process.exit(1); }

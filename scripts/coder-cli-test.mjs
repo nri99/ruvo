@@ -1247,9 +1247,9 @@ try {
       let col = 0;
       const all = writes.join('');
       const start = all.lastIndexOf('\x1b[?1049h');
-      const re = /\x1b\[(\d+);(\d+)H|\x1b\[K|\x1b\[[0-9;?<>]*[A-Za-z~]|\x1b[()][0-9A-Za-z]|\r|\n|([^\x1b\r\n])/gu;
+      const re = /\x1b\[(\d+);(\d+)H|\x1b\[2?K|\x1b\[[0-9;?<>]*[A-Za-z~]|\x1b[()][0-9A-Za-z]|\r|\n|([^\x1b\r\n])/gu;
       for (const m of all.slice(Math.max(0, start)).matchAll(re)) {
-        if (m[1]) { row = Number(m[1]) - 1; col = Number(m[2]) - 1; } else if (m[0] === '\x1b[K') grid[row]?.splice(col);
+        if (m[1]) { row = Number(m[1]) - 1; col = Number(m[2]) - 1; } else if (m[0] === '\x1b[2K') { if (grid[row]) grid[row] = []; } else if (m[0] === '\x1b[K') grid[row]?.splice(col);
         else if (m[0] === '\n') row = Math.min(29, row + 1);
         else if (m[0] === '\r') col = 0;
         else if (m[3] && grid[row]) { grid[row][col] = m[3]; col += 1; }

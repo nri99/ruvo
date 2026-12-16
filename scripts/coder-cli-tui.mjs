@@ -15,6 +15,7 @@ import {
   sliceDisplayCols,
   sortModelsForPicker,
   stripAnsi,
+  approvalPreviewLines,
   wrapAnsiLines,
 } from './coder-cli-ui.mjs';
 import { billingTag } from '../public/modellist.js';
@@ -180,7 +181,10 @@ export function createScreenRenderer({
       let out = SYNC_START;
       if (dirty.length) out += HIDE_CURSOR;
       for (const [r, rowText] of dirty) {
-        out += `\x1b[${r + 1};1H${rowText}\x1b[K`;
+        // Clear first, then write: a row that fills the last column leaves the cursor in the
+        // "pending wrap" state, where a trailing erase-to-end-of-line (ESC[K) wipes that last
+        // column on Windows Terminal/xterm, cutting off the right border of every box.
+        out += `\x1b[${r + 1};1H\x1b[2K${rowText}`;
       }
       if (cursor && cursor.visible !== false) {
         const r = Math.max(1, Number(cursor.row) || 1);
@@ -748,8 +752,8 @@ function renderOverlayBox(overlay, width, color, modelName) {
 
   if (overlay.kind === 'approval') {
     const ev = overlay.ev || {};
-    const target = ev.args?.command || ev.args?.path || ev.approval || '';
-    const shortTarget = target ? sliceDisplayCols(String(target).replace(/\s+/g, ' '), maxText - 2) : '';
+    const preview = approvalPreviewLines(ev, { maxLines: 8 }).map((l) => sliceDisplayCols(l, maxText));
+    const reason = ev.approval ? sliceDisplayCols(String(ev.approval).replace(/\s+/g, ' ').trim(), maxText) : '';
     const opts = [
       '1. Yes',
       '2. Yes, and don\'t ask again for this session',
@@ -759,7 +763,9 @@ function renderOverlayBox(overlay, width, color, modelName) {
     const rows = [
       `${c.yellow('╭─')} ${c.bold(c.yellow(`Approve ${ev.name || 'action'}`))} ${c.yellow(`${'─'.repeat(Math.max(2, inner - (`Approve ${ev.name || 'action'}`).length - 3))}╮`)}`,
     ];
-    if (shortTarget) rows.push(frameRow(c.dim(shortTarget)));
+    for (const line of preview) rows.push(frameRow(c.bold(line)));
+    if (reason && !preview.some((l) => l.includes(reason))) rows.push(frameRow(c.dim(reason)));
+    if (preview.length || reason) rows.push(frameRow(''));
     for (let i = 0; i < opts.length; i++) {
       const marker = i === sel ? c.bold(c.cyan('❯ ')) : '  ';
       const txt = i === sel ? c.bold(opts[i]) : opts[i];

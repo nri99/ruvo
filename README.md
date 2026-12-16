@@ -17,6 +17,8 @@ no subscription.
 - **Asks before risky actions.** Sending, paying, booking and running downloaded programs wait for your OK,
   enforced in code, so a malicious page can't talk the agent out of it.
 - **Checks its own answers** against the pages it actually read, and fixes what doesn't match.
+- **Codes in your repo, locally.** [Ruvo Coder](#ruvo-coder) edits, tests and fixes code from the web UI
+  or a full-screen terminal app (`asc`).
 
 **Install in one line** (sets up everything, including a model, then opens Ruvo in your browser):
 
@@ -80,10 +82,39 @@ the parts around the model:
   job search, PC health, MCP), used the same way by the web UI, the CLI (`node scripts/tool.mjs`) and
   the agents.
 
-## Coding agent and benchmark
+## Ruvo Coder
 
-Ruvo includes a coding agent, and a CLI for it (`asc`). Its benchmark of hard tasks is built
-so the scores can be trusted:
+A coding agent that works in your repo, on your own GPU. Use it in the web UI or in the terminal with
+`asc`, a full-screen terminal app in the spirit of Claude Code and Codex CLI. Both talk to the same
+backend, so a session, its settings and its safety rules are the same in either place.
+
+![Ruvo Coder in the terminal: on a local Qwen model it finds a discount bug, shows the edit as a diff, runs the tests and explains the fix](docs/media/ruvo-coder.png)
+
+*A real run on a local Qwen3.6 35B MoE model (about 1 minute): it reads the code, fixes the bug, runs
+`npm test`, and explains the fix.*
+
+- **Checks its own work.** After every edit it runs the right check (`node --check`, `tsc`,
+  `cargo check`, `py_compile`) and fixes what breaks. It reads a file before editing it, keeps a
+  visible to-do list, and reviews the finished work against your request.
+- **You stay in control.** Four modes: ask, accept edits, plan (read-only) and auto. Commands always
+  show exactly what will run before you approve them, and the modes are enforced by the server, not
+  the model.
+- **Undo anything.** Every turn is checkpointed, so `/rewind` puts your files back.
+- **Knows your project.** It reads `RUVO.md`, `AGENTS.md` or `CLAUDE.md` (`/init` writes one), plus
+  custom slash commands from `.ruvo/commands` and hooks you trust.
+- **A terminal app that feels familiar.** The input box stays at the bottom while you type ahead,
+  the transcript scrolls, diffs are colored, tool output collapses, and `/` and `@` open menus.
+  `asc -p "..."` and `--json` give plain output for scripts.
+
+```bash
+npm link                # once, from the Ruvo folder: adds the asc command
+cd path/to/your/repo
+asc                     # or: asc -m <model>, asc --permission-mode plan, asc -p "fix the failing test"
+```
+
+### Coder benchmark
+
+Ruvo Coder's benchmark of hard tasks is built so the scores can be trusted:
 - Each grader is proven to fail on the starting code and to pass on a reference solution.
 - Tasks run in an isolated folder, so the agent can't read the graders.
 

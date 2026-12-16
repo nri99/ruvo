@@ -79,6 +79,7 @@ import {
   stripAnsi,
   stripToolStatusBlocks,
   wrapAnsiLines,
+  approvalPreviewLines,
 } from './coder-cli-ui.mjs';
 import {
   createEditorState,
@@ -274,16 +275,19 @@ export function formatBanner({
   const wsShown = middleTruncatePath(workspace, 48);
   const modeNorm = permissionMode || (autoApprove ? 'auto' : 'ask');
   const modeBadge = modeNorm === 'auto'
-    ? `  ·  ${c.yellow('auto-approve ON')}`
+    ? c.yellow('auto-approve ON')
     : modeNorm === 'accept-edits'
-      ? `  ·  ${c.green('accept-edits')}`
+      ? c.green('accept-edits')
       : modeNorm === 'plan'
-        ? `  ·  ${c.magenta('plan mode')}`
+        ? c.magenta('plan mode')
         : '';
   const width = 76;
   const row = (txt) => {
-    const pad = Math.max(0, width - 4 - stripAnsi(txt).length);
-    return `${c.gray('│')} ${txt}${' '.repeat(pad)} ${c.gray('│')}`;
+    let shown = txt;
+    // A long model name or path must never push the right border out: shorten (plain) instead.
+    if (stripAnsi(shown).length > width - 4) shown = `${stripAnsi(shown).slice(0, width - 5)}…`;
+    const pad = Math.max(0, width - 4 - stripAnsi(shown).length);
+    return `${c.gray('│')} ${shown}${' '.repeat(pad)} ${c.gray('│')}`;
   };
   const top = `${c.gray(`╭${'─'.repeat(width - 2)}╮`)}`;
   const bot = `${c.gray(`╰${'─'.repeat(width - 2)}╯`)}`;
@@ -292,8 +296,9 @@ export function formatBanner({
     row(`${c.accent('✻')} ${c.bold('Welcome to Ruvo Coder!')}${version ? ` ${c.dim(`v${version}`)}` : ''}`),
     row(`  ${c.dim('/help for help, /status for your current setup')}`),
     row(`  ${c.dim('cwd:')} ${wsShown}${gitInfo}`),
-    row(`  ${c.dim('model:')} ${c.bold(shortModel)} ${c.dim('(')}${scope}${c.dim(')')}${sessionId ? `  ${c.dim('id:')} ${c.cyan(sessionId)}` : ''}${modeBadge}`),
+    row(`  ${c.dim('model:')} ${c.bold(shortModel)} ${c.dim('(')}${scope}${c.dim(')')}${sessionId ? `  ${c.dim('id:')} ${c.cyan(sessionId)}` : ''}`),
   ];
+  if (modeBadge) lines.push(row(`  ${c.dim('mode:')} ${modeBadge}`));
   if (Array.isArray(instructionFiles) && instructionFiles.length) {
     lines.push(row(`  ${c.dim('context:')} ${middleTruncatePath(instructionFiles.join(', '), 56)}`));
   }
@@ -359,11 +364,7 @@ export function formatApprovalBox(ev = {}, { color = true } = {}) {
   const name = String(ev.name || 'tool');
   const [label] = TOOL_LABELS[name] || [name];
   const args = ev.args && typeof ev.args === 'object' ? ev.args : {};
-  const preview = args.command
-    ? `$ ${String(args.command)}`
-    : args.path
-      ? String(args.path)
-      : JSON.stringify(args);
+  const preview = approvalPreviewLines({ args }, { maxLines: 8 });
   const width = 76;
   const titleText = ` Allow ${label}? `;
   const fill = Math.max(4, width - 3 - titleText.length);
@@ -374,7 +375,7 @@ export function formatApprovalBox(ev = {}, { color = true } = {}) {
   };
   const lines = [
     `${c.yellow('╭─')}${c.bold(c.yellow(titleText))}${c.yellow(`${'─'.repeat(fill)}╮`)}`,
-    row(c.bold(preview.replace(/\s+/g, ' ').trim())),
+    ...preview.map((l) => row(c.bold(l))),
     ...(ev.approval ? [row(c.dim(String(ev.approval).replace(/\s+/g, ' ').trim()))] : []),
     row(''),
     row(`${c.cyan('❯')} ${c.bold('1. Yes')}`),

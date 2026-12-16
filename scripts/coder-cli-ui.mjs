@@ -28,6 +28,24 @@ export function makeStyle(color = true) {
   };
 }
 
+/** What an approval is for, as display lines: the command, the code, or the path/URL. Never hides
+ *  what will run: long previews keep their first lines and say how many more there are. */
+export function approvalPreviewLines(ev = {}, { maxLines = 8 } = {}) {
+  const a = ev.args && typeof ev.args === 'object' ? ev.args : {};
+  let lines;
+  if (a.command) lines = String(a.command).replace(/\s+$/, '').split(/\r?\n/).map((l, i) => (i ? `  ${l}` : `$ ${l}`));
+  else if (typeof a.code === 'string' && a.code.trim()) lines = a.code.replace(/\s+$/, '').split(/\r?\n/);
+  else if (a.path || a.url) lines = [String(a.path || a.url)];
+  else {
+    const j = JSON.stringify(a);
+    lines = j && j !== '{}' ? [j] : [];
+  }
+  lines = lines.map((l) => l.replace(/\t/g, '  '));
+  const max = Math.max(2, maxLines);
+  if (lines.length > max) lines = [...lines.slice(0, max - 1), `… +${lines.length - (max - 1)} more lines`];
+  return lines;
+}
+
 export function stripAnsi(s) {
   return String(s || '').replace(/\x1b\[[0-9;]*m/g, '');
 }

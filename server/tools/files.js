@@ -270,7 +270,7 @@ export default function filesTools(ctx) {
           const re = byPath ? pathGlobToRegex(query) : globToRegex(query);
           for await (const { full, dir } of walk(root)) {
             if (++scanned > 50000 || results.length >= 200) {limited=true;break;}
-            if (re.test(byPath ? path.relative(root, full).replace(/\\/g, '/') : path.basename(full))) results.push(path.relative(root, full) + (dir ? '/' : ''));
+            if (re.test(byPath ? path.relative(root, full).replace(/\\/g, '/') : path.basename(full))) results.push((path.relative(root, full) || path.basename(full)) + (dir ? '/' : ''));
           }
         } else {
           let re;
@@ -289,7 +289,7 @@ export default function filesTools(ctx) {
             const contents = await fs.readFile(full, 'utf8');
             if (recalledFile(contents, full).startsWith('Content withheld:')) continue;
             const lines = contents.split(/\r?\n/);
-            const rel = path.relative(root, full);
+            const rel = path.relative(root, full) || path.basename(full);
             let shown = -1;
             lines.forEach((line, i) => {
               if (results.length >= 100 || !re.test(line)) return;

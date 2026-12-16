@@ -4,6 +4,8 @@ Versions follow `MAJOR.MINOR.PATCH`: a new minor version for new abilities, a pa
 release is tagged in git (`git tag -l`); the running version shows at the bottom of the sidebar.
 
 ## Unreleased
+- **Searching one file works:** `search_files` given a single file (not a folder) always answered "No matches", even
+  for text the file has; two coder models in a row were misled by it. A file path is now searched as itself.
 - **Failed tasks say why in the log:** a task ending in error was logged only as "ended with an error after 188s"
   (30+ such lines, mostly cloud models); the line now carries the error itself, so Health and `task_trace log` show the
   cause without opening each trace.

@@ -39,6 +39,13 @@ try {
   check('context shows the line before and after the match', /calc\.js-1- function sum\(a, b\) \{/.test(hits) && /calc\.js:2:/.test(hits) && /calc\.js-3- \}/.test(hits), hits);
   const filtered = await tools.search_files.run({ query: 'sum', path: '.', glob: '*.js' }, {});
   check('the glob filter leaves out other file types', /calc\.js/.test(filtered) && !/notes\.txt/.test(filtered), filtered);
+  // A single file as the path is searched itself (it used to say "No matches" for text the file has).
+  const one = await tools.search_files.run({ query: 'sum', path: 'notes.txt' }, {});
+  check('a file as the path is searched', /notes\.txt:1: sum of the week/.test(one) && !/No matches/.test(one), one);
+  const oneName = await tools.search_files.run({ query: '*.txt', path: 'notes.txt', mode: 'names' }, {});
+  check('a file as the path matches by name', /^notes\.txt$/m.test(oneName), oneName);
+  const miss = await tools.search_files.run({ query: 'nothing-like-this', path: 'notes.txt' }, {});
+  check('a file without the text still says no matches', /No matches/.test(miss), miss);
 
   const coderTools = createTools({ workspace: tmp, role: 'coder', messages: [], browser: { page: null }, currentRequest: () => '', recordFileChange: () => {} });
   const cOut = await coderTools.edit_file.run({ path: 'calc.js', old_text: 'return a + b + 0;', new_text: 'return a + b + 1;' });

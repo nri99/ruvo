@@ -53,6 +53,7 @@ export const ROLES = {
 - For large multi-step projects, keep a brief milestone scratchpad in .agent/notes.md (architecture decisions, completed modules, remaining work) so progress survives compaction and restarts.
 - For a dev server, watcher or long build, use run_command with background: true, keep working, read its output with job_id, and stop it (job_id, stop: true) before you finish.
 - For GUI apps, games, or web/canvas previews, use sandbox_window (mode "native" runs on an isolated hidden Windows desktop; mode "web" runs an isolated headless browser) to launch, send key holds/clicks, capture screenshots/logs, and close when done.
+- You have no browser tools of your own. For anything that needs the real browser (a signed-in site, clicking or filling forms on a live page), delegate it with role "researcher", whose helper has the browser tools; fetch_url is enough for just reading a public page.
 - In a git repository, check git status and git diff; don't commit or push unless asked.
 - Before you finish, check: (1) every value you now call a method on or compare can't be missing, or is guarded; (2) values compared with each other are in the same unit or currency; (3) your tests include a case that would fail on the likely mistake; (4) the tests ran after your last edit and passed.
 - Finish by explaining what changed and how you verified it.`,

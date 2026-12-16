@@ -209,5 +209,29 @@ for (const [mode, model] of [['ask', 'Qwen3.6-35B-A3B-UD-IQ3_S'], ['accept-edits
   check('tool results hide the internal provenance note', !shownTool.includes('AGENT WORK PRODUCT') && shownTool.includes('src/invoice.js (lines 1-19 of 19)'), shownTool);
 }
 
+// 11. Scrolled up, the "↑ scrolled" marker gets its own row instead of covering the last transcript line,
+// and scrolling all the way up still reaches the first line.
+{
+  const st = createTuiState({ workspace: 'C:/tmp/demo', model: 'm', color: false });
+  for (let i = 0; i < 60; i += 1) appendTranscriptBlock(st, { kind: 'assistant', text: `scroll line ${i} ${'x'.repeat(60)}` });
+  const all = getWrappedTranscriptLines(st, 80, { formatToolCall, now: 0 }).map(strip);
+  const unscrolled = renderTuiFrame(st, { cols: 80, rows: 24, now: 0 }).rows.map(strip);
+  check('no marker while following the bottom', !unscrolled.some((r) => r.includes('↑ scrolled')), '');
+  st.followBottom = false;
+  // Scroll to a spot where the bottom transcript row is a full text line (not a blank spacer row).
+  let s = 20;
+  while (!all[all.length - 1 - s].includes('scroll line')) s += 1;
+  st.scrollOffset = s;
+  const f = renderTuiFrame(st, { cols: 80, rows: 24, now: 0 });
+  const rows = f.rows.map(strip);
+  const markers = rows.map((r, i) => (r.includes('↑ scrolled') ? i : -1)).filter((i) => i >= 0);
+  check('scrolled frame keeps the terminal height', f.rows.length === 24, f.rows.length);
+  check('the marker is on exactly one row of its own', markers.length === 1 && rows[markers[0]].trim() === '↑ scrolled (PgDn/End)', JSON.stringify(markers.map((i) => rows[i])));
+  check('the row above the marker is the complete transcript line', rows[markers[0] - 1]?.trimEnd() === all[all.length - 1 - s].trimEnd(), JSON.stringify([rows[markers[0] - 1], all[all.length - 1 - s]]));
+  st.scrollOffset = f.maxScroll;
+  const top = renderTuiFrame(st, { cols: 80, rows: 24, now: 0 }).rows.map(strip);
+  check('scrolled all the way up, the first line is visible', top.some((r) => r.includes('scroll line 0 ')), JSON.stringify(top.slice(0, 3)));
+}
+
 if (failed) { console.log(`${failed} check(s) failed`); process.exit(1); }
 console.log('all checks passed');

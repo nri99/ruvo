@@ -893,18 +893,22 @@ export function renderTuiFrame(state, { cols = 88, rows = 30, now = Date.now(), 
   const overlayRows = state.overlay ? renderOverlayBox(state.overlay, w, state.color, state.model) : [];
   const viewHeight = Math.max(1, h - bottomChrome.length - dockRows.length);
   const allTranscript = getWrappedTranscriptLines(state, w, { formatToolCall, now });
-  const maxScroll = Math.max(0, allTranscript.length - viewHeight);
+  // While scrolled, the "↑ scrolled" marker takes its own bottom row (it used to be drawn over the last transcript
+  // line), so the transcript gets one row less and maxScroll counts with that height: the first line stays reachable.
+  const scrolledHeight = Math.max(1, viewHeight - 1);
+  const maxScroll = allTranscript.length <= viewHeight ? 0 : allTranscript.length - scrolledHeight;
   const clampedScroll = state.followBottom ? 0 : Math.min(maxScroll, Math.max(0, state.scrollOffset || 0));
+  const scrolled = clampedScroll > 0 && viewHeight > 1;
   const endIdx = Math.max(0, allTranscript.length - clampedScroll);
-  const startIdx = Math.max(0, endIdx - viewHeight);
+  const startIdx = Math.max(0, endIdx - (scrolled ? scrolledHeight : viewHeight));
   let viewport = allTranscript.slice(startIdx, endIdx);
 
-  if (!state.followBottom && clampedScroll > 0 && viewport.length > 0) {
+  if (scrolled) {
     const tag = state.unreadLines > 0
       ? ` ↑ scrolled (+${state.unreadLines} new · PgDn/End) `
       : ' ↑ scrolled (PgDn/End) ';
-    const pill = c.dim(tag);
-    viewport[viewport.length - 1] = `${sliceDisplayCols(viewport[viewport.length - 1], Math.max(0, w - displayWidth(tag)))}${pill}`;
+    while (viewport.length < scrolledHeight) viewport.push('');
+    viewport.push(`${' '.repeat(Math.max(0, w - displayWidth(tag)))}${c.dim(sliceDisplayCols(tag, w))}`);
   }
 
   while (viewport.length < viewHeight) viewport.push('');

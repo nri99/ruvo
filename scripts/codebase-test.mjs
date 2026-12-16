@@ -27,7 +27,8 @@ for (const name of scripts) {
   if (!ok) failed++;
 }
 // Throwaway files at the top level don't belong in the repo either.
-const allowedRoot = new Set(['AGENTS.md', 'CHANGELOG.md', 'CLAUDE.md', 'INTELLIGENCE.md', 'README.md', 'package.json', 'package-lock.json', 'run-forever.ps1', 'start.bat', 'start.sh', 'LICENSE', '.gitignore', '.gitattributes']);
+const allowedRoot = new Set(['AGENTS.md', 'CHANGELOG.md', 'CLAUDE.md', 'INTELLIGENCE.md', 'README.md', 'package.json', 'package-lock.json', 'run-forever.ps1', 'start.bat', 'start.sh', 'LICENSE', '.gitignore', '.gitattributes',
+  '.git']); // in a git worktree .git is a small pointer file, not a folder
 for (const f of fs.readdirSync(ROOT, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name)) {
   if (!allowedRoot.has(f)) { console.log(`FAIL ${f}: an unexpected file at the top of the repo`); failed++; }
 }

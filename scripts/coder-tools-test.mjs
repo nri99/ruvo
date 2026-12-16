@@ -10,6 +10,9 @@ const chars = names.reduce((s, n) => s + (tools[n]?.schema ? JSON.stringify(tool
 check('every coder tool exists', names.every((n) => tools[n]), names.filter((n) => !tools[n]).join(', '));
 check('the coding essentials are there', ['read_file', 'write_file', 'edit_file', 'list_dir', 'search_files', 'run_command', 'run_python', 'update_plan', 'web_search', 'fetch_url', 'delegate'].every((n) => names.includes(n)));
 check('personal and errand tools are not', !['money', 'email', 'transactions', 'records', 'deal_search', 'travel_agent', 'job_hunt', 'weather', 'places'].some((n) => names.includes(n)));
+// The coder has no browser tools, so its instructions point at a helper that has them (2026-12-16, owner).
+check('the coder has no browser tools itself', !names.some((n) => n.startsWith('browser_')));
+check('the coder is told to delegate real-browser work to a researcher helper', /real browser[^\n]*delegate[^\n]*role "researcher"/.test(ROLES.coder.prompt) && ROLES.researcher.tools.includes('browser_open'));
 check('tool descriptions stay under ~6K tokens (21,000 characters)', chars < 21000, String(chars));
 // The coding review checks argument kinds against parameter names (2026-11-17 c-feature-freeship: sub given to a
 // parameter named subtotalUSD passed review twice). The reviewer prompt goes straight to a model, so this checks the source.

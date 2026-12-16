@@ -580,7 +580,12 @@ const SECRET_MENTION = new RegExp([
 async function* walk(dir, depth = 0) {
   if (depth > 12) return;
   let entries;
-  try { entries = await fs.readdir(dir, { withFileTypes: true }); } catch { return; }
+  try { entries = await fs.readdir(dir, { withFileTypes: true }); } catch {
+    // 2026-12-16 (asc subagent runs): search_files on one file used to say "No matches" for text the file has,
+    // which sent models down wrong paths. A file given as the root is searched as itself.
+    if (depth === 0 && !isSecretPath(dir) && (await fs.stat(dir).catch(() => null))?.isFile()) yield { full: dir, dir: false };
+    return;
+  }
   for (const e of entries) {
     const full = path.join(dir, e.name);
     if (isSecretPath(full)) continue;

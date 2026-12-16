@@ -411,6 +411,40 @@ export function totalsMismatch(answer) {
   return out;
 }
 
+// Coding answers show their working: "subtotal is $200, 10% off = $180, then 8% tax on $180 = $194.40".
+// A price written as the result of a calculation (after "=", "→" or "equals") is backed when it really is
+// one arithmetic step (+ − × ÷, p% of/off/on) from numbers just before it in the same sentence. The inputs
+// ($200) are still checked on their own; a wrong result or a bare value ("the $250 threshold") is not
+// backed. 2026-12-16: a correct coder fix was sent back over "$180" and marked "not confirmed by a source".
+export function shownArithmetic(answer, value) {
+  const target = Number(String(value).replace(/[$,\s]/g, ''));
+  if (!Number.isFinite(target)) return false;
+  const text = String(answer).replace(/`/g, '').replace(/\*\*/g, '');
+  const close = (x) => Number.isFinite(x) && Math.abs(x - target) <= Math.max(0.005, Math.abs(target) * 1e-6);
+  const numRe = /\$?\s?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s?(%|percent)?/g;
+  for (const m of text.matchAll(numRe)) {
+    if (!m[0].includes('$') || !close(Number(m[1].replace(/,/g, '')))) continue;
+    const before = text.slice(0, m.index);
+    if (!/(?:=|→|≈|\bequals|\bcomes to|\bgives)\s*$/i.test(before)) continue;
+    // The numbers of this sentence only (a decimal point is not a sentence end: it has no space after it).
+    let start = before.lastIndexOf('\n') + 1;
+    for (const e of before.matchAll(/[.!?]\s/g)) start = Math.max(start, e.index + 1);
+    const sentence = before.slice(start);
+    const nums = [...sentence.matchAll(numRe)].map((n) => ({ v: Number(n[1].replace(/,/g, '')), pct: !!n[2] })).slice(-4);
+    for (let i = 0; i < nums.length; i++) {
+      for (let j = 0; j < nums.length; j++) {
+        if (i === j) continue;
+        const x = nums[i].v;
+        const y = nums[j].v;
+        const p = nums[j].pct ? y / 100 : (y < 1 ? y : y / 100);
+        const tries = [x + y, x - y, x * y, y ? x / y : NaN, x * (1 - p), x * (1 + p), x * p];
+        if (tries.some(close)) return true;
+      }
+    }
+  }
+  return false;
+}
+
 // Amounts and dates in the answer that no source states as such: values the agent worked out itself.
 // A lease answer added a late fee and counted back 60 days in its head, wrong both times, and the
 // fact check passed it because $1,450 + $75 is a valid sum of source values. Returns strings.

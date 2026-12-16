@@ -936,7 +936,8 @@ function renderTool(el, ev) {
   }
   else if (TERMINAL_TOOLS.has(ev.name) && ev.result) body += `<pre class="code term">${esc(ev.result)}</pre>`;
   else if (ev.image) body += `<img class="look-img" src="${esc(ev.image)}" alt="Screenshot the agent looked at">`;
-  else if (ev.result && ev.name !== 'update_plan') body += `<div class="label">Result</div><pre class="code">${esc(ev.result.replace(/\u001b\[[\d;]*m/g, ''))}</pre>`;
+  // The provenance note on files the agent wrote earlier (server/provenance.js) is for the model, not the person.
+  else if (ev.result && ev.name !== 'update_plan') body += `<div class="label">Result</div><pre class="code">${esc(ev.result.replace(/\u001b\[[\d;]*m/g, '').replace(/^AGENT WORK PRODUCT \([^\n]*\n/m, ''))}</pre>`;
   if (ev.status === 'denied' && ev.note) body += `<div class="label">Your note</div><div>${esc(ev.note)}</div>`;
 
   const approval = ev.status === 'awaiting_approval' ? `

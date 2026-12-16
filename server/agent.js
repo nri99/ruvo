@@ -25,7 +25,7 @@ import { recipesFor, signInUrl } from './sites.js';
 import { addFacts, factsFor } from './facts.js';
 import { addRecord, recordsFor } from './records.js';
 import { importFile, readStatement, recurring, summary as spendingSummary } from './transactions.js';
-import { creditsAdded, describeClaims, unsourcedInputs, unsupportedClaims, workedOutValues, worthChecking } from './factcheck.js';
+import { creditsAdded, describeClaims, shownArithmetic, unsourcedInputs, unsupportedClaims, workedOutValues, worthChecking } from './factcheck.js';
 import { SEARCH_NUDGE } from './search.js';
 import { slowGpuNote } from './gpumem.js';
 import { editedAfterLastRun, outputWithoutRun, testsSkipTarget, truncationExcuse, listedAndExcluded, selfDisqualified, DISQUALIFIED_NOTE } from './answerchecks.js';
@@ -625,6 +625,9 @@ export class Agent {
     const wrongBudget = budgetMismatchIssues(content, this.currentRequest?.() || '').map((b) => ({ kind: 'budget mismatch', value: b.claim, actual: b.actual, note: b.actual }));
     // Coding answers: a rate the code holds as a decimal backs its percentage (see codeRateBacked).
     const codeRate = (c) => this.role === 'coder' && codeRateBacked(c.value, this.evidence || []);
+    // Coding answers: a price the answer computes in plain sight, correctly, from the numbers before it
+    // (see shownArithmetic). Inputs and bare values are still checked.
+    const codeMath = (c) => this.role === 'coder' && c.kind === 'price' && shownArithmetic(content, c.value);
     // Coding answers: a scope/copy flag on a value quoted word for word from the user's own request is a false alarm
     // (2026-11-16 c-trace-pricing-bugs: "the $100 USD threshold" from the request was flagged and sent back). Those
     // rules guard prices and rates in shopping and travel answers.
@@ -632,7 +635,7 @@ export class Agent {
     const fromRequest = (c) => req && ['scope', 'copy'].includes(c.kind) && String(c.value || '').length > 1 && req.includes(String(c.value));
     const coderNoise = (c) => this.role === 'coder' && ['number', 'name', 'date', 'year'].includes(c.kind);
     const researchIssues = this.taskMemo?.deepResearch ? checkResearchAnswer(content, this.taskMemo.deepResearch, sources) : [];
-    return [...wrongChannel, ...wrongArea, ...wrongBudget, ...researchIssues, ...scoped.filter((c) => !fromRequest(c)), ...legacy.filter(c => !c.approx && !seen.has(c.value) && !codeRate(c) && !coderNoise(c) && !(['price','percentage','number','time'].includes(c.kind) && quoted.has(numeric(c.value))))];
+    return [...wrongChannel, ...wrongArea, ...wrongBudget, ...researchIssues, ...scoped.filter((c) => !fromRequest(c)), ...legacy.filter(c => !c.approx && !seen.has(c.value) && !codeRate(c) && !codeMath(c) && !coderNoise(c) && !(['price','percentage','number','time'].includes(c.kind) && quoted.has(numeric(c.value))))];
   }
 
   annotateFacts(event, claims) {

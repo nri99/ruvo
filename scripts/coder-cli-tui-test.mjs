@@ -5,10 +5,10 @@ import { PassThrough } from 'node:stream';
 import {
   ENTER_ALT_SCREEN, EXIT_ALT_SCREEN, SHOW_CURSOR,
   createScreenRenderer, createInputDecoder, createEditorState, editorText, reduceEditor,
-  createTuiState, appendTranscriptBlock, renderTuiFrame, createTuiController,
+  createTuiState, appendTranscriptBlock, renderTuiFrame, createTuiController, getWrappedTranscriptLines,
 } from './coder-cli-tui.mjs';
-import { approvalPreviewLines } from './coder-cli-ui.mjs';
-import { formatBanner } from './coder-cli.mjs';
+import { approvalPreviewLines, renderMarkdownLite } from './coder-cli-ui.mjs';
+import { formatBanner, formatToolCall } from './coder-cli.mjs';
 
 let failed = 0;
 const check = (name, ok, detail = '') => {
@@ -181,6 +181,32 @@ for (const [mode, model] of [['ask', 'Qwen3.6-35B-A3B-UD-IQ3_S'], ['accept-edits
   const lines = formatBanner({ version: '1.0.0', model, workspace: 'C:/tmp/demo', branch: 'main', permissionMode: mode, sessionId: 'abc12345', color: true }).split('\n').map(strip);
   const widths = new Set(lines.map((l) => [...l].length));
   check(`welcome box rows line up (${mode})`, widths.size === 1 && lines.slice(1, -1).every((l) => l.endsWith('│')), JSON.stringify(lines));
+}
+
+// 9. Answers: wrapped lines keep their indent, and markdown is rendered instead of shown raw.
+{
+  const st = createTuiState({ workspace: 'C:/tmp/demo', model: 'm', color: false });
+  appendTranscriptBlock(st, { kind: 'assistant', text: 'The bug was in applyDiscount, which subtracted the raw percent number instead of computing the percentage of the amount.\n\n- first bullet that is long enough to wrap onto a second line here' });
+  const lines = getWrappedTranscriptLines(st, 50, {}).map(strip).filter((l) => l.trim());
+  const answerStart = lines.findIndex((l) => l.startsWith('● The bug'));
+  check('wrapped answer lines continue under the text (2-space indent), never at column 0',
+    answerStart >= 0 && lines.slice(answerStart + 1).every((l) => l.startsWith('  ')), JSON.stringify(lines));
+  const bullet = lines.findIndex((l) => l.includes('- first bullet'));
+  check('a wrapped bullet continues under its text', bullet >= 0 && lines[bullet + 1]?.startsWith('    '), JSON.stringify(lines));
+
+  const md = createTuiState({ workspace: 'C:/tmp/demo', model: 'm', color: true });
+  appendTranscriptBlock(md, { kind: 'assistant', text: '## Fix\nThe fix: **use a percentage** in `applyDiscount()`.\n```js\nreturn amount * (1 - percent / 100);\n```' });
+  const raw = getWrappedTranscriptLines(md, 90, {}).join('\n');
+  const shown = strip(raw);
+  check('markdown markers are not shown raw (**, `, ```, ##)', !/\*\*|`|^##/m.test(shown) && shown.includes('use a percentage') && shown.includes('applyDiscount()') && shown.includes('return amount * (1 - percent / 100);'), shown);
+  check('bold and code get their own styles', raw.includes('\x1b[1muse a percentage') && raw.includes('\x1b[38;5;105mapplyDiscount()'), JSON.stringify(raw.slice(0, 300)));
+  check('an unclosed marker mid-stream stays as typed', renderMarkdownLite('half **stream', false) === 'half **stream');
+}
+
+// 10. The provenance note for the model ("AGENT WORK PRODUCT …") is not shown to the person.
+{
+  const shownTool = formatToolCall({ name: 'read_file', status: 'done', args: { path: 'src/invoice.js' }, result: 'AGENT WORK PRODUCT (including legacy generated workspace files): not independent evidence; verify its claims from original sources.\nsrc/invoice.js (lines 1-19 of 19)\n 1| // Invoice totals' }, { color: false });
+  check('tool results hide the internal provenance note', !shownTool.includes('AGENT WORK PRODUCT') && shownTool.includes('src/invoice.js (lines 1-19 of 19)'), shownTool);
 }
 
 if (failed) { console.log(`${failed} check(s) failed`); process.exit(1); }

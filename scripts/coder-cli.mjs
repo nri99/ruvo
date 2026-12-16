@@ -338,7 +338,9 @@ export function formatToolCall(ev = {}, { color = true, expanded = false } = {})
       .replace(/\r\n/g, '\n')
       .split('\n')
       .map((l) => l.trimEnd())
-      .filter((l) => l.trim() && !/^(?:File:|Characters |COUNTS:)/.test(l.trim()));
+      // Internal headers meant for the model, not the person: file stats, and the provenance note on files
+      // the agent wrote earlier (server/provenance.js recalledFile).
+      .filter((l) => l.trim() && !/^(?:File:|Characters |COUNTS:|AGENT WORK PRODUCT \()/.test(l.trim()));
     if (rawLines.length) {
       const maxShown = expanded ? 40 : 3;
       const shown = rawLines.slice(0, maxShown).map((l, idx) => {

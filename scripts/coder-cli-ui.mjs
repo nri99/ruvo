@@ -46,6 +46,25 @@ export function approvalPreviewLines(ev = {}, { maxLines = 8 } = {}) {
   return lines;
 }
 
+/** Light markdown for answers in the terminal: **bold**, `code`, # headings and ``` fences. Display only:
+ *  the text the model wrote (and the fact check reads) is unchanged. Unclosed markers stay as typed, so a
+ *  half-streamed "**bo" never swallows the rest of the line. */
+export function renderMarkdownLite(text, color = true) {
+  const c = makeStyle(color);
+  let inFence = false;
+  const out = [];
+  for (const line of String(text ?? '').split('\n')) {
+    if (/^\s*```/.test(line)) { inFence = !inFence; continue; }
+    if (inFence) { out.push(`  ${c.cyan(line)}`); continue; }
+    const head = line.match(/^\s*#{1,6}\s+(.*)$/);
+    if (head) { out.push(c.bold(head[1])); continue; }
+    out.push(line
+      .replace(/`([^`\n]+)`/g, (_, code) => c.cyan(code))
+      .replace(/\*\*([^*\n]+)\*\*/g, (_, b) => c.bold(b)));
+  }
+  return out.join('\n');
+}
+
 export function stripAnsi(s) {
   return String(s || '').replace(/\x1b\[[0-9;]*m/g, '');
 }

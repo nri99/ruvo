@@ -16,6 +16,7 @@ import {
   sortModelsForPicker,
   stripAnsi,
   approvalPreviewLines,
+  renderMarkdownLite,
   wrapAnsiLines,
 } from './coder-cli-ui.mjs';
 import { billingTag } from '../public/modellist.js';
@@ -644,7 +645,7 @@ function renderBlockRaw(block, { color, formatToolCall, now }) {
       return chunk ? chunk.split('\n').map((l) => `  ${c.gray('│')} ${c.dim(l)}`).join('\n') : '';
     }
     case 'assistant': {
-      const txt = String(block.text || '').trim();
+      const txt = renderMarkdownLite(String(block.text || '').trim(), color);
       return txt ? `${c.white('●')} ${txt.replace(/\n/g, '\n  ')}` : '';
     }
     case 'notice': return `  ${c.dim(`· ${block.text || ''}`)}`;
@@ -652,6 +653,19 @@ function renderBlockRaw(block, { color, formatToolCall, now }) {
     case 'summary': return formatTurnSummary({ ...(block.data || {}), color, now: block.data?.now || new Date(now) });
     default: return String(block.text || '');
   }
+}
+
+/** Wrap each line to the width, continuing under its text rather than at column 0: "● answer…",
+ *  "  - bullet…", "  1. step…" and indented tool output keep their indent when they wrap. */
+export function wrapHanging(raw, width) {
+  return String(raw).split('\n').flatMap((line) => {
+    const plain = stripAnsi(line);
+    const lead = plain.match(/^(\s*)(?:[●❯✻⎿│]\s+|[-*•]\s+|\d+[.)]\s+)?/)[0].length;
+    const indent = Math.min(lead, Math.floor(width / 2));
+    if (!indent) return wrapAnsiLines(line, width);
+    const pieces = wrapAnsiLines(line, width - indent);
+    return [pieces[0], ...pieces.slice(1).map((p) => `${' '.repeat(indent)}${p}`)];
+  });
 }
 
 export function getWrappedTranscriptLines(state, cols, { formatToolCall, now = Date.now() } = {}) {
@@ -665,7 +679,7 @@ export function getWrappedTranscriptLines(state, cols, { formatToolCall, now = D
       wrapped = cache.lines;
     } else {
       const raw = renderBlockRaw(b, { color: state.color, formatToolCall, now });
-      wrapped = raw ? wrapAnsiLines(raw, width) : [];
+      wrapped = raw ? wrapHanging(raw, width) : [];
       b._cache = { width, version: b.version, expanded: !!b.expanded, color: state.color, lines: wrapped };
     }
     if (!wrapped.length) continue;

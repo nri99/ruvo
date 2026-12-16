@@ -680,7 +680,7 @@ dialog menu { display: flex; justify-content: flex-end; gap: 8px; margin: 4px 0 
   .sub-row { display: none; }
   .header-actions { align-self: center; }
   #agent-header .controls { display: none; padding-left: 0; }
-  #agent-header:not(.show-controls) #agent-clear, #agent-header:not(.show-controls) #agent-delete { display: none; }
+  #agent-header:not(.show-controls) #agent-compact, #agent-header:not(.show-controls) #agent-clear, #agent-header:not(.show-controls) #agent-delete { display: none; }
   #agent-header.show-controls .controls { display: flex; }
   .controls select { flex: 1 1 140px; max-width: none; }
   .controls #agent-model { max-width: none; }
@@ -990,12 +990,30 @@ body.popout #browser-shot { width: auto; max-width: 100%; max-height: calc(100vh
 .mm-level { display: flex; justify-content: space-between; background: none; border: 0; color: inherit; text-align: left; font-size: 13px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
 .mm-level:hover { background: var(--accent-bg); }
 
-/* Model + thinking level under the message box; tap to change. */
-.composer-foot { display: flex; justify-content: flex-end; margin: 0 20px 10px; min-width: 0; }
+/* Model + thinking level + Coder context meter under the message box; tap model chip to change. */
+.composer-foot { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin: 0 20px 10px; min-width: 0; }
+.composer-foot .ctx-pill { margin-right: auto; font-size: 11.5px; color: var(--text-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-foot .ctx-pill.warn { color: var(--amber); }
 .composer-foot .model-chip { border: 1px solid transparent; background: none; padding: 2px 9px; font-size: 12px; max-width: 100%; color: var(--text-2); border-radius: 99px; }
 .composer-foot .model-chip:hover { color: var(--text); background: var(--bg-2); border-color: var(--line); }
 .model-chip .chip-level { color: var(--text-3); margin-left: 6px; }
-@media (max-width: 700px) { .composer-foot { margin: 0 10px calc(6px + env(safe-area-inset-bottom)); } #composer { margin-bottom: 2px; } .model-gone { margin: 0 8px 6px; } }
+.composer-suggest { margin: 0 20px 6px; max-height: 185px; overflow-y: auto; border: 1px solid var(--line-2); border-radius: 11px; background: var(--bg-2); box-shadow: var(--shadow-sm); padding: 4px; display: flex; flex-direction: column; gap: 2px; }
+.composer-suggest[hidden] { display: none; }
+.suggest-item { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; width: 100%; border: 0; background: none; color: inherit; text-align: left; padding: 6px 10px; border-radius: 8px; cursor: pointer; font-size: 12.5px; }
+.suggest-item:hover, .suggest-item.active { background: var(--accent-bg); }
+.suggest-name { font-family: var(--mono); font-weight: 600; color: var(--text); white-space: nowrap; }
+.suggest-desc { color: var(--text-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.checkpoints-box { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 10px; background: var(--bg-3); padding: 8px 10px; }
+.cp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: 12.5px; font-weight: 600; color: var(--text); }
+.cp-list { display: flex; flex-direction: column; gap: 5px; }
+.cp-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; padding: 4px 6px; border-radius: 7px; background: var(--bg-2); }
+.cp-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev.hook { font-size: 12.5px; border: 1px solid var(--line); border-radius: 9px; padding: 7px 10px; background: var(--bg-2); color: var(--text-2); }
+.ev.hook .hook-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ev.hook .hook-badge.ok { color: var(--green); font-weight: 600; }
+.ev.hook .hook-badge.fail { color: var(--red, #f87171); font-weight: 600; }
+.ev.hook pre { margin: 5px 0 0; padding: 6px 8px; background: var(--code-bg); border-radius: 6px; font: 11.5px/1.45 var(--mono); white-space: pre-wrap; max-height: 140px; overflow: auto; }
+@media (max-width: 700px) { .composer-foot { margin: 0 10px calc(6px + env(safe-area-inset-bottom)); } .composer-suggest { margin: 0 8px 6px; } #composer { margin-bottom: 2px; } .model-gone { margin: 0 8px 6px; } }
 
 /* Collapsible desktop side panel & sidebar engine card, plus clickable proposed-lessons link. */
 body.panel-hidden:not(.popout) #app { grid-template-columns: 264px minmax(0, 1fr); }

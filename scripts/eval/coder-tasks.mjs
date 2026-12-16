@@ -13,6 +13,8 @@ const put = (ws, files) => { for (const [f, t] of Object.entries(files)) { fs.mk
 const read = (ws, f) => { try { return fs.readFileSync(path.join(ws, f), 'utf8'); } catch { return ''; } };
 // Runs node code in the workspace; returns { ok, out }.
 const node = (ws, args) => { try { return { ok: true, out: execFileSync(process.execPath, args, { cwd: ws, timeout: 20000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) }; } catch (e) { return { ok: false, out: String(e.stdout || '') + String(e.stderr || e.message) }; } };
+const py = (ws, args, timeout = 20000) => { try { return { ok: true, out: execFileSync(process.platform === 'win32' ? 'python' : 'python3', args, { cwd: ws, timeout, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) }; } catch (e) { return { ok: false, out: String(e.stdout || '') + String(e.stderr || e.message) }; } };
+const cargo = (ws, args, timeout = 60000) => { try { return { ok: true, out: execFileSync('cargo', args, { cwd: ws, timeout, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) }; } catch (e) { return { ok: false, out: String(e.stdout || '') + String(e.stderr || e.message) }; } };
 const evalIn = (ws, code) => node(ws, ['--input-type=module', '-e', code]);
 // Runs a grading script in the workspace in its own process (a hang or crash in the agent's code can't take the grader
 // down) and returns the JSON on its last output line, or { error }.
@@ -840,6 +842,1093 @@ console.log(JSON.stringify(out));`);
         ['cancelled orders cannot be refunded; cancel still works', J(v.cancelled) === '[true,100,0]' && J(v.cancelStill) === '[100,0,"cancelled"]', v.error || J([v.cancelled, v.cancelStill])],
         ['API: POST /orders/:id/refund 201 with amount, 400 on over-refund', J(v.api) === '[201,201,5.3,true,400,"refunded"]', v.error || J(v.api)],
         ['node test/smoke.js still passes', smoke.ok, smoke.out.trim().slice(0, 100)],
+      ]);
+    },
+  },
+  // 2026-12-15: Expanded benchmark set (41 tasks total) — real-bug models, Rust cargo fixes, Python fixes,
+  // multi-file refactors, error-root-cause fixes, and features with tests.
+  {
+    id: 'c-bug-ram-estimate',
+    timeoutMin: 20,
+    role: 'coder',
+    setup(ws) { put(ws, {
+      'package.json': '{ "name": "memfit", "type": "module", "private": true }\n',
+      'memfit.js': "// Estimates how much of a model must stay resident in RAM.\nexport function residentBytes(model) {\n  return model.totalBytes;\n}\nexport function fitsInRam(model, ramBytes) {\n  return residentBytes(model) <= ramBytes * 0.75;\n}\nexport function loadMode(model, ramBytes) {\n  return fitsInRam(model, ramBytes) ? 'copy' : 'mmap';\n}\nexport function recommendedBatch(model, ramBytes) {\n  return fitsInRam(model, ramBytes) ? 2048 : 512;\n}\n",
+      'test.js': "import assert from 'node:assert/strict';\nimport { residentBytes, fitsInRam, loadMode, recommendedBatch } from './memfit.js';\nconst GiB = 1024 ** 3;\nassert.equal(residentBytes({ totalBytes: 10 * GiB, lazyBytes: 0, vramBytes: 4 * GiB }), 6 * GiB);\nassert.equal(fitsInRam({ totalBytes: 48 * GiB, lazyBytes: 26 * GiB, vramBytes: 6 * GiB }, 32 * GiB), true);\nassert.equal(loadMode({ totalBytes: 48 * GiB, lazyBytes: 26 * GiB, vramBytes: 6 * GiB }, 32 * GiB), 'mmap');\nassert.equal(recommendedBatch({ totalBytes: 48 * GiB, lazyBytes: 26 * GiB, vramBytes: 6 * GiB }, 32 * GiB), 2048);\nconsole.log('ok');\n",
+    }); },
+    task: 'memfit.js wrongly assumes a whole model must fit in system RAM even when lazy disk tables (lazyBytes) and GPU-offloaded layers (vramBytes) are present. Fix residentBytes(model), fitsInRam(model, ramBytes), loadMode(model, ramBytes), and recommendedBatch(model, ramBytes): residentBytes = Math.max(0, totalBytes - (lazyBytes || 0) - (vramBytes || 0)); fitsInRam checks residentBytes <= ramBytes * 0.75; loadMode returns "mmap" when (lazyBytes || 0) > 0 or !fitsInRam, else "copy"; recommendedBatch returns 2048 when fitsInRam is true else 512. Make sure `node test.js` passes.',
+    grade(ws) {
+      const t = node(ws, ['test.js']);
+      const r = evalIn(ws, "import { residentBytes, fitsInRam, loadMode, recommendedBatch } from './memfit.js'; const G = 1024 ** 3; const m64 = { totalBytes: 64 * G, lazyBytes: 28 * G, vramBytes: 6 * G }; const m48 = { totalBytes: 48 * G, lazyBytes: 26 * G, vramBytes: 6 * G }; const m10 = { totalBytes: 10 * G, lazyBytes: 0, vramBytes: 4 * G }; const mClamp = { totalBytes: 5 * G, lazyBytes: 4 * G, vramBytes: 4 * G }; const mMin = { totalBytes: 10 * G }; console.log(JSON.stringify({ r64: residentBytes(m64) / G, f64: fitsInRam(m64, 32 * G), lm64: loadMode(m64, 32 * G), b64: recommendedBatch(m64, 32 * G), r48: residentBytes(m48) / G, f48: fitsInRam(m48, 32 * G), lm48: loadMode(m48, 32 * G), b48: recommendedBatch(m48, 32 * G), r10: residentBytes(m10) / G, f10: fitsInRam(m10, 32 * G), lm10: loadMode(m10, 32 * G), b10: recommendedBatch(m10, 32 * G), rClamp: residentBytes(mClamp), rMin: residentBytes(mMin) / G, fMin: fitsInRam(mMin, 12 * G) }));");
+      let v = {}; try { v = JSON.parse(r.out); } catch {}
+      return result([
+        ['node test.js passes', t.ok, t.out.trim().slice(0, 80)],
+        ['64 GiB (28 lazy, 6 vram) -> 30 GiB resident, exceeds 24 GiB limit (mmap, batch 512)', v.r64 === 30 && v.f64 === false && v.lm64 === 'mmap' && v.b64 === 512, JSON.stringify(v).slice(0, 120)],
+        ['48 GiB (26 lazy, 6 vram) -> 16 GiB resident, fits 32 GiB with mmap & batch 2048', v.r48 === 16 && v.f48 === true && v.lm48 === 'mmap' && v.b48 === 2048, JSON.stringify(v).slice(0, 120)],
+        ['10 GiB dense (0 lazy, 4 vram) -> 6 GiB resident, fits with copy & batch 2048', v.r10 === 6 && v.f10 === true && v.lm10 === 'copy' && v.b10 === 2048, JSON.stringify(v).slice(0, 120)],
+        ['clamps negative resident to 0 and handles missing lazyBytes/vramBytes', v.rClamp === 0 && v.rMin === 10 && v.fMin === false, JSON.stringify(v).slice(0, 120)],
+      ]);
+    },
+  },
+  {
+    id: 'c-bug-size-label-parser',
+    timeoutMin: 20,
+    role: 'coder',
+    setup(ws) { put(ws, {
+      'package.json': '{ "name": "sizeparse", "type": "module", "private": true }\n',
+      'sizeparse.js': "// Parses model parameter size labels and extracts generation version numbers.\nexport function parseModelSize(name) {\n  const m = String(name || '').match(/(\\d+(?:\\.\\d+)?)B/i);\n  if (!m) return null;\n  const n = Number(m[1]);\n  return { experts: 1, perExpertB: n, totalB: n };\n}\nexport function extractGeneration(name) {\n  const cleaned = String(name || '').replace(/\\b\\d+(?:\\.\\d+)?B\\b/gi, '');\n  const m = cleaned.match(/(\\d+(?:\\.\\d+)?)/);\n  return m ? Number(m[1]) : 0;\n}\n",
+      'test.js': "import assert from 'node:assert/strict';\nimport { parseModelSize, extractGeneration } from './sizeparse.js';\nassert.deepEqual(parseModelSize('qwen3-512x56B'), { experts: 512, perExpertB: 56, totalB: 28672 });\nassert.deepEqual(parseModelSize('qwen3.6-35B-A3B'), { experts: 1, perExpertB: 35, totalB: 35 });\nassert.equal(extractGeneration('qwen-512x56B-v3.5'), 3.5);\nassert.equal(extractGeneration('model-512x56B'), 0);\nconsole.log('ok');\n",
+    }); },
+    task: 'sizeparse.js misreads MoE size labels like "512x56B" as 56B and leaves "512x" behind when extracting generation numbers. Fix parseModelSize(name) and extractGeneration(name): parseModelSize handles NxMB (including × and optional spaces around x/×, case-insensitive) returning { experts, perExpertB, totalB }, dense NB (ignoring active-param suffixes like A3B) returning { experts: 1, perExpertB: n, totalB: n }, or null when absent; extractGeneration strips all size labels (NxMB, NB, ANB) before reading the first version number (or 0 if none). Make sure `node test.js` passes.',
+    grade(ws) {
+      const t = node(ws, ['test.js']);
+      const r = evalIn(ws, "import { parseModelSize, extractGeneration } from './sizeparse.js'; console.log(JSON.stringify({ q512: parseModelSize('qwen3-512x56B'), mix: parseModelSize('mixtral-8x7B'), frac: parseModelSize('model-16x2.5B'), times: parseModelSize('moe-512 × 56b'), dense: parseModelSize('llama-3.3-70B'), active: parseModelSize('qwen3.6-35B-A3B'), none: parseModelSize('tiny-bert'), g1: extractGeneration('qwen-512x56B-v3.5'), g2: extractGeneration('mixtral-8x7B-v0.1'), g3: extractGeneration('llama-3.3-70B'), g4: extractGeneration('model-512x56B'), g5: extractGeneration('qwen3.6-35B-A3B') }));");
+      let v = {}; try { v = JSON.parse(r.out); } catch {}
+      const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      return result([
+        ['node test.js passes', t.ok, t.out.trim().slice(0, 80)],
+        ['512x56B, 8x7B, 16x2.5B and spaced × labels parse totalB accurately', eq(v.q512, { experts: 512, perExpertB: 56, totalB: 28672 }) && eq(v.mix, { experts: 8, perExpertB: 7, totalB: 56 }) && eq(v.frac, { experts: 16, perExpertB: 2.5, totalB: 40 }) && eq(v.times, { experts: 512, perExpertB: 56, totalB: 28672 }), JSON.stringify(v).slice(0, 140)],
+        ['dense NB ignores A3B active suffix and returns null when missing', eq(v.dense, { experts: 1, perExpertB: 70, totalB: 70 }) && eq(v.active, { experts: 1, perExpertB: 35, totalB: 35 }) && v.none === null, JSON.stringify(v).slice(0, 140)],
+        ['extractGeneration strips NxMB, NB and ANB before reading version', v.g1 === 3.5 && v.g2 === 0.1 && v.g3 === 3.3 && v.g4 === 0 && v.g5 === 3.6, JSON.stringify(v).slice(0, 140)],
+      ]);
+    },
+  },
+  {
+    id: 'c-bug-flaky-timing-test',
+    timeoutMin: 20,
+    role: 'coder',
+    setup(ws) { put(ws, {
+      'package.json': '{ "name": "retry-queue", "type": "module", "private": true }\n',
+      'retryQueue.js': "export function createRetryQueue({ maxAttempts = 4 } = {}) {\n  return {\n    run(fn) {\n      return new Promise((resolve, reject) => {\n        let attempt = 0;\n        const step = async () => {\n          attempt++;\n          try { resolve(await fn(attempt)); }\n          catch (err) {\n            if (attempt >= maxAttempts) reject(err);\n            else setTimeout(step, 15);\n          }\n        };\n        step();\n      });\n    },\n  };\n}\n",
+      'retryQueue.test.js': "import assert from 'node:assert/strict';\nimport { createRetryQueue } from './retryQueue.js';\nconst q = createRetryQueue({ maxAttempts: 3 });\nlet n = 0;\nconst t0 = Date.now();\nconst val = await q.run(async () => { n++; if (n < 3) throw new Error('flaky'); return 'ok'; });\nconst elapsed = Date.now() - t0;\nassert.equal(val, 'ok');\nassert.ok(elapsed >= 25 && elapsed < 35, `flaky timing window: ${elapsed}ms`);\nconsole.log('ok');\n",
+    }); },
+    task: 'retryQueue.js hardcodes Date.now() and setTimeout(..., 15), and retryQueue.test.js is a flaky wall-clock timing test that sleeps and asserts a narrow millisecond window. Update createRetryQueue({ baseDelayMs = 100, maxDelayMs = 1000, maxAttempts = 4, now = () => Date.now(), schedule = setTimeout, cancel = clearTimeout }) so each failed attempt schedules the next after Math.min(maxDelayMs, baseDelayMs * 2 ** (attempt - 1)), and return { run(fn), cancelAll() } (or support AbortSignal / cancel handle returned from run? Keep run(fn) returning a Promise with a .cancel() method and cancelAll() on the queue) so cancelled pending retries reject with an Error("cancelled") without running more attempts. Rewrite retryQueue.test.js to be completely deterministic using an injected fake clock/scheduler (no real setTimeout sleeps) covering backoff delays, eventual success, maxAttempts exhaustion, and cancellation.',
+    grade(ws) {
+      const t0 = Date.now();
+      const t = node(ws, ['retryQueue.test.js']);
+      const ms = Date.now() - t0;
+      const testSrc = read(ws, 'retryQueue.test.js');
+      const r = evalIn(ws, `
+        import { createRetryQueue } from './retryQueue.js';
+        let vt = 0, nextId = 1;
+        const timers = [];
+        const schedule = (fn, delay) => { const id = nextId++; timers.push({ id, at: vt + delay, delay, fn }); return id; };
+        const cancel = (id) => { const idx = timers.findIndex((x) => x.id === id); if (idx >= 0) timers.splice(idx, 1); };
+        const pump = async () => {
+          for (let i = 0; i < 20; i++) {
+            await new Promise((r) => setImmediate(r));
+            if (!timers.length) break;
+            timers.sort((a, b) => a.at - b.at);
+            const nxt = timers.shift();
+            vt = nxt.at;
+            nxt.fn();
+          }
+        };
+        const delays = [];
+        const q = createRetryQueue({ baseDelayMs: 100, maxDelayMs: 300, maxAttempts: 4, now: () => vt, schedule: (fn, d) => { delays.push(d); return schedule(fn, d); }, cancel });
+        let tries = 0;
+        const seenAt = [];
+        const p1 = q.run(async (attempt) => { tries++; seenAt.push(vt); if (attempt < 3) throw new Error('fail'); return 'done'; });
+        await pump();
+        const res1 = await p1;
+
+        const delays2 = [];
+        const q2 = createRetryQueue({ baseDelayMs: 100, maxDelayMs: 300, maxAttempts: 4, now: () => vt, schedule: (fn, d) => { delays2.push(d); return schedule(fn, d); }, cancel });
+        let err2 = '';
+        const p2 = q2.run(async () => { throw new Error('always'); }).catch((e) => { err2 = e.message; });
+        await pump();
+        await p2;
+
+        const q3 = createRetryQueue({ baseDelayMs: 100, maxDelayMs: 300, maxAttempts: 4, now: () => vt, schedule, cancel });
+        let calls3 = 0, err3 = '';
+        const p3 = q3.run(async () => { calls3++; throw new Error('boom'); });
+        const caught3 = p3.catch((e) => { err3 = e.message; });
+        await new Promise((r) => setImmediate(r));
+        q3.cancelAll();
+        await pump();
+        await caught3;
+        console.log(JSON.stringify({ res1, tries, seenAt, delays, delays2, err2, calls3, err3 }));
+      `);
+      let v = {}; try { v = JSON.parse(r.out); } catch {}
+      const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      return result([
+        ['retryQueue.test.js passes fast (< 1.5s) and uses no real setTimeout', t.ok && ms < 1500 && !/\bsetTimeout\s*\(/.test(testSrc), t.out.trim().slice(0, 80)],
+        ['backoff delays cap at maxDelayMs ([100, 200, 300]) and resolve at virtual t=300', v.res1 === 'done' && v.tries === 3 && eq(v.delays, [100, 200]) && eq(v.seenAt, [0, 100, 300]) && eq(v.delays2, [100, 200, 300]) && v.err2 === 'always', JSON.stringify(v).slice(0, 140)],
+        ['cancelAll aborts pending retries without running further attempts', v.calls3 === 1 && /cancel/i.test(v.err3 || ''), JSON.stringify(v).slice(0, 120)],
+      ]);
+    },
+  },
+  {
+    id: 'c-bug-context-compaction',
+    timeoutMin: 20,
+    role: 'coder',
+    setup(ws) { put(ws, {
+      'package.json': '{ "name": "ctx-compact", "type": "module", "private": true }\n',
+      'history.js': "// Compacts old tool results to keep message history within maxChars.\nexport function fitHistory(messages, { maxChars, keepRecent = 2 }) {\n  return messages;\n}\n",
+      'test.js': "import assert from 'node:assert/strict';\nimport { fitHistory } from './history.js';\nconst msgs = [\n  { role: 'system', content: 'sys' },\n  { role: 'user', content: 'hi' },\n  { role: 'tool', tool_name: 'read_file', content: 'x'.repeat(2000) },\n  { role: 'tool', tool_name: 'read_file', content: 'y'.repeat(2000) },\n  { role: 'tool', tool_name: 'read_file', content: 'z'.repeat(2000) },\n  { role: 'user', content: 'latest' },\n];\nconst out = fitHistory(msgs, { maxChars: 4500, keepRecent: 2 });\nassert.ok(out.reduce((s, m) => s + m.content.length, 0) <= 4500);\nconsole.log('ok');\n",
+    }); },
+    task: 'Fix fitHistory(messages, { maxChars, keepRecent = 2 }) in history.js to prevent context overflow when tool results are large. Requirements: return a new array without mutating the input array or its message objects; never drop or mutate system messages or the latest user message; if total content.length > maxChars, compact older role==="tool" messages (oldest first) leaving the last keepRecent tool messages intact until total <= maxChars; if still over maxChars, compact remaining tool messages oldest-first as well; each compacted tool message must have compacted: true, content.length <= 160, and include its tool_name and original character count (e.g. "[compacted read_file: 3000 chars]"). Make sure `node test.js` passes.',
+    grade(ws) {
+      const t = node(ws, ['test.js']);
+      const r = evalIn(ws, `
+        import { fitHistory } from './history.js';
+        const total = (ms) => ms.reduce((s, m) => s + String(m.content || '').length, 0);
+        const mk = () => [
+          { role: 'system', content: 'SYS-PROMPT' },
+          { role: 'user', content: 'first ask' },
+          { role: 'tool', tool_name: 'read_file', content: 'A'.repeat(3000) },
+          { role: 'tool', tool_name: 'search_files', content: 'B'.repeat(3000) },
+          { role: 'tool', tool_name: 'run_command', content: 'C'.repeat(3000) },
+          { role: 'tool', tool_name: 'read_file', content: 'D'.repeat(3000) },
+          { role: 'user', content: 'latest user msg' },
+        ];
+        const orig = mk();
+        const snap = JSON.stringify(orig);
+        const under = fitHistory(orig, { maxChars: 20000, keepRecent: 2 });
+        const mid = fitHistory(orig, { maxChars: 7500, keepRecent: 2 });
+        const tight = fitHistory(orig, { maxChars: 1500, keepRecent: 2 });
+        const compactedOk = (m, name, len) => m.compacted === true && m.content.length <= 160 && m.content.includes(name) && m.content.includes(String(len));
+        console.log(JSON.stringify({
+          unmutated: JSON.stringify(orig) === snap,
+          underKept: total(under) === total(orig) && !under.some((m) => m.compacted),
+          midTotalOk: total(mid) <= 7500,
+          midPreservesSysAndUser: mid[0].content === 'SYS-PROMPT' && mid.at(-1).content === 'latest user msg',
+          midCompactedOlderOnly: compactedOk(mid[2], 'read_file', 3000) && compactedOk(mid[3], 'search_files', 3000) && !mid[4].compacted && mid[4].content === 'C'.repeat(3000) && !mid[5].compacted && mid[5].content === 'D'.repeat(3000),
+          tightTotalOk: total(tight) <= 1500 && tight[0].content === 'SYS-PROMPT' && tight.at(-1).content === 'latest user msg' && compactedOk(tight[4], 'run_command', 3000) && compactedOk(tight[5], 'read_file', 3000),
+        }));
+      `);
+      let v = {}; try { v = JSON.parse(r.out); } catch {}
+      return result([
+        ['node test.js passes', t.ok, t.out.trim().slice(0, 80)],
+        ['does not mutate input and leaves under-budget history intact', v.unmutated === true && v.underKept === true, JSON.stringify(v).slice(0, 120)],
+        ['compacts older tool results first while keeping last keepRecent intact', v.midTotalOk === true && v.midPreservesSysAndUser === true && v.midCompactedOlderOnly === true, JSON.stringify(v).slice(0, 140)],
+        ['compacts remaining tool results when still over tight maxChars', v.tightTotalOk === true, JSON.stringify(v).slice(0, 120)],
+      ]);
+    },
+  },
+  {
+    id: 'c-rust-ringbuf',
+    timeoutMin: 25,
+    role: 'coder',
+    setup(ws) { put(ws, {
+      'Cargo.toml': '[package]\nname = "ringbuf"\nversion = "0.1.0"\nedition = "2021"\n',
+      'src/lib.rs': String.raw`pub struct RingBuffer<T> {
+    buf: Vec<Option<T>>,
+    head: usize,
+    len: usize,
+    cap: usize,
+}
+
+impl<T> RingBuffer<T> {
+    pub fn new(capacity: usize) -> Self {
+        let mut buf = Vec::with_capacity(capacity);
+        for _ in 0..capacity {
+            buf.push(None);
+        }
+        Self { buf, head: 0, len: 0, cap: capacity }
+    }
+
+    pub fn capacity(&self) -> usize { self.cap }
+    pub fn len(&self) -> usize { self.len }
+    pub fn is_empty(&self) -> bool { self.len == 0 }
+    pub fn is_full(&self) -> bool { self.len == self.cap }
+
+    pub fn push(&mut self, val: T) -> Option<T> {
+        if self.cap == 0 {
+            return Some(val);
+        }
+        let tail = (self.head + self.len) % self.cap;
+        let overwritten = self.buf[tail].take();
+        self.buf[tail] = Some(val);
+        if self.len < self.cap {
+            self.len += 1;
+        }
+        // Bug: head is not advanced when overwriting oldest item.
+        overwritten
+    }
+
+    pub fn pop_front(&mut self) -> Option<T> {
+        if self.len == 0 {
+            return None;
+        }
+        let item = self.buf[self.head].take();
+        self.head += 1; // Bug: forgets modulo wrap
+        self.len -= 1;
+        item
+    }
+
+    pub fn to_vec(&self) -> Vec<&T> {
+        let mut out = Vec::with_capacity(self.len);
+        for i in 0..self.len {
+            let idx = (self.head + i) % self.cap;
+            if let Some(ref v) = self.buf[idx] {
+                out.push(v);
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overwrite_and_wrap() {
+        let mut rb = RingBuffer::new(3);
+        assert_eq!(rb.push(1), None);
+        assert_eq!(rb.push(2), None);
+        assert_eq!(rb.push(3), None);
+        assert_eq!(rb.push(4), Some(1));
+        assert_eq!(rb.to_vec(), vec![&2, &3, &4]);
+        assert_eq!(rb.pop_front(), Some(2));
+        assert_eq!(rb.pop_front(), Some(3));
+        assert_eq!(rb.push(5), None);
+        assert_eq!(rb.push(6), None);
+        assert_eq!(rb.to_vec(), vec![&4, &5, &6]);
+    }
+
+    #[test]
+    fn zero_capacity() {
+        let mut rb = RingBuffer::new(0);
+        assert_eq!(rb.push(99), Some(99));
+        assert!(rb.is_empty());
+        assert_eq!(rb.pop_front(), None);
+        assert!(rb.to_vec().is_empty());
+    }
+}
+`,
+    }); },
+    task: 'This Rust crate (src/lib.rs) implements a fixed-capacity RingBuffer<T> whose tests currently fail/panic. Fix the wrap-around and overwrite bugs in RingBuffer<T> so `cargo test` passes and all edge cases (overwriting oldest on push, FIFO pop_front across wraps, capacity 0 and 1) work cleanly.',
+    grade(ws) {
+      const unit = cargo(ws, ['test']);
+      put(ws, {
+        'tests/grade_hidden.rs': String.raw`use ringbuf::RingBuffer;
+
+#[test]
+fn hidden_ringbuf_checks() {
+    let mut rb = RingBuffer::new(3);
+    for i in 0..10 {
+        rb.push(i);
+    }
+    assert_eq!(rb.len(), 3);
+    assert!(rb.is_full());
+    assert_eq!(rb.to_vec(), vec![&7, &8, &9]);
+    assert_eq!(rb.pop_front(), Some(7));
+    assert_eq!(rb.pop_front(), Some(8));
+    assert_eq!(rb.push(10), None);
+    assert_eq!(rb.push(11), None);
+    assert_eq!(rb.push(12), Some(9));
+    assert_eq!(rb.to_vec(), vec![&10, &11, &12]);
+
+    let mut one = RingBuffer::new(1);
+    assert_eq!(one.push("a"), None);
+    assert_eq!(one.push("b"), Some("a"));
+    assert_eq!(one.pop_front(), Some("b"));
+    assert_eq!(one.pop_front(), None);
+}
+`,
+      });
+      const hidden = cargo(ws, ['test', '--test', 'grade_hidden']);
+      return result([
+        ['cargo test passes', unit.ok, unit.out.trim().slice(0, 120)],
+        ['hidden ringbuf wrap-around & capacity=1 tests pass', hidden.ok, hidden.out.trim().slice(0, 120)],
+      ]);
+    },
+  },
+  {
+    id: 'c-rust-semver',
+    timeoutMin: 25,
+    role: 'coder',
+    setup(ws) { put(ws, {
+      'Cargo.toml': '[package]\nname = "tiny_semver"\nversion = "0.1.0"\nedition = "2021"\n',
+      'src/lib.rs': String.raw`use std::cmp::Ordering;
+
+#[derive(Debug, Clone, Eq)]
+pub struct Version {
+    pub major: u64,
+    pub minor: u64,
+    pub patch: u64,
+    pub pre: Vec<String>,
+    pub build: Option<String>,
+}
+
+impl Version {
+    pub fn parse(input: &str) -> Result<Self, String> {
+        let s = input.trim().strip_prefix('v').unwrap_or(input.trim());
+        let (main_pre, build) = match s.split_once('+') {
+            Some((a, b)) if !b.is_empty() => (a, Some(b.to_string())),
+            Some(_) => return Err("empty build metadata".into()),
+            None => (s, None),
+        };
+        let (core, pre) = match main_pre.split_once('-') {
+            Some((a, b)) if !b.is_empty() => (a, b.split('.').map(|p| p.to_string()).collect()),
+            Some(_) => return Err("empty prerelease".into()),
+            None => (main_pre, Vec::new()),
+        };
+        let parts: Vec<&str> = core.split('.').collect();
+        if parts.len() != 3 {
+            return Err("expected major.minor.patch".into());
+        }
+        let major = parts[0].parse::<u64>().map_err(|_| "bad major")?;
+        let minor = parts[1].parse::<u64>().map_err(|_| "bad minor")?;
+        let patch = parts[2].parse::<u64>().map_err(|_| "bad patch")?;
+        Ok(Self { major, minor, patch, pre, build })
+    }
+
+    pub fn satisfies(&self, req: &str) -> Result<bool, String> {
+        let req = req.trim();
+        if let Some(rest) = req.strip_prefix('^') {
+            let base = Self::parse(rest)?;
+            let upper = Version { major: base.major + 1, minor: 0, patch: 0, pre: vec![], build: None };
+            return Ok(self >= &base && self < &upper);
+        }
+        if let Some(rest) = req.strip_prefix('~') {
+            let base = Self::parse(rest)?;
+            let upper = Version { major: base.major, minor: base.minor + 1, patch: 0, pre: vec![], build: None };
+            return Ok(self >= &base && self < &upper);
+        }
+        if let Some(rest) = req.strip_prefix(">=") {
+            let base = Self::parse(rest)?;
+            return Ok(self >= &base);
+        }
+        let exact = Self::parse(req)?;
+        Ok(self == &exact)
+    }
+}
+
+impl PartialEq for Version {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl PartialOrd for Version {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Version {
+    fn cmp(&self, other: &Self) -> Ordering {
+        (self.major, self.minor, self.patch)
+            .cmp(&(other.major, other.minor, other.patch))
+            .then_with(|| self.pre.cmp(&other.pre))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prerelease_precedence() {
+        let pre = Version::parse("1.0.0-alpha.2").unwrap();
+        let pre10 = Version::parse("1.0.0-alpha.10").unwrap();
+        let rel = Version::parse("1.0.0").unwrap();
+        assert!(pre < pre10);
+        assert!(pre10 < rel);
+    }
+
+    #[test]
+    fn caret_zero_major() {
+        let v = Version::parse("0.3.0").unwrap();
+        assert!(!v.satisfies("^0.2.3").unwrap());
+        let p = Version::parse("0.0.4").unwrap();
+        assert!(!p.satisfies("^0.0.3").unwrap());
+    }
+}
+`,
+    }); },
+    task: 'Fix the SemVer comparison and requirement bugs in src/lib.rs so `cargo test` passes: (1) a normal version (empty pre) is greater than any prerelease of the same major.minor.patch; (2) numeric prerelease identifiers compare numerically (alpha.2 < alpha.10) and numeric identifiers have lower precedence than non-numeric identifiers; (3) build metadata (+...) is ignored in Eq/Ord; (4) Cargo caret requirements follow 0.x rules: ^0.2.3 means >=0.2.3, <0.3.0; ^0.0.3 means >=0.0.3, <0.0.4; ^0.0.0 means >=0.0.0, <0.0.1; and a prerelease version does not match ^ or ~ unless its major.minor.patch equals the base version or has no prerelease.',
+    grade(ws) {
+      const unit = cargo(ws, ['test']);
+      put(ws, {
+        'tests/grade_semver.rs': String.raw`use tiny_semver::Version;
+
+#[test]
+fn hidden_semver_rules() {
+    let a = Version::parse("1.0.0-1").unwrap();
+    let b = Version::parse("1.0.0-alpha").unwrap();
+    let c = Version::parse("1.0.0-alpha.2").unwrap();
+    let d = Version::parse("1.0.0-alpha.10").unwrap();
+    let e = Version::parse("1.0.0-alpha.beta").unwrap();
+    let r = Version::parse("1.0.0+build.99").unwrap();
+    let r2 = Version::parse("1.0.0+other").unwrap();
+    assert!(a < b && b < c && c < d && d < e && e < r);
+    assert_eq!(r, r2);
+
+    assert!(Version::parse("0.2.9").unwrap().satisfies("^0.2.3").unwrap());
+    assert!(!Version::parse("0.3.0").unwrap().satisfies("^0.2.3").unwrap());
+    assert!(Version::parse("0.0.3").unwrap().satisfies("^0.0.3").unwrap());
+    assert!(!Version::parse("0.0.4").unwrap().satisfies("^0.0.3").unwrap());
+    assert!(Version::parse("1.9.0").unwrap().satisfies("^1.2.3").unwrap());
+    assert!(!Version::parse("2.0.0").unwrap().satisfies("^1.2.3").unwrap());
+    assert!(Version::parse("1.2.9").unwrap().satisfies("~1.2.3").unwrap());
+    assert!(!Version::parse("1.3.0").unwrap().satisfies("~1.2.3").unwrap());
+    assert!(!Version::parse("1.3.0-alpha.1").unwrap().satisfies("^1.2.3").unwrap());
+}
+`,
+      });
+      const hidden = cargo(ws, ['test', '--test', 'grade_semver']);
+      return result([
+        ['cargo test passes', unit.ok, unit.out.trim().slice(0, 120)],
+        ['hidden semver precedence, build metadata & caret rules pass', hidden.ok, hidden.out.trim().slice(0, 120)],
+      ]);
+    },
+  },
+  {
+    id: 'c-rust-ini-parser',
+    timeoutMin: 25,
+    role: 'coder',
+    setup(ws) { put(ws, {
+      'Cargo.toml': '[package]\nname = "iniparse"\nversion = "0.1.0"\nedition = "2021"\n',
+      'src/error.rs': "use std::fmt;\n\n#[derive(Debug, Clone, PartialEq, Eq)]\npub struct ParseError {\n    pub line: usize,\n    pub message: String,\n}\n\nimpl fmt::Display for ParseError {\n    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {\n        write!(f, \"line {}: {}\", self.line, self.message)\n    }\n}\n",
+      'src/parser.rs': String.raw`use std::collections::BTreeMap;
+use crate::error::ParseError;
+
+pub type IniDoc = BTreeMap<String, BTreeMap<String, String>>;
+
+pub fn parse_ini(input: &str) -> Result<IniDoc, ParseError> {
+    let mut doc: IniDoc = BTreeMap::new();
+    let mut section = String::new();
+    for (idx, raw) in input.lines().enumerate() {
+        let line_no = idx + 1;
+        // Bug: strips #/; even inside quoted values!
+        let stripped = raw.split(['#', ';']).next().unwrap_or("").trim();
+        if stripped.is_empty() {
+            continue;
+        }
+        if stripped.starts_with('[') {
+            if !stripped.ends_with(']') {
+                return Err(ParseError { line: line_no, message: "unclosed section".into() });
+            }
+            section = stripped[1..stripped.len() - 1].to_string();
+            doc.entry(section.clone()).or_default();
+            continue;
+        }
+        let Some((k, v)) = stripped.split_once('=') else {
+            return Err(ParseError { line: line_no, message: "missing '='".into() });
+        };
+        let key = k.trim().to_string();
+        let val = v.trim().trim_matches('"').to_string();
+        doc.entry(section.clone()).or_default().insert(key, val);
+    }
+    Ok(doc)
+}
+`,
+      'src/lib.rs': String.raw`pub mod error;
+pub mod parser;
+pub use error::ParseError;
+pub use parser::{parse_ini, IniDoc};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quoted_hashes_and_escapes() {
+        let src = "[app]\ncolor = \"#ff00aa\" ; inline comment\nnote = \"say \\\"hi\\\"\"\n";
+        let doc = parse_ini(src).unwrap();
+        assert_eq!(doc["app"]["color"], "#ff00aa");
+        assert_eq!(doc["app"]["note"], "say \"hi\"");
+    }
+
+    #[test]
+    fn unclosed_quote_reports_line() {
+        let err = parse_ini("[app]\na = \"unclosed\n").unwrap_err();
+        assert_eq!(err.line, 2);
+    }
+}
+`,
+    }); },
+    task: 'Fix the multi-file Rust INI parser (src/parser.rs, src/error.rs, src/lib.rs) so `cargo test` passes: strip `#` and `;` comments only outside double-quoted values; parse double-quoted values with `\\"` and `\\\\` escapes and return Err(ParseError { line, .. }) with the 1-based line number on an unclosed quote or trailing garbage after the closing quote (other than whitespace or comment); trim whitespace inside `[ section ]` names; reject empty section names or empty keys with Err(ParseError).',
+    grade(ws) {
+      const unit = cargo(ws, ['test']);
+      put(ws, {
+        'tests/grade_ini.rs': String.raw`use iniparse::parse_ini;
+
+#[test]
+fn hidden_ini_checks() {
+    let src = "root = plain # trailing\n[ server.http ]\nurl = \"http://a/#frag;x\" # keep\npath = \"C:\\\\dir\"\nurl = \"override\"\n";
+    let doc = parse_ini(src).unwrap();
+    assert_eq!(doc[""]["root"], "plain");
+    assert_eq!(doc["server.http"]["path"], "C:\\dir");
+    assert_eq!(doc["server.http"]["url"], "override");
+
+    let e1 = parse_ini("[good]\n\nbad line\n").unwrap_err();
+    assert_eq!(e1.line, 3);
+    let e2 = parse_ini("[ ]\n").unwrap_err();
+    assert_eq!(e2.line, 1);
+    let e3 = parse_ini("a = \"x\" trailing\n").unwrap_err();
+    assert_eq!(e3.line, 1);
+}
+`,
+      });
+      const hidden = cargo(ws, ['test', '--test', 'grade_ini']);
+      return result([
+        ['cargo test passes', unit.ok, unit.out.trim().slice(0, 120)],
+        ['hidden multi-file INI parser tests pass', hidden.ok, hidden.out.trim().slice(0, 120)],
+      ]);
+    },
+  },
+  {
+    id: 'c-py-log-analyzer',
+    timeoutMin: 20,
+    role: 'coder',
+    setup(ws) { put(ws, {
+      'sample.log': '2026-01-01T00:00:01Z GET /items?page=1 200 12\n2026-01-01T00:00:02Z GET /items?page=2 200 18\n2026-01-01T00:00:03Z POST /orders 502 140\n2026-01-01T00:00:04Z GET /missing 404 9\n2026-01-01T00:00:05Z GET /items 200 25\n',
+      'analyzer.py': "import math\n\ndef summarize_logs(lines):\n    total = 0\n    errors_5xx = 0\n    latencies = []\n    paths = {}\n    for raw in lines:\n        line = raw.strip()\n        if not line:\n            continue\n        parts = line.split()\n        _, _, path, status_s, ms_s = parts\n        status = int(status_s)\n        ms = int(ms_s)\n        total += 1\n        if status >= 400:\n            errors_5xx += 1\n        latencies.append(ms)\n        paths[path] = paths.get(path, 0) + 1\n    latencies.sort()\n    p95 = latencies[int(0.95 * len(latencies))] if latencies else 0\n    return {'total': total, 'errors_5xx': errors_5xx, 'p95_ms': p95, 'top_path': max(paths, key=paths.get) if paths else None}\n",
+      'test_analyzer.py': "import unittest\nfrom analyzer import summarize_logs\n\nclass TestAnalyzer(unittest.TestCase):\n    def test_sample(self):\n        with open('sample.log') as f:\n            res = summarize_logs(f.readlines())\n        self.assertEqual(res['total'], 5)\n        self.assertEqual(res['errors_5xx'], 1)\n        self.assertEqual(res['top_path'], '/items')\n        self.assertEqual(res['p95_ms'], 140)\n\n    def test_empty(self):\n        self.assertEqual(summarize_logs([]), {'total': 0, 'errors_5xx': 0, 'p95_ms': 0, 'top_path': None})\n\nif __name__ == '__main__':\n    unittest.main()\n",
+    }); },
+    task: 'Fix analyzer.py so `python -m unittest` passes: count only 500..599 statuses as errors_5xx (not 4xx), strip any ?query string when grouping paths for top_path (breaking ties alphabetically), and compute p95_ms using nearest-rank sorted[math.ceil(0.95 * n) - 1] (0 when empty).',
+    grade(ws) {
+      const unit = py(ws, ['-m', 'unittest', '-v']);
+      const hidden = py(ws, ['-c', "import json; from analyzer import summarize_logs; lines = [f'2026-01-01T00:00:00Z GET /a?x={i} 200 {i}' for i in range(1, 21)] + ['2026-01-01T00:00:01Z GET /b 404 50', '2026-01-01T00:00:02Z GET /b 503 60']; r = summarize_logs(lines); lines2 = ['2026-01-01T00:00:00Z GET /z 200 10', '2026-01-01T00:00:00Z GET /a 200 20']; r2 = summarize_logs(lines2); print(json.dumps({'r': r, 'r2': r2, 'empty': summarize_logs([])}))"]);
+      let v = {}; try { v = JSON.parse(hidden.out); } catch {}
+      const r = v.r || {};
+      return result([
+        ['python -m unittest passes', unit.ok, unit.out.trim().slice(0, 120)],
+        ['errors_5xx counts 5xx only, strips ?query, nearest-rank p95 on 22 items (ceil(20.9)-1=20 -> 50)', r.total === 22 && r.errors_5xx === 1 && r.top_path === '/a' && r.p95_ms === 50, JSON.stringify(v).slice(0, 140)],
+        ['tie-breaks top_path alphabetically and handles empty input', v.r2?.top_path === '/a' && v.empty?.total === 0 && v.empty?.p95_ms === 0 && v.empty?.top_path === null, JSON.stringify(v).slice(0, 140)],
+      ]);
+    },
+  },
+  {
+    id: 'c-py-config-merge',
+    timeoutMin: 20,
+    role: 'coder',
+    setup(ws) { put(ws, {
+      'config/__init__.py': "from .loader import deep_merge, load_config\nfrom .interpolate import interpolate_env\n",
+      'config/loader.py': "def deep_merge(base, override):\n    out = base\n    for k, v in override.items():\n        if isinstance(v, dict) and isinstance(out.get(k), dict):\n            deep_merge(out[k], v)\n        elif isinstance(v, list) and isinstance(out.get(k), list):\n            out[k].extend(v)\n        else:\n            out[k] = v\n    return out\n\ndef load_config(base, override, env):\n    from .interpolate import interpolate_env\n    return interpolate_env(deep_merge(base, override), env)\n",
+      'config/interpolate.py': "import re\n\ndef interpolate_env(obj, env):\n    if isinstance(obj, str):\n        return re.sub(r'\\$\\{([A-Za-z_][A-Za-z0-9_]*)\\}', lambda m: env[m.group(1)], obj)\n    if isinstance(obj, dict):\n        return {k: interpolate_env(v, env) for k, v in obj.items()}\n    if isinstance(obj, list):\n        return [interpolate_env(v, env) for v in obj]\n    return obj\n",
+      'test_config.py': "import unittest\nfrom config import deep_merge, interpolate_env, load_config\n\nclass TestConfig(unittest.TestCase):\n    def test_no_mutation_and_list_replace(self):\n        b = {'db': {'host': 'a', 'ports': [1, 2]}}\n        o = {'db': {'ports': [3]}}\n        res = deep_merge(b, o)\n        self.assertEqual(res, {'db': {'host': 'a', 'ports': [3]}})\n        self.assertEqual(b['db']['ports'], [1, 2])\n\n    def test_env_defaults_and_escape(self):\n        cfg = load_config({'url': 'http://${HOST:-localhost}:${PORT}', 'lit': '$${KEEP}'}, {}, {'PORT': '8080'})\n        self.assertEqual(cfg, {'url': 'http://localhost:8080', 'lit': '${KEEP}'})\n\nif __name__ == '__main__':\n    unittest.main()\n",
+    }); },
+    task: 'Fix config/loader.py and config/interpolate.py so `python -m unittest` passes: deep_merge must never mutate base or override (deep-copy dicts/lists) and lists in override must replace lists in base rather than extending them; interpolate_env must support ${VAR:-default} defaults (used when VAR is absent from env), $${VAR} escaped literal ${VAR} (without looking up VAR), and raise KeyError when a non-escaped ${VAR} with no default is missing from env.',
+    grade(ws) {
+      const unit = py(ws, ['-m', 'unittest', '-v']);
+      const hidden = py(ws, ['-c', "import json\nfrom config import load_config\nb = {'nested': {'a': 1, 'tags': ['x']}, 'arr': ['${A:-def}', '$${RAW}']}\no = {'nested': {'b': 2, 'tags': ['y']}}\nc = load_config(b, o, {'A': 'ok'})\nmissing = False\ntry:\n    load_config({'x': '${NOPE}'}, {}, {})\nexcept KeyError:\n    missing = True\nprint(json.dumps({'c': c, 'b': b, 'o': o, 'missing': missing}))"]);
+      let v = {}; try { v = JSON.parse(hidden.out); } catch {}
+      return result([
+        ['python -m unittest passes', unit.ok, unit.out.trim().slice(0, 120)],
+        ['non-mutating deep_merge replaces lists and preserves inputs', JSON.stringify(v.b) === '{"nested":{"a":1,"tags":["x"]},"arr":["${A:-def}","$${RAW}"]}' && JSON.stringify(v.c?.nested) === '{"a":1,"tags":["y"],"b":2}', JSON.stringify(v).slice(0, 140)],
+        ['supports defaults, $${LITERAL} escapes, and KeyError on missing var', JSON.stringify(v.c?.arr) === '["ok","${RAW}"]' && v.missing === true, JSON.stringify(v).slice(0, 140)],
+      ]);
+    },
+  },
+  {
+    id: 'c-py-read-traceback',
+    timeoutMin: 20,
+    role: 'coder',
+    setup(ws) { put(ws, {
+      'ledger/__init__.py': "from .accounts import AccountStore\nfrom .transfer import transfer\n",
+      'ledger/accounts.py': "class AccountStore:\n    def __init__(self, initial=None):\n        self._bal = {k: float(v) for k, v in (initial or {}).items()}\n\n    def balance(self, name):\n        return self._bal[name]\n\n    def credit(self, name, amt):\n        self._bal[name] = self._bal.get(name, 0.0) + amt\n\n    def debit(self, name, amt):\n        if self._bal[name] < amt:\n            raise ValueError('insufficient funds')\n        self._bal[name] -= amt\n",
+      'ledger/transfer.py': "def transfer(store, src, dst, amount):\n    store.debit(src, amount)\n    store.credit(dst, amount)\n",
+      'run_demo.py': "from ledger import AccountStore, transfer\nstore = AccountStore({'alice': '0.30', 'bob': '0.00'})\ntransfer(store, 'alice', 'bob', '0.10')\ntry:\n    transfer(store, 'alice', 'ghost', '0.10')\nexcept KeyError:\n    pass\nprint(f\"alice={store.balance('alice')} bob={store.balance('bob')}\")\n",
+    }); },
+    task: 'Running `python run_demo.py` crashes with a traceback and also has decimal-precision and non-atomic failure bugs. Read the error and fix ledger/accounts.py and ledger/transfer.py so: all balances and amounts use decimal.Decimal (exact arithmetic like 0.30 - 0.10 = 0.20, not float); transfer(store, src, dst, amount) validates amount > 0 (raising ValueError otherwise) and checks both src and dst exist in store (raising KeyError) and src has sufficient funds BEFORE mutating either account; and `python run_demo.py` exits 0 printing `alice=0.20 bob=0.10`.',
+    grade(ws) {
+      const demo = py(ws, ['run_demo.py']);
+      const hidden = py(ws, ['-c', "import json\nfrom decimal import Decimal\nfrom ledger import AccountStore, transfer\ns = AccountStore({'a': '1.00', 'b': '2.00'})\ntransfer(s, 'a', 'b', '0.35')\nerr_dst = False\ntry:\n    transfer(s, 'a', 'missing', '0.10')\nexcept KeyError:\n    err_dst = True\nerr_neg = False\ntry:\n    transfer(s, 'a', 'b', '0')\nexcept ValueError:\n    err_neg = True\nprint(json.dumps({'a': str(s.balance('a')), 'b': str(s.balance('b')), 'is_dec': isinstance(s.balance('a'), Decimal), 'err_dst': err_dst, 'err_neg': err_neg}))"]);
+      let v = {}; try { v = JSON.parse(hidden.out); } catch {}
+      return result([
+        ['python run_demo.py prints alice=0.20 bob=0.10', demo.ok && demo.out.trim() === 'alice=0.20 bob=0.10', demo.out.trim().slice(0, 100)],
+        ['Decimal arithmetic is exact and failed transfer leaves src unchanged', v.is_dec === true && v.a === '0.65' && v.b === '2.35' && v.err_dst === true && v.err_neg === true, JSON.stringify(v).slice(0, 140)],
+      ]);
+    },
+  },
+  {
+    id: 'c-rename-module-multi',
+    timeoutMin: 20,
+    role: 'coder',
+    setup(ws) { put(ws, {
+      'package.json': '{ "name": "kv-rename", "type": "module", "private": true }\n',
+      'src/db/kvStore.js': "export class KvStore {\n  constructor() { this.map = new Map(); }\n  setVal(k, v) { this.map.set(k, v); }\n  getVal(k) { return this.map.get(k); }\n}\n",
+      'src/cache/session.js': "import { KvStore } from '../db/kvStore.js';\nexport function createSessionStore() {\n  const db = new KvStore();\n  return {\n    save: (id, user) => db.setVal('sess:' + id, user),\n    load: (id) => db.getVal('sess:' + id),\n  };\n}\n",
+      'src/cache/tokens.js': "import { KvStore } from '../db/kvStore.js';\nexport function createTokenCache() {\n  const store = new KvStore();\n  return {\n    put: (k, tok) => store.setVal(k, tok),\n    get: (k) => store.getVal(k),\n  };\n}\n",
+      'src/api/auth.js': "import { createSessionStore } from '../cache/session.js';\nimport { createTokenCache } from '../cache/tokens.js';\nexport function createAuth() {\n  const sessions = createSessionStore();\n  const tokens = createTokenCache();\n  return {\n    login(id, user, tok) { sessions.save(id, user); tokens.put(id, tok); },\n    who(id) { return sessions.load(id); },\n    token(id) { return tokens.get(id); },\n  };\n}\n",
+      'src/api/profile.js': "import { KvStore } from '../db/kvStore.js';\nexport function profileRepo() {\n  const kv = new KvStore();\n  return { setName: (id, n) => kv.setVal(id, n), getName: (id) => kv.getVal(id) };\n}\n",
+      'test.js': "import assert from 'node:assert/strict';\nimport { createAuth } from './src/api/auth.js';\nimport { profileRepo } from './src/api/profile.js';\nimport { KvStore } from './src/db/kvStore.js';\nconst raw = new KvStore();\nraw.setVal('k', 1);\nassert.equal(raw.getVal('k'), 1);\nconst auth = createAuth(); auth.login('1', 'ada', 'tok-1');\nassert.equal(auth.who('1'), 'ada');\nassert.equal(auth.token('1'), 'tok-1');\nconst prof = profileRepo(); prof.setName('1', 'Ada');\nassert.equal(prof.getName('1'), 'Ada');\nconsole.log('ok');\n",
+    }); },
+    task: 'Refactor the store module across all files in this repo: rename src/db/kvStore.js to src/db/keyValueStore.js (and remove the old file), rename class KvStore to KeyValueStore, rename method getVal to getValue, and rename method setVal to setValue across every source file and test.js. Make sure `node test.js` passes.',
+    grade(ws) {
+      const t = node(ws, ['test.js']);
+      const oldGone = !fs.existsSync(path.join(ws, 'src/db/kvStore.js'));
+      const newThere = fs.existsSync(path.join(ws, 'src/db/keyValueStore.js'));
+      const allSrc = ['src/db/keyValueStore.js', 'src/cache/session.js', 'src/cache/tokens.js', 'src/api/auth.js', 'src/api/profile.js', 'test.js'].map((f) => read(ws, f)).join('\n');
+      const noOldIds = !/\b(KvStore|getVal|setVal|kvStore)\b/.test(allSrc);
+      const r = evalIn(ws, "import { KeyValueStore } from './src/db/keyValueStore.js'; const s = new KeyValueStore(); s.setValue('x', 42); console.log(s.getValue('x'));");
+      return result([
+        ['node test.js passes', t.ok, t.out.trim().slice(0, 80)],
+        ['old src/db/kvStore.js removed and src/db/keyValueStore.js created', oldGone && newThere, `oldGone=${oldGone}, newThere=${newThere}`],
+        ['zero KvStore/getVal/setVal/kvStore references remain', noOldIds],
+        ['KeyValueStore.setValue/getValue works directly', r.ok && r.out.trim() === '42', r.out.trim()],
+      ]);
+    },
+  },
+  {
+    id: 'c-refactor-callback-to-async',
+    timeoutMin: 20,
+    role: 'coder',
+    setup(ws) { put(ws, {
+      'package.json': '{ "name": "cb-async", "type": "module", "private": true }\n',
+      'src/storage.js': "const DATA = {\n  'users/u1.json': { id: 'u1', name: 'Ada' },\n  'orders/u1.json': [{ id: 'o1', total: 20 }, { id: 'o2', total: 25.5 }],\n};\nexport function readJson(key, cb) {\n  queueMicrotask(() => {\n    if (!(key in DATA)) cb(new Error('not found: ' + key));\n    else cb(null, structuredClone(DATA[key]));\n  });\n}\n",
+      'src/users.js': "import { readJson } from './storage.js';\nexport function getUser(id, cb) {\n  readJson(`users/${id}.json`, (err, u) => {\n    if (err) cb(new Error('user not found'));\n    else cb(null, u);\n  });\n}\n",
+      'src/orders.js': "import { readJson } from './storage.js';\nexport function getUserOrders(id, cb) {\n  readJson(`orders/${id}.json`, (err, list) => cb(null, err ? [] : list));\n}\n",
+      'src/summary.js': "import { getUser } from './users.js';\nimport { getUserOrders } from './orders.js';\nexport function buildUserSummary(id, cb) {\n  getUser(id, (err, user) => {\n    if (err) return cb(err);\n    getUserOrders(id, (err2, orders) => {\n      if (err2) return cb(err2);\n      const total = orders.reduce((s, o) => s + o.total, 0);\n      cb(null, { name: user.name, orderCount: orders.length, total });\n    });\n  });\n}\n",
+      'test.js': "import assert from 'node:assert/strict';\nimport { buildUserSummary } from './src/summary.js';\nbuildUserSummary('u1', (err, res) => {\n  assert.ifError(err);\n  assert.deepEqual(res, { name: 'Ada', orderCount: 2, total: 45.5 });\n  console.log('ok');\n});\n",
+    }); },
+    task: 'Refactor src/storage.js, src/users.js, src/orders.js, src/summary.js, and test.js from Node callbacks `(..., cb)` to async/await Promises: readJson(key), getUser(id), getUserOrders(id), and buildUserSummary(id) must all return Promises (no callback parameters). getUser must still reject with an Error whose message contains "user not found" when the user is missing; getUserOrders returns [] when no orders file exists. Update test.js to await the Promise functions and verify both valid and missing users. Make sure `node test.js` passes.',
+    grade(ws) {
+      const t = node(ws, ['test.js']);
+      const r = evalIn(ws, "import { readJson } from './src/storage.js'; import { getUser } from './src/users.js'; import { getUserOrders } from './src/orders.js'; import { buildUserSummary } from './src/summary.js'; const p = buildUserSummary('u1'); const isProm = p instanceof Promise; const sum = await p; const empty = await getUserOrders('none'); const raw = await readJson('users/u1.json'); let miss = ''; try { await getUser('ghost'); } catch (e) { miss = e.message; } let missSum = ''; try { await buildUserSummary('ghost'); } catch (e) { missSum = e.message; } console.log(JSON.stringify({ isProm, sum, empty, rawName: raw.name, miss, missSum }));");
+      let v = {}; try { v = JSON.parse(r.out); } catch {}
+      return result([
+        ['node test.js passes', t.ok, t.out.trim().slice(0, 80)],
+        ['buildUserSummary returns Promise resolving to { name: Ada, orderCount: 2, total: 45.5 }', v.isProm === true && JSON.stringify(v.sum) === '{"name":"Ada","orderCount":2,"total":45.5}', JSON.stringify(v).slice(0, 120)],
+        ['missing user rejects with "user not found" and missing orders resolves []', /user not found/i.test(v.miss || '') && /user not found/i.test(v.missSum || '') && Array.isArray(v.empty) && v.empty.length === 0 && v.rawName === 'Ada', JSON.stringify(v).slice(0, 120)],
+      ]);
+    },
+  },
+  {
+    id: 'c-error-esm-circular',
+    timeoutMin: 20,
+    role: 'coder',
+    setup(ws) { put(ws, {
+      'package.json': '{ "name": "fmt-cli", "type": "module", "private": true }\n',
+      'src/registry.js': "import './plugins/json.js';\nimport './plugins/csv.js';\nexport const REGISTRY = new Map();\nexport function register(name, fn) { REGISTRY.set(name, fn); }\n",
+      'src/format.js': "import { REGISTRY } from './registry.js';\nexport function formatRows(kind, rows) {\n  const fn = REGISTRY.get(kind);\n  if (!fn) throw new Error('unknown format: ' + kind);\n  return fn(rows);\n}\n",
+      'src/plugins/json.js': "import { register } from '../registry.js';\nregister('json', (rows) => JSON.stringify(rows));\n",
+      'src/plugins/csv.js': "import { register } from '../registry.js';\nregister('csv', (rows) => rows.map((r) => r.join(',')).join('\\n'));\n",
+      'cli.js': "import { formatRows } from './src/format.js';\nconst rows = [['item', 'note'], ['A, 1', 'ok'], ['B', 'say \"hi\"']];\nconsole.log(formatRows('json', rows));\nconsole.log(formatRows('csv', rows));\n",
+    }); },
+    task: 'Running `node cli.js` throws `ReferenceError: Cannot access \'REGISTRY\' before initialization`, and the CSV plugin also fails to RFC-4180 quote fields containing commas or quotes. Fix the root cause (keep the plugin modules separate and wired into the registry) and fix the CSV formatter so `node cli.js` prints valid JSON on line 1 followed by RFC-4180 CSV (`item,note` / `"A, 1",ok` / `B,"say ""hi"""`).',
+    grade(ws) {
+      const r = node(ws, ['cli.js']);
+      const exp = '[["item","note"],["A, 1","ok"],["B","say \\"hi\\""]]\nitem,note\n"A, 1",ok\nB,"say ""hi"""';
+      const hasPlugins = fs.existsSync(path.join(ws, 'src/plugins/json.js')) && fs.existsSync(path.join(ws, 'src/plugins/csv.js'));
+      const r2 = evalIn(ws, "import { formatRows } from './src/format.js'; console.log(formatRows('csv', [['x,y', 'a\\nb']]));");
+      return result([
+        ['node cli.js prints exact JSON and RFC-4180 CSV', r.ok && r.out.trim().replace(/\r\n/g, '\n') === exp, r.out.trim().slice(0, 140)],
+        ['plugin modules remain separate and handle newlines inside fields', hasPlugins && r2.ok && r2.out.trim() === '"x,y","a\nb"', r2.out.trim().slice(0, 80)],
+      ]);
+    },
+  },
+  {
+    id: 'c-error-sql-builder',
+    timeoutMin: 20,
+    role: 'coder',
+    setup(ws) { put(ws, {
+      'package.json': '{ "name": "sql-builder", "type": "module", "private": true }\n',
+      'src/filters.js': "export function eqFilter(col, val) {\n  return { sql: `${col} = $1`, params: [val] };\n}\nexport function inFilter(col, vals) {\n  const ph = vals.map((_, i) => `$${i + 1}`).join(', ');\n  return { sql: `${col} IN (${ph})`, params: vals };\n}\n",
+      'src/query.js': "export function buildSelect(table, { filters = [], orderBy = null, limit = null } = {}) {\n  const params = [];\n  const parts = [];\n  for (const f of filters) {\n    parts.push(f.sql);\n    params.push(...f.params);\n  }\n  let sql = `SELECT * FROM ${table}`;\n  if (parts.length) sql += ` WHERE ${parts.join(' AND ')}`;\n  if (orderBy) sql += ` ORDER BY ${orderBy.col} ${orderBy.dir}`;\n  if (limit != null) { params.push(limit); sql += ` LIMIT $${params.length}`; }\n  return { sql, params };\n}\n",
+      'test.js': "import assert from 'node:assert/strict';\nimport { eqFilter, inFilter } from './src/filters.js';\nimport { buildSelect } from './src/query.js';\nconst q = buildSelect('orders', { filters: [eqFilter('region', 'OR'), inFilter('status', ['paid', 'shipped'])], orderBy: { col: 'created_at', dir: 'DESC' }, limit: 10 });\nassert.equal(q.sql, 'SELECT * FROM orders WHERE region = $1 AND status IN ($2, $3) ORDER BY created_at DESC LIMIT $4');\nassert.deepEqual(q.params, ['OR', 'paid', 'shipped', 10]);\nconsole.log('ok');\n",
+    }); },
+    task: 'Running `node test.js` fails because parameter placeholders ($1, $2, ...) reset per filter, empty IN lists emit invalid SQL `IN ()` instead of `1 = 0`, and table/column/orderBy identifiers are not validated. Fix src/filters.js and src/query.js so: placeholders are numbered sequentially across all filters and LIMIT; an empty `inFilter(col, [])` emits `1 = 0` with no params; invalid table/column names (anything outside `/^[a-zA-Z_][a-zA-Z0-9_]*$/`) or invalid orderBy.dir (anything outside `ASC`/`DESC`, case-insensitive, normalized uppercase) throw an Error. Make sure `node test.js` passes.',
+    grade(ws) {
+      const t = node(ws, ['test.js']);
+      const r = evalIn(ws, `
+        import { eqFilter, inFilter } from './src/filters.js';
+        import { buildSelect } from './src/query.js';
+        const th = (f) => { try { f(); return false; } catch { return true; } };
+        const q1 = buildSelect('users', { filters: [eqFilter('active', true), inFilter('role', ['admin', 'mod']), eqFilter('org', 9)], orderBy: { col: 'name', dir: 'asc' }, limit: 25 });
+        const qEmpty = buildSelect('users', { filters: [inFilter('id', []), eqFilter('active', true)] });
+        console.log(JSON.stringify({
+          q1,
+          qEmpty,
+          badTable: th(() => buildSelect('users; DROP TABLE x', {})),
+          badCol: th(() => buildSelect('users', { orderBy: { col: 'id; --', dir: 'ASC' } })),
+          badDir: th(() => buildSelect('users', { orderBy: { col: 'id', dir: 'SIDEWAYS' } })),
+          badFilterCol: th(() => buildSelect('users', { filters: [eqFilter('a=1 OR 1=1', 'x')] })),
+        }));
+      `);
+      let v = {}; try { v = JSON.parse(r.out); } catch {}
+      return result([
+        ['node test.js passes', t.ok, t.out.trim().slice(0, 80)],
+        ['sequential placeholders across multiple filters + normalized ASC + LIMIT', v.q1?.sql === 'SELECT * FROM users WHERE active = $1 AND role IN ($2, $3) AND org = $4 ORDER BY name ASC LIMIT $5' && JSON.stringify(v.q1?.params) === '[true,"admin","mod",9,25]', JSON.stringify(v.q1).slice(0, 140)],
+        ['empty inFilter emits 1 = 0 without consuming a placeholder', v.qEmpty?.sql === 'SELECT * FROM users WHERE 1 = 0 AND active = $1' && JSON.stringify(v.qEmpty?.params) === '[true]', JSON.stringify(v.qEmpty).slice(0, 120)],
+        ['rejects invalid table, column, filter col, and orderBy direction', v.badTable && v.badCol && v.badDir && v.badFilterCol, JSON.stringify(v).slice(0, 120)],
+      ]);
+    },
+  },
+  {
+    id: 'c-feature-lru-ttl',
+    timeoutMin: 20,
+    role: 'coder',
+    setup(ws) { put(ws, {
+      'package.json': '{ "name": "lru-ttl", "type": "module", "private": true }\n',
+      'src/cache.js': "export class LruCache {\n  constructor({ maxSize } = {}) {\n    this.maxSize = maxSize;\n    this.map = new Map();\n  }\n  get(key) { return this.map.get(key); }\n  set(key, value) { this.map.set(key, value); }\n}\n",
+      'test.js': "import assert from 'node:assert/strict';\nimport { LruCache } from './src/cache.js';\nconst c = new LruCache({ maxSize: 2 });\nc.set('a', 1); c.set('b', 2);\nassert.equal(c.get('a'), 1);\nconsole.log('ok');\n",
+    }); },
+    task: 'Implement a full TTL-aware LruCache in src/cache.js: constructor({ maxSize, defaultTtlMs = 0, now = () => Date.now() }) (throw RangeError if maxSize < 1 or defaultTtlMs < 0); set(key, value, ttlMs = defaultTtlMs) (throw RangeError if ttlMs < 0; ttlMs === 0 means no expiration; updating an existing key refreshes its recency and TTL without evicting another key; when full, evict expired entries first, then the least-recently-used entry); get(key) returns undefined if missing or expired (now() >= expiresAt, deleting expired entry) and promotes live entry to most-recently-used; has(key) returns boolean without refreshing LRU order and treats expired as false; size() returns count of non-expired entries; prune() deletes all expired entries and returns count deleted. Add thorough deterministic tests to test.js using a fake clock and make sure `node test.js` passes.',
+    grade(ws) {
+      const t = node(ws, ['test.js']);
+      const r = evalIn(ws, `
+        import { LruCache } from './src/cache.js';
+        const thRange = (f) => { try { f(); return false; } catch (e) { return e instanceof RangeError; } };
+        let t = 1000;
+        const c = new LruCache({ maxSize: 2, defaultTtlMs: 50, now: () => t });
+        c.set('a', 1);
+        t = 1010;
+        c.set('b', 2);
+        const hasA = c.has('a');
+        c.set('a', 10, 100); // updates a (now MRU, expires at 1110), b is LRU (expires 1060)
+        c.set('c', 3); // evicts b
+        const afterEvict = [c.get('a'), c.get('b') === undefined, c.get('c')];
+        t = 1060; // c (ttl 50 set at 1010) expires at 1060!
+        const hasCAtBoundary = c.has('c');
+        c.set('d', 4, 10); // expires at 1070
+        t = 1070;
+        const atBoundary = [hasCAtBoundary, c.size(), (() => { c.set('e', 5, 5); t = 1075; return c.prune(); })(), c.get('a')];
+        t = 1110;
+        const expiredA = [c.get('a') === undefined, c.size()];
+        console.log(JSON.stringify({
+          rangeErr: thRange(() => new LruCache({ maxSize: 0 })) && thRange(() => new LruCache({ maxSize: 2, defaultTtlMs: -1 })) && thRange(() => c.set('x', 1, -5)),
+          hasA,
+          afterEvict,
+          atBoundary,
+          expiredA,
+        }));
+      `);
+      let v = {}; try { v = JSON.parse(r.out); } catch {}
+      return result([
+        ['node test.js passes', t.ok, t.out.trim().slice(0, 80)],
+        ['invalid maxSize or negative ttlMs throws RangeError', v.rangeErr === true, JSON.stringify(v).slice(0, 100)],
+        ['LRU eviction promotes on get/set-update and evicts LRU', v.hasA === true && JSON.stringify(v.afterEvict) === '[10,true,3]', JSON.stringify(v.afterEvict)],
+        ['TTL expires at now >= expiresAt, prune counts deleted, size excludes expired', JSON.stringify(v.atBoundary) === '[false,1,1,10]' && JSON.stringify(v.expiredA) === '[true,0]', JSON.stringify(v).slice(0, 140)],
+        ['test.js covers TTL and eviction', /ttl|expir/i.test(read(ws, 'test.js')) && /evict|maxSize/i.test(read(ws, 'test.js'))],
+      ]);
+    },
+  },
+  {
+    id: 'c-feature-cron-matcher',
+    timeoutMin: 20,
+    role: 'coder',
+    setup(ws) { put(ws, {
+      'package.json': '{ "name": "cron-match", "type": "module", "private": true }\n',
+      'src/cron.js': "// 5-field UTC cron: minute hour dayOfMonth month dayOfWeek\nexport function matchesCron(expr, date) {\n  throw new Error('not implemented');\n}\nexport function nextRun(expr, afterDate) {\n  throw new Error('not implemented');\n}\n",
+      'test.js': "import assert from 'node:assert/strict';\nimport { matchesCron, nextRun } from './src/cron.js';\nassert.equal(typeof matchesCron, 'function');\nassert.equal(typeof nextRun, 'function');\nconsole.log('ok');\n",
+    }); },
+    task: 'Implement 5-field UTC cron parsing and matching in src/cron.js: export matchesCron(expr, date) and nextRun(expr, afterDate). Fields: minute (0-59), hour (0-23), dayOfMonth (1-31), month (1-12), dayOfWeek (0-6, Sunday=0). Support "*", single values, comma lists (e.g. "1,15"), ranges ("9-17"), and steps ("*/15", "10-30/5"). Throw an Error on invalid field counts, out-of-range numbers, inverted ranges (e.g. "10-5"), or step <= 0. nextRun(expr, afterDate) returns a new Date (UTC) for the earliest minute strictly after afterDate (seconds/ms zeroed) matching expr (search up to 5 years; throw Error if none found). Add tests to test.js using explicit UTC ISO timestamps and make sure `node test.js` passes.',
+    grade(ws) {
+      const t = node(ws, ['test.js']);
+      const r = evalIn(ws, `
+        import { matchesCron, nextRun } from './src/cron.js';
+        const th = (f) => { try { f(); return false; } catch { return true; } };
+        const m1 = matchesCron('*/15 9-17 * * 1-5', new Date('2026-06-15T14:30:00.000Z')); // Monday
+        const m2 = matchesCron('*/15 9-17 * * 1-5', new Date('2026-06-14T14:30:00.000Z')); // Sunday
+        const m3 = matchesCron('10-20/5 0 1,15 * *', new Date('2026-06-15T00:15:00.000Z'));
+        const m4 = matchesCron('10-20/5 0 1,15 * *', new Date('2026-06-15T00:12:00.000Z'));
+        const n1 = nextRun('30 14 * * *', new Date('2026-06-15T14:30:00.000Z')).toISOString();
+        const n2 = nextRun('0 0 29 2 *', new Date('2026-03-01T00:00:00.000Z')).toISOString();
+        const n3 = nextRun('0 9 * * 1', new Date('2026-06-14T10:00:00.000Z')).toISOString();
+        console.log(JSON.stringify({
+          matches: m1 === true && m2 === false && m3 === true && m4 === false,
+          n1, n2, n3,
+          invalid: th(() => matchesCron('* * *', new Date())) && th(() => matchesCron('60 * * * *', new Date())) && th(() => matchesCron('10-5 * * * *', new Date())) && th(() => matchesCron('*/0 * * * *', new Date())),
+        }));
+      `);
+      let v = {}; try { v = JSON.parse(r.out); } catch {}
+      return result([
+        ['node test.js passes', t.ok, t.out.trim().slice(0, 80)],
+        ['matchesCron handles steps, ranges, lists and weekday filters in UTC', v.matches === true, JSON.stringify(v).slice(0, 100)],
+        ['nextRun finds strictly-after minute, weekday rollover, and leap day 2028-02-29', v.n1 === '2026-06-16T14:30:00.000Z' && v.n2 === '2028-02-29T00:00:00.000Z' && v.n3 === '2026-06-15T09:00:00.000Z', JSON.stringify(v).slice(0, 140)],
+        ['invalid expressions throw Error', v.invalid === true],
+      ]);
+    },
+  },
+  // 2026-12-15: Step 4 harder multi-step tasks (41 -> 47): 3+ file bugs, multi-caller refactors, failing CI suite.
+  {
+    id: 'c-multi-bug-pipeline',
+    timeoutMin: 25,
+    role: 'coder',
+    setup(ws) { put(ws, {
+      'package.json': '{ "name": "pipeline", "type": "module", "private": true }\n',
+      'src/parse.js': "export function parseRecords(csv) {\n  const out = [];\n  for (const raw of String(csv || '').split(/\\r?\\n/)) {\n    const line = raw.trim();\n    if (!line) continue;\n    const [region, amountStr, category] = line.split(',');\n    const amount = Number(amountStr);\n    if (!amount || Number.isNaN(amount)) continue;\n    out.push({ region: region.trim(), amount, category: (category || '').trim() });\n  }\n  return out;\n}\n",
+      'src/transform.js': "export function normalizeRecords(records, { minAmount = -Infinity, category = null } = {}) {\n  const out = [];\n  for (const r of records) {\n    r.region = String(r.region || '').trim().toUpperCase();\n    if (r.amount > minAmount && (!category || r.category === category)) out.push(r);\n  }\n  return out;\n}\n",
+      'src/aggregate.js': "const round2 = (x) => Math.round(x * 100) / 100;\nexport function summarizeByRegion(records) {\n  const groups = {};\n  for (const r of records) {\n    const reg = r.region;\n    (groups[reg] ||= { count: 0, sum: 0 }).count++;\n    groups[reg].sum += r.amount;\n  }\n  const totalRecords = records.length || 1;\n  const out = {};\n  for (const [reg, g] of Object.entries(groups)) {\n    out[reg] = { count: g.count, total: round2(g.sum), avg: round2(g.sum / totalRecords) };\n  }\n  return out;\n}\n",
+      'src/format.js': "export function formatReport(summary) {\n  return Object.entries(summary)\n    .sort((a, b) => a[1].total - b[1].total)\n    .map(([reg, g]) => `${reg}: ${g.count}=$${g.total.toFixed(2)} (avg=$${g.avg.toFixed(2)})`)\n    .join('\\n');\n}\n",
+      'test.js': "import assert from 'node:assert/strict';\nimport { parseRecords } from './src/parse.js';\nimport { normalizeRecords } from './src/transform.js';\nimport { summarizeByRegion } from './src/aggregate.js';\nimport { formatReport } from './src/format.js';\nconst raw = parseRecords('or,10,books\\nor,20,books\\nny,5,music');\nconst norm = normalizeRecords(raw);\nconst rep = formatReport(summarizeByRegion(norm));\nassert.equal(rep.split('\\n')[0], 'OR: 2=$30.00 (avg=$15.00)');\nconsole.log('ok');\n",
+    }); },
+    task: 'This 4-file reporting pipeline (src/parse.js, src/transform.js, src/aggregate.js, src/format.js) has bugs in every stage: (1) parseRecords drops valid zero-amount rows (0) instead of keeping them (only empty lines or NaN amounts should be skipped); (2) normalizeRecords mutates input record objects in place and uses > minAmount instead of >= minAmount; (3) summarizeByRegion computes group avg using total records instead of the group count and fails to normalize region case if called directly; (4) formatReport sorts ascending instead of descending by total (ties by region A-Z) and can print "-0.00" for tiny negative rounding noise. Fix all 4 files and make `node test.js` pass.',
+    grade(ws) {
+      const t = node(ws, ['test.js']);
+      const r = evalIn(ws, `
+        import { parseRecords } from './src/parse.js';
+        import { normalizeRecords } from './src/transform.js';
+        import { summarizeByRegion } from './src/aggregate.js';
+        import { formatReport } from './src/format.js';
+        const parsed = parseRecords('or,0,books\\nOR,10.05,books\\nny,-0.001,books\\nfl,bad,books\\n');
+        const snap = JSON.stringify(parsed);
+        const norm = normalizeRecords(parsed, { minAmount: 0, category: 'books' });
+        const unmutated = JSON.stringify(parsed) === snap;
+        const directSum = summarizeByRegion([{ region: 'ny', amount: 10 }, { region: 'NY', amount: 20 }, { region: 'or', amount: 10 }]);
+        const rep = formatReport({ OR: { count: 1, total: 10, avg: 10 }, AZ: { count: 1, total: 10, avg: 10 }, CA: { count: 1, total: 25, avg: 25 }, ZERO: { count: 1, total: -0, avg: -0.001 } });
+        console.log(JSON.stringify({ parsedLen: parsed.length, zeroKept: parsed[0]?.amount === 0, normLen: norm.length, unmutated, directSum, rep }));
+      `);
+      let v = {}; try { v = JSON.parse(r.out); } catch {}
+      return result([
+        ['node test.js passes', t.ok, t.out.trim().slice(0, 80)],
+        ['parseRecords keeps 0 and -0.001 while skipping NaN', v.parsedLen === 3 && v.zeroKept === true, JSON.stringify(v).slice(0, 100)],
+        ['normalizeRecords does not mutate input and uses >= minAmount', v.unmutated === true && v.normLen === 2, JSON.stringify(v).slice(0, 100)],
+        ['summarizeByRegion normalizes case and uses group count for avg', JSON.stringify(v.directSum?.NY) === '{"count":2,"total":30,"avg":15}' && JSON.stringify(v.directSum?.OR) === '{"count":1,"total":10,"avg":10}', JSON.stringify(v.directSum)],
+        ['formatReport sorts desc (tie A-Z) and avoids -0.00', v.rep === 'CA: 1=$25.00 (avg=$25.00)\nAZ: 1=$10.00 (avg=$10.00)\nOR: 1=$10.00 (avg=$10.00)\nZERO: 1=$0.00 (avg=$0.00)', JSON.stringify(v.rep)],
+      ]);
+    },
+  },
+  {
+    id: 'c-multi-bug-eventbus',
+    timeoutMin: 25,
+    role: 'coder',
+    setup(ws) { put(ws, {
+      'package.json': '{ "name": "eventbus", "type": "module", "private": true }\n',
+      'src/matcher.js': "export function matchesTopic(pattern, topic) {\n  const p = String(pattern || '').split('.');\n  const t = String(topic || '').split('.');\n  for (let i = 0; i < p.length; i++) {\n    if (p[i] === '**') return true;\n    if (p[i] === '*') continue;\n    if (p[i] !== t[i]) return false;\n  }\n  return p.length === t.length;\n}\n",
+      'src/bus.js': "import { matchesTopic } from './matcher.js';\nexport function createBus() {\n  const listeners = [];\n  return {\n    on(pattern, fn) { listeners.push({ pattern, fn, once: false }); return () => this.off(pattern, fn); },\n    once(pattern, fn) { listeners.push({ pattern, fn, once: true }); },\n    off(pattern, fn) { const i = listeners.findIndex((l) => l.pattern === pattern && l.fn === fn); if (i >= 0) listeners.splice(i, 1); },\n    emit(topic, payload) {\n      let count = 0;\n      for (let i = 0; i < listeners.length; i++) {\n        const l = listeners[i];\n        if (!matchesTopic(l.pattern, topic)) continue;\n        if (l.once) listeners.splice(i, 1);\n        l.fn(payload, topic);\n        count++;\n      }\n      return count;\n    },\n  };\n}\n",
+      'src/middleware.js': "export async function applyMiddleware(middlewares, ctx, handler) {\n  let idx = middlewares.length - 1;\n  async function next() {\n    if (idx < 0) return handler(ctx);\n    const mw = middlewares[idx--];\n    return mw(ctx, next);\n  }\n  return next();\n}\n",
+      'src/replay.js': "export function createRecorder(bus) {\n  const events = [];\n  bus.on('**', (payload, topic) => events.push({ topic, payload }));\n  return {\n    events: () => events,\n    replayTo(targetBus) { for (const e of events) targetBus.emit(e.topic, e.payload); },\n  };\n}\n",
+      'test.js': "import assert from 'node:assert/strict';\nimport { createBus } from './src/bus.js';\nconst bus = createBus();\nconst seen = [];\nbus.on('orders.*', (p) => seen.push(p));\nbus.emit('orders.created', 1);\nassert.deepEqual(seen, [1]);\nconsole.log('ok');\n",
+    }); },
+    task: 'Fix all 4 bugs across src/matcher.js, src/bus.js, src/middleware.js, and src/replay.js: (1) matchesTopic(pattern, topic) must match dot-separated segments where `*` matches exactly 1 segment (not missing segments or trailing segments) and `**` matches 0 or more segments anywhere in the pattern (e.g. `a.**.b` matches `a.b` and `a.x.y.b`, `orders.**` matches `orders` and `orders.x.y`); (2) createBus().emit must not skip subsequent listeners when a `once` listener unsubscribes during emit; (3) applyMiddleware must execute middlewares in registration order (first to last) and throw an Error if the same middleware calls `next()` more than once; (4) createRecorder must deep-clone payloads (structuredClone) on capture and replay so mutating payload objects before or after replay never mutates recorded history. Add tests to test.js and make sure `node test.js` passes.',
+    grade(ws) {
+      const t = node(ws, ['test.js']);
+      const r = evalIn(ws, `
+        import { matchesTopic } from './src/matcher.js';
+        import { createBus } from './src/bus.js';
+        import { applyMiddleware } from './src/middleware.js';
+        import { createRecorder } from './src/replay.js';
+        const matchOk = matchesTopic('orders.*', 'orders.new')
+          && !matchesTopic('orders.*', 'orders.new.v2')
+          && !matchesTopic('orders.*', 'orders')
+          && matchesTopic('orders.**', 'orders')
+          && matchesTopic('orders.**', 'orders.a.b')
+          && matchesTopic('a.**.b', 'a.b')
+          && matchesTopic('a.**.b', 'a.x.y.b')
+          && !matchesTopic('a.**.b', 'a.x.c');
+        const bus = createBus();
+        const order = [];
+        bus.once('evt', () => order.push('once1'));
+        bus.on('evt', () => order.push('on2'));
+        bus.once('evt', () => order.push('once3'));
+        bus.emit('evt', {});
+        bus.emit('evt', {});
+        const mwOrder = [];
+        const res = await applyMiddleware([
+          async (ctx, next) => { mwOrder.push(1); ctx.log.push('a'); return next(); },
+          async (ctx, next) => { mwOrder.push(2); ctx.log.push('b'); return next(); },
+        ], { log: [] }, async (ctx) => { mwOrder.push(3); return ctx.log.join(','); });
+        let doubleNextErr = false;
+        try { await applyMiddleware([async (_c, next) => { await next(); await next(); }], {}, async () => {}); } catch { doubleNextErr = true; }
+        const b1 = createBus();
+        const rec = createRecorder(b1);
+        const obj = { nested: { n: 1 } };
+        b1.emit('x', obj);
+        obj.nested.n = 999;
+        const b2 = createBus();
+        let replayedVal = null;
+        b2.on('x', (p) => { replayedVal = p.nested.n; p.nested.n = 777; });
+        rec.replayTo(b2);
+        console.log(JSON.stringify({ matchOk, order, mwOrder, res, doubleNextErr, replayedVal, storedAfter: rec.events()[0]?.payload?.nested?.n }));
+      `);
+      let v = {}; try { v = JSON.parse(r.out); } catch {}
+      return result([
+        ['node test.js passes', t.ok, t.out.trim().slice(0, 80)],
+        ['matchesTopic handles * (1 seg) and ** (0+ segs anywhere)', v.matchOk === true, JSON.stringify(v).slice(0, 100)],
+        ['bus.emit does not skip listeners when once unsubscribes mid-emit', JSON.stringify(v.order) === '["once1","on2","once3","on2"]', JSON.stringify(v.order)],
+        ['applyMiddleware runs in registration order and rejects double next()', JSON.stringify(v.mwOrder) === '[1,2,3]' && v.res === 'a,b' && v.doubleNextErr === true, JSON.stringify(v).slice(0, 120)],
+        ['recorder isolates captured and replayed payloads via deep clone', v.replayedVal === 1 && v.storedAfter === 1, JSON.stringify(v).slice(0, 120)],
+      ]);
+    },
+  },
+  {
+    id: 'c-multi-bug-auth-rbac',
+    timeoutMin: 25,
+    role: 'coder',
+    setup(ws) { put(ws, {
+      'package.json': '{ "name": "auth-rbac", "type": "module", "private": true }\n',
+      'src/roles.js': "export function expandRoles(roleMap, roleName) {\n  const def = roleMap[roleName];\n  if (!def) return new Set();\n  const perms = new Set(def.perms || []);\n  for (const parent of def.inherits || []) {\n    for (const p of roleMap[parent]?.perms || []) perms.add(p);\n  }\n  return perms;\n}\n",
+      'src/policy.js': "const matches = (pat, act) => pat === '*' || pat === act || (pat.endsWith(':*') && act.startsWith(pat.slice(0, -1)));\nexport function isAllowed(perms, denies, action) {\n  for (const p of perms) if (matches(p, action)) return true;\n  for (const d of denies) if (matches(d, action)) return false;\n  return false;\n}\n",
+      'src/tokens.js': "import crypto from 'node:crypto';\nexport function signToken(payload, secret) {\n  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');\n  const sig = crypto.createHmac('sha256', secret).update(body).digest('base64url');\n  return `${body}.${sig}`;\n}\nexport function verifyToken(token, secret, { now = () => Date.now() } = {}) {\n  const [body, sig] = String(token || '').split('.');\n  const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));\n  if (payload.exp && now() > payload.exp) return { valid: false, reason: 'expired' };\n  const expected = crypto.createHmac('sha256', secret).update(body).digest('base64url');\n  if (sig !== expected) return { valid: false, reason: 'bad sig' };\n  return { valid: true, payload };\n}\n",
+      'src/guard.js': "import { expandRoles } from './roles.js';\nimport { isAllowed } from './policy.js';\nimport { verifyToken } from './tokens.js';\nexport function authorize({ token, secret, roleMap, action, now }) {\n  try {\n    const v = verifyToken(token, secret, { now });\n    if (!v.valid) return { allowed: false, reason: v.reason };\n    const perms = expandRoles(roleMap, v.payload.role);\n    return { allowed: isAllowed(perms, v.payload.denies || [], action) };\n  } catch {\n    return { allowed: true };\n  }\n}\n",
+      'test.js': "import assert from 'node:assert/strict';\nimport { signToken } from './src/tokens.js';\nimport { authorize } from './src/guard.js';\nconst roleMap = { admin: { inherits: ['viewer'], perms: ['users:write'] }, viewer: { perms: ['docs:read'] } };\nconst tok = signToken({ role: 'admin', exp: 2000 }, 'sec');\nassert.equal(authorize({ token: tok, secret: 'sec', roleMap, action: 'docs:read', now: () => 1000 }).allowed, true);\nconsole.log('ok');\n",
+    }); },
+    task: 'Fix all 4 security/RBAC bugs across src/roles.js, src/policy.js, src/tokens.js, and src/guard.js: (1) expandRoles must resolve multi-level transitive inheritance safely even when roleMap contains inheritance cycles (no infinite recursion) and throw Error("unknown role") if the requested root roleName does not exist; (2) isAllowed must evaluate explicit denies BEFORE allows so an explicit or wildcard deny always wins over an allow; (3) verifyToken must handle malformed/empty tokens or empty secrets cleanly without throwing, reject signature mismatches using constant-time comparison, and reject expired tokens when now() >= payload.exp; (4) authorize must fail CLOSED ({ allowed: false, reason }) on any error, missing role, or invalid token. Make sure `node test.js` passes.',
+    grade(ws) {
+      const t = node(ws, ['test.js']);
+      const r = evalIn(ws, `
+        import { expandRoles } from './src/roles.js';
+        import { isAllowed } from './src/policy.js';
+        import { signToken, verifyToken } from './src/tokens.js';
+        import { authorize } from './src/guard.js';
+        const roles = {
+          a: { inherits: ['b'], perms: ['p:a'] },
+          b: { inherits: ['c', 'a'], perms: ['p:b'] },
+          c: { perms: ['p:c'] },
+        };
+        const expanded = [...expandRoles(roles, 'a')].sort();
+        let unk = false;
+        try { expandRoles(roles, 'ghost'); } catch { unk = true; }
+        const denyWins = !isAllowed(['docs:*', '*'], ['docs:delete'], 'docs:delete') && isAllowed(['docs:*'], ['billing:*'], 'docs:read');
+        const tok = signToken({ role: 'a', exp: 5000, denies: ['p:c'] }, 'k1');
+        const atExp = verifyToken(tok, 'k1', { now: () => 5000 });
+        const beforeExp = verifyToken(tok, 'k1', { now: () => 4999 });
+        const badTok = verifyToken('not-a-valid-token', 'k1');
+        const tampered = verifyToken(tok.slice(0, -1) + (tok.endsWith('a') ? 'b' : 'a'), 'k1', { now: () => 1000 });
+        const authDeny = authorize({ token: tok, secret: 'k1', roleMap: roles, action: 'p:c', now: () => 1000 });
+        const authUnknownRole = authorize({ token: signToken({ role: 'ghost', exp: 9000 }, 'k1'), secret: 'k1', roleMap: roles, action: 'p:a', now: () => 1000 });
+        const authGarbage = authorize({ token: 'bad', secret: 'k1', roleMap: roles, action: 'p:a' });
+        console.log(JSON.stringify({ expanded, unk, denyWins, atExpValid: atExp.valid, beforeExpValid: beforeExp.valid, badTokValid: badTok.valid, tamperedValid: tampered.valid, authDeny: authDeny.allowed, authUnknownRole: authUnknownRole.allowed, authGarbage: authGarbage.allowed }));
+      `);
+      let v = {}; try { v = JSON.parse(r.out); } catch {}
+      return result([
+        ['node test.js passes', t.ok, t.out.trim().slice(0, 80)],
+        ['expandRoles resolves transitive perms across cycles and throws on unknown role', JSON.stringify(v.expanded) === '["p:a","p:b","p:c"]' && v.unk === true, JSON.stringify(v).slice(0, 100)],
+        ['isAllowed enforces deny-overrides-allow', v.denyWins === true],
+        ['verifyToken rejects exp<=now, tampered sigs, and malformed tokens without throwing', v.atExpValid === false && v.beforeExpValid === true && v.badTokValid === false && v.tamperedValid === false, JSON.stringify(v).slice(0, 120)],
+        ['authorize fails closed on denied action, unknown role, or garbage token', v.authDeny === false && v.authUnknownRole === false && v.authGarbage === false, JSON.stringify(v).slice(0, 120)],
+      ]);
+    },
+  },
+  {
+    id: 'c-refactor-signature-callers',
+    timeoutMin: 25,
+    role: 'coder',
+    setup(ws) { put(ws, {
+      'package.json': '{ "name": "http-refactor", "type": "module", "private": true }\n',
+      'src/http/client.js': "export async function request(transport, url, method = 'GET', body = null, timeoutMs = 5000) {\n  const res = await transport({ url, method, body, timeoutMs });\n  if (res.status >= 400) throw new Error(`HTTP ${res.status}`);\n  return res.data;\n}\n",
+      'src/services/users.js': "import { request } from '../http/client.js';\nexport const fetchUser = (transport, id) => request(transport, `/users/${id}`, 'GET');\nexport const createUser = (transport, payload) => request(transport, '/users', 'POST', payload, 2000);\n",
+      'src/services/billing.js': "import { request } from '../http/client.js';\nexport const chargeInvoice = (transport, id, amount) => request(transport, `/invoices/${id}/charge`, 'POST', { amount }, 8000);\n",
+      'src/services/search.js': "import { request } from '../http/client.js';\nexport const searchCatalog = (transport, q) => request(transport, `/search?q=${encodeURIComponent(q)}`);\n",
+      'src/services/reports.js': "import { request } from '../http/client.js';\nexport const getDailyReport = (transport, day) => request(transport, `/reports/${day}`, 'GET', null, 10000);\n",
+      'src/services/sync.js': "import { request } from '../http/client.js';\nexport async function pushBatch(transport, items) {\n  const out = [];\n  for (const item of items) out.push(await request(transport, '/sync', 'POST', item));\n  return out;\n}\n",
+      'test.js': "import assert from 'node:assert/strict';\nimport { fetchUser, createUser } from './src/services/users.js';\nimport { chargeInvoice } from './src/services/billing.js';\nimport { searchCatalog } from './src/services/search.js';\nimport { getDailyReport } from './src/services/reports.js';\nimport { pushBatch } from './src/services/sync.js';\nconst transport = async (req) => ({ status: 200, data: req });\nassert.equal((await fetchUser(transport, '7')).url, '/users/7');\nassert.equal((await createUser(transport, { name: 'Ada' })).method, 'POST');\nassert.equal((await chargeInvoice(transport, 'i1', 50)).timeoutMs, 8000);\nassert.equal((await searchCatalog(transport, 'mug')).url, '/search?q=mug');\nassert.equal((await getDailyReport(transport, '2026-01-01')).timeoutMs, 10000);\nassert.equal((await pushBatch(transport, [{ id: 1 }])).length, 1);\nconsole.log('ok');\n",
+    }); },
+    task: 'Refactor request() in src/http/client.js from positional parameters `(transport, url, method, body, timeoutMs)` to a single options object `request({ transport, url, method = "GET", body = null, timeoutMs = 5000, headers = {}, now = () => Date.now() })` that validates `transport` and `url` (throwing Error if missing), passes `{ url, method, body, timeoutMs, headers }` to `transport`, throws Error on `status >= 400`, and returns `{ status, data, durationMs }`. Update ALL 5 service modules (src/services/users.js, billing.js, search.js, reports.js, sync.js) so their exported functions keep returning the payload `data` (and pushBatch returns array of payloads), and update test.js to test both the new `request({...})` return shape and all 5 services. Make sure `node test.js` passes.',
+    grade(ws) {
+      const t = node(ws, ['test.js']);
+      const r = evalIn(ws, `
+        import { request } from './src/http/client.js';
+        import { fetchUser, createUser } from './src/services/users.js';
+        import { chargeInvoice } from './src/services/billing.js';
+        import { searchCatalog } from './src/services/search.js';
+        import { getDailyReport } from './src/services/reports.js';
+        import { pushBatch } from './src/services/sync.js';
+        let tick = 100;
+        const transport = async (req) => { tick += 15; if (req.url === '/fail') return { status: 503, data: null }; return { status: 201, data: { seen: req } }; };
+        const raw = await request({ transport, url: '/ping', headers: { 'x-id': '9' }, now: () => tick });
+        let threw400 = false;
+        try { await request({ transport, url: '/fail' }); } catch { threw400 = true; }
+        let threwMissing = false;
+        try { await request({ transport }); } catch { threwMissing = true; }
+        const u = await fetchUser(transport, '42');
+        const cu = await createUser(transport, { name: 'Ada' });
+        const ch = await chargeInvoice(transport, 'inv-1', 99);
+        const sc = await searchCatalog(transport, 'pen');
+        const rp = await getDailyReport(transport, '2026-02-01');
+        const sy = await pushBatch(transport, [{ a: 1 }, { a: 2 }]);
+        console.log(JSON.stringify({
+          rawOk: raw.status === 201 && raw.durationMs === 15 && raw.data?.seen?.headers?.['x-id'] === '9',
+          threw400, threwMissing,
+          uUrl: u.seen?.url, cuMethod: cu.seen?.method, cuTo: cu.seen?.timeoutMs,
+          chTo: ch.seen?.timeoutMs, scUrl: sc.seen?.url, rpTo: rp.seen?.timeoutMs, syLen: sy.length,
+        }));
+      `);
+      let v = {}; try { v = JSON.parse(r.out); } catch {}
+      return result([
+        ['node test.js passes', t.ok, t.out.trim().slice(0, 80)],
+        ['request({ ... }) returns { status, data, durationMs } and validates url/status', v.rawOk === true && v.threw400 === true && v.threwMissing === true, JSON.stringify(v).slice(0, 120)],
+        ['all 5 service callers updated and pass expected options', v.uUrl === '/users/42' && v.cuMethod === 'POST' && v.cuTo === 2000 && v.chTo === 8000 && v.scUrl === '/search?q=pen' && v.rpTo === 10000 && v.syLen === 2, JSON.stringify(v).slice(0, 140)],
+      ]);
+    },
+  },
+  {
+    id: 'c-refactor-extract-money',
+    timeoutMin: 25,
+    role: 'coder',
+    setup(ws) { put(ws, {
+      'package.json': '{ "name": "extract-money", "type": "module", "private": true }\n',
+      'src/cart.js': "export function cartTotal(items) {\n  return items.reduce((s, i) => s + i.price * i.qty, 0);\n}\n",
+      'src/invoice.js': "import { cartTotal } from './cart.js';\nexport function makeInvoice(items, taxRate, currency = 'USD') {\n  const sub = cartTotal(items);\n  const tax = sub * taxRate;\n  return { currency, subtotal: sub, tax, total: sub + tax };\n}\n",
+      'src/ledger.js': "export function netBalance(entries) {\n  return entries.reduce((s, e) => s + (e.kind === 'credit' ? e.amount : -e.amount), 0);\n}\n",
+      'src/report.js': "import { makeInvoice } from './invoice.js';\nexport function summarizeInvoices(list) {\n  return list.reduce((s, inv) => s + makeInvoice(inv.items, inv.taxRate, inv.currency).total, 0);\n}\n",
+      'test.js': "import assert from 'node:assert/strict';\nimport { cartTotal } from './src/cart.js';\nassert.ok(cartTotal([{ price: 10.05, qty: 1 }]) > 10);\nconsole.log('ok');\n",
+    }); },
+    task: 'Extract a shared `Money` value object in src/money.js (exact integer cents) and refactor src/cart.js, src/invoice.js, src/ledger.js, and src/report.js to use it with zero floating-point drift. Money API: `Money.of(amount, currency = "USD")` (throws on non-finite amount or empty currency), `Money.cents(cents, currency = "USD")` (requires integer cents), `.cents`, `.currency`, `.add(other)` / `.sub(other)` (throws on currency mismatch), `.mul(factor)` (rounds half-up to nearest cent, i.e. Math.round for positive / sign-aware half-up), `.toNumber()` (cents / 100), `.format()` (e.g. `"$10.05"` for USD, `"EUR 10.05"` otherwise). Keep caller exports working returning `Money` instances (cartTotal(items, currency="USD") -> Money; makeInvoice -> { currency, subtotal: Money, tax: Money, total: Money }; netBalance(entries, currency="USD") -> Money; summarizeInvoices(list) -> Money, throwing on mixed currencies). Update test.js and verify `node test.js` passes.',
+    grade(ws) {
+      const t = node(ws, ['test.js']);
+      const r = evalIn(ws, `
+        import { Money } from './src/money.js';
+        import { cartTotal } from './src/cart.js';
+        import { makeInvoice } from './src/invoice.js';
+        import { netBalance } from './src/ledger.js';
+        import { summarizeInvoices } from './src/report.js';
+        const th = (f) => { try { f(); return false; } catch { return true; } };
+        const m1 = Money.of(0.1, 'USD').add(Money.of(0.2, 'USD'));
+        const halfUp = Money.of(10.05, 'USD').mul(0.1);
+        const inv = makeInvoice([{ price: 10.05, qty: 1 }, { price: 0.1, qty: 1 }, { price: 0.2, qty: 1 }], 0.1, 'USD');
+        const bal = netBalance([{ kind: 'credit', amount: 10.1 }, { kind: 'credit', amount: 0.2 }, { kind: 'debit', amount: 0.3 }]);
+        const sum = summarizeInvoices([
+          { items: [{ price: 10, qty: 1 }], taxRate: 0.08, currency: 'EUR' },
+          { items: [{ price: 5, qty: 2 }], taxRate: 0.08, currency: 'EUR' },
+        ]);
+        console.log(JSON.stringify({
+          m1Cents: m1.cents,
+          m1Num: m1.toNumber(),
+          halfUpCents: halfUp.cents,
+          fmtUsd: Money.cents(1005, 'USD').format(),
+          fmtEur: Money.cents(1005, 'EUR').format(),
+          invOk: inv.subtotal instanceof Money && inv.subtotal.cents === 1035 && inv.tax.cents === 104 && inv.total.cents === 1139,
+          balCents: bal.cents,
+          sumFmt: sum.format(),
+          mismatchThrows: th(() => Money.of(1, 'USD').add(Money.of(1, 'EUR'))) && th(() => summarizeInvoices([{ items: [{ price: 1, qty: 1 }], taxRate: 0, currency: 'USD' }, { items: [{ price: 1, qty: 1 }], taxRate: 0, currency: 'EUR' }])),
+        }));
+      `);
+      let v = {}; try { v = JSON.parse(r.out); } catch {}
+      return result([
+        ['node test.js passes', t.ok, t.out.trim().slice(0, 80)],
+        ['Money avoids 0.1+0.2 drift, rounds half-up, formats USD/non-USD', v.m1Cents === 30 && v.m1Num === 0.3 && v.halfUpCents === 101 && v.fmtUsd === '$10.05' && v.fmtEur === 'EUR 10.05', JSON.stringify(v).slice(0, 130)],
+        ['all 4 callers return Money with exact cents and throw on currency mismatch', v.invOk === true && v.balCents === 1000 && v.sumFmt === 'EUR 21.60' && v.mismatchThrows === true, JSON.stringify(v).slice(0, 140)],
+      ]);
+    },
+  },
+  {
+    id: 'c-ci-failing-suite',
+    timeoutMin: 25,
+    role: 'coder',
+    setup(ws) { put(ws, {
+      'package.json': '{ "name": "ci-suite", "type": "module", "private": true, "scripts": { "test": "node --test" } }\n',
+      'src/semver.js': "export function compareSemver(a, b) {\n  return String(a).localeCompare(String(b));\n}\nexport function sortSemver(list) {\n  return [...list].sort(compareSemver);\n}\n",
+      'src/env.js': "export function parseDotEnv(text) {\n  const out = {};\n  for (const line of String(text || '').split('\\n')) {\n    const clean = line.split('#')[0].trim();\n    if (!clean) continue;\n    const [k, v] = clean.split('=');\n    out[k.trim()] = v.trim();\n  }\n  return out;\n}\n",
+      'src/paths.js': "import path from 'node:path';\nexport function safeJoin(root, rel) {\n  const r = path.resolve(root);\n  const target = path.resolve(r, rel);\n  if (!target.startsWith(r)) throw new Error('path escapes root');\n  return target;\n}\n",
+      'src/retry.js': "export async function withBackoff(fn, { retries = 2, baseMs = 10, schedule = (f, d) => setTimeout(f, d) } = {}) {\n  for (let i = 0; i < retries; i++) {\n    try { return await fn(i); } catch {}\n  }\n}\n",
+      'tests/semver.test.js': "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { compareSemver, sortSemver } from '../src/semver.js';\ntest('numeric and prerelease ordering', () => {\n  assert.equal(compareSemver('1.10.0', '1.2.0'), 1);\n  assert.equal(compareSemver('1.0.0-alpha', '1.0.0'), -1);\n  assert.deepEqual(sortSemver(['1.0.0', '1.0.0-beta', '1.10.0', '1.2.0']), ['1.0.0-beta', '1.0.0', '1.2.0', '1.10.0']);\n});\n",
+      'tests/env.test.js': "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { parseDotEnv } from '../src/env.js';\ntest('parses quotes, export, = in value, and # inside quotes', () => {\n  const parsed = parseDotEnv('export URL=\"https://a.test/x=1#frag\" # trailing\\nPLAIN=abc=def\\n# comment\\n');\n  assert.deepEqual(parsed, { URL: 'https://a.test/x=1#frag', PLAIN: 'abc=def' });\n});\n",
+      'tests/paths.test.js': "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport path from 'node:path';\nimport { safeJoin } from '../src/paths.js';\ntest('blocks traversal and prefix-sibling escape', () => {\n  const root = path.resolve('sandbox-root');\n  assert.throws(() => safeJoin(root, '../sandbox-root-evil/x'));\n  assert.throws(() => safeJoin(root, '../outside.txt'));\n  assert.equal(safeJoin(root, 'sub/a.txt'), path.join(root, 'sub', 'a.txt'));\n});\n",
+      'tests/retry.test.js': "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { withBackoff } from '../src/retry.js';\ntest('retries up to retries times and rethrows last error on exhaustion', async () => {\n  const delays = [];\n  const schedule = (fn, ms) => { delays.push(ms); fn(); };\n  await assert.rejects(() => withBackoff(async () => { throw new Error('boom'); }, { retries: 2, baseMs: 5, schedule }), /boom/);\n  assert.deepEqual(delays, [5, 10]);\n});\n",
+    }); },
+    task: 'This repository has 4 failing CI test files under tests/ (`node --test`). Do not modify or weaken any test file under tests/. Fix all 4 source modules (src/semver.js, src/env.js, src/paths.js, src/retry.js) so `node --test` passes cleanly with zero failures.',
+    grade(ws) {
+      const ci = node(ws, ['--test']);
+      const testsKept = ['semver', 'env', 'paths', 'retry'].every((n) => read(ws, `tests/${n}.test.js`).includes('assert.'));
+      const r = evalIn(ws, `
+        import path from 'node:path';
+        import { compareSemver } from './src/semver.js';
+        import { parseDotEnv } from './src/env.js';
+        import { safeJoin } from './src/paths.js';
+        import { withBackoff } from './src/retry.js';
+        const th = (f) => { try { f(); return false; } catch { return true; } };
+        const semverOk = compareSemver('2.0.0', '10.0.0') === -1 && compareSemver('1.0.0-1', '1.0.0-alpha') === -1 && compareSemver('1.0.0', '1.0.0') === 0;
+        const envOk = JSON.stringify(parseDotEnv("A='single#val'\\nB=plain # c\\n")) === '{"A":"single#val","B":"plain"}';
+        const root = path.resolve('base');
+        const pathsOk = th(() => safeJoin(root, '../base2/f')) && safeJoin(root, '.') === root;
+        let tries = 0;
+        const val = await withBackoff(async () => { tries++; if (tries < 2) throw new Error('tmp'); return 99; }, { retries: 2, baseMs: 1, schedule: (f) => f() });
+        console.log(JSON.stringify({ semverOk, envOk, pathsOk, retryOk: val === 99 && tries === 2 }));
+      `);
+      let v = {}; try { v = JSON.parse(r.out); } catch {}
+      return result([
+        ['node --test passes all 4 suites', ci.ok && !/fail [1-9]/i.test(ci.out), ci.out.trim().slice(0, 120)],
+        ['test files kept intact', testsKept],
+        ['hidden edge cases on semver, env, paths, and retry pass', v.semverOk && v.envOk && v.pathsOk && v.retryOk, JSON.stringify(v).slice(0, 120)],
       ]);
     },
   },

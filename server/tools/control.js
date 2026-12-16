@@ -135,7 +135,9 @@ export default function controlTools(ctx) {
           status: ['pending', 'in_progress', 'done'].includes(s.status) ? s.status : 'pending',
         }));
         agent.setPlan(clean);
-        return 'Plan updated.';
+        const done = clean.filter((s) => s.status === 'done').length;
+        const cur = clean.find((s) => s.status === 'in_progress')?.step;
+        return `Plan updated (${done}/${clean.length} done${cur ? `; in progress: ${cur.slice(0, 80)}` : ''}).`;
       },
     },
   };

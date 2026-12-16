@@ -64,6 +64,8 @@ async function coolDown() {
 const args = process.argv.slice(2);
 const opt = (name, def) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : def; };
 const MODEL = opt('model', 'Qwen3.5-9B-IQ4_XS');
+const PIN_MODEL = args.includes('--model');
+const AUTO_VERIFY = !args.includes('--no-auto-verify');
 const ONLY = opt('only', '') ? opt('only').split(',') : null;
 const LABEL = opt('label', 'run');
 // --tape: fast practice runs (tape.js). Each task's web lookups are recorded once in data/eval/tapes/<id>.json and
@@ -171,7 +173,7 @@ function runTask(task, workspace) {
         resolve({ ...stats, status: 'changed', serverCode: m.serverCode || '', seconds: 0 });
         return;
       }
-      if (m.type === 'init' && !id) ws.send(JSON.stringify({ type: 'create_agent', role: task.role, name: `eval ${task.id}`, model: MODEL, workspace, task: task.task, think: 'auto', autoApprove: true, vision: false }));
+      if (m.type === 'init' && !id) ws.send(JSON.stringify({ type: 'create_agent', role: task.role, name: `eval ${task.id}`, model: MODEL, pinModel: PIN_MODEL, autoVerify: AUTO_VERIFY, workspace, task: task.task, think: 'auto', autoApprove: true, vision: false }));
       if (m.type === 'agent_created' && !id) id = m.id;
       // Another (non-test) agent working at the same time shares the GPU: a weekly self-test that
       // overlapped the user's trip search ran ~1 minute per step and timed out (2026-10-18). Such a

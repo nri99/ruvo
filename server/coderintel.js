@@ -2,6 +2,7 @@
 // local import checks, export-change caller impact scanning, non-verify command detection,
 // loop guards, and key exported symbol discovery. Zero network calls, zero LLM calls.
 import { execFile } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -647,4 +648,224 @@ export function repoKeySymbols(root, { maxFiles = 14, maxChars = 700 } = {}) {
     chars += row.length + 1;
   }
   return lines.length ? `Key symbols:\n${lines.join('\n')}` : '';
+}
+
+function findAncestorWithin(file, marker, workspace = '', maxLevels = 6) {
+  let dir = path.dirname(path.resolve(file));
+  const wsRoot = workspace ? path.resolve(workspace) : '';
+  const insideWs = wsRoot && (dir === wsRoot || isInside(wsRoot, dir));
+  for (let i = 0; i < maxLevels; i++) {
+    if (fs.existsSync(path.join(dir, marker))) return dir;
+    if (insideWs && dir === wsRoot) break;
+    const up = path.dirname(dir);
+    if (up === dir) break;
+    dir = up;
+  }
+  return '';
+}
+
+/**
+ * Chooses the fastest matching syntax/type check for a single edited source file, or null when unsupported
+ * or when required project config (Cargo.toml, tsconfig.json) is absent.
+ */
+export function pickAutoVerifyCheck(absFile, workspace = '') {
+  if (!absFile) return null;
+  const resolved = path.resolve(absFile);
+  const ext = path.extname(resolved).toLowerCase();
+  if (['.js', '.mjs', '.cjs'].includes(ext)) {
+    return { lang: 'js', label: 'node --check', cmd: process.execPath, args: ['--check', resolved], cwd: path.dirname(resolved), timeoutMs: 4000 };
+  }
+  if (ext === '.rs') {
+    const cargoDir = findAncestorWithin(resolved, 'Cargo.toml', workspace, 5);
+    if (!cargoDir) return null;
+    return { lang: 'rust', label: 'cargo check', cmd: 'cargo', args: ['check', '--message-format=short', '--quiet'], cwd: cargoDir, timeoutMs: 12000 };
+  }
+  if (ext === '.ts' || ext === '.tsx') {
+    const tsDir = findAncestorWithin(resolved, 'tsconfig.json', workspace, 5);
+    if (!tsDir) return null;
+    const tscRel = path.join('node_modules', '.bin', process.platform === 'win32' ? 'tsc.cmd' : 'tsc');
+    const binDir = findAncestorWithin(resolved, tscRel, workspace, 6);
+    const tscCmd = binDir ? path.join(binDir, tscRel) : 'tsc';
+    return { lang: 'ts', label: 'tsc --noEmit', cmd: tscCmd, args: ['-p', path.join(tsDir, 'tsconfig.json'), '--noEmit', '--pretty', 'false'], cwd: tsDir, timeoutMs: 8000 };
+  }
+  if (ext === '.py') {
+    return { lang: 'py', label: 'python -m py_compile', cmd: process.platform === 'win32' ? 'python' : 'python3', args: ['-m', 'py_compile', resolved], cwd: path.dirname(resolved), timeoutMs: 5000 };
+  }
+  return null;
+}
+
+/**
+ * Formats a concise multi-line auto-verify error digest, returning '' for empty output or missing toolchains.
+ */
+export function formatAutoVerifyError(spec, rawOut, absFile, _workspace = '') {
+  const clean = String(rawOut || '').replace(/\u001b\[[0-9;]*[A-Za-z]/g, '').replace(/\r/g, '');
+  if (!clean.trim()) return '';
+  if (/ENOENT|not recognized|was not found|EACCES|cannot be accessed/i.test(clean)) return '';
+  const allLines = clean.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim() && !/^\s+at\s|^Node\.js v|^For more information about this error/i.test(l));
+  if (!allLines.length) return '';
+  const base = absFile ? path.basename(absFile) : '';
+  let picked = allLines;
+  if (base && (spec?.lang === 'ts' || spec?.lang === 'rust')) {
+    const matching = allLines.filter((l) => l.includes(base));
+    if (matching.length) picked = matching;
+  }
+  const body = picked.slice(0, 5).map((l) => l.slice(0, 160)).join('\n');
+  const trimmed = body.length > 480 ? `${body.slice(0, 477)}...` : body;
+  return `\n[Auto-verify FAILED (${spec?.label || 'check'})]:\n${trimmed}`;
+}
+
+function execAutoVerify(spec) {
+  return new Promise((resolve) => {
+    execFile(spec.cmd, spec.args, { cwd: spec.cwd, timeout: spec.timeoutMs, windowsHide: true, maxBuffer: 512 * 1024 }, (err, stdout, stderr) => {
+      if (!err) return resolve({ ok: true, out: '' });
+      if (err.code === 'ENOENT' || err.code === 'EACCES') return resolve({ ok: false, missing: true, out: '' });
+      if (err.killed || err.signal === 'SIGTERM') return resolve({ ok: false, timedOut: true, out: '' });
+      resolve({ ok: false, out: String(stderr || stdout || err.message) });
+    });
+  });
+}
+
+/**
+ * Runs the fastest language-appropriate verification check after a Coder edit.
+ * Skips non-Coder roles, disabled runs, unsupported extensions, missing toolchains, and timeouts.
+ */
+export async function autoVerifyEdit(absFile, workspace = '', { role = 'coder', enabled = true, runFn = null } = {}) {
+  if (role !== 'coder' || enabled === false || !absFile) return '';
+  const spec = pickAutoVerifyCheck(absFile, workspace);
+  if (!spec) return '';
+  const res = runFn ? await runFn(spec) : await execAutoVerify(spec);
+  if (!res || res.ok || res.missing || res.timedOut) return '';
+  return formatAutoVerifyError(spec, res.out, absFile, workspace);
+}
+
+const STOP_CODE_EXT = /\.(?:[cm]?js|jsx|tsx?|py|go|rs|rb|java|cs|cpp|c|h|json)$/i;
+
+/**
+ * Reminds the Coder on multi-step requests to record a visible checklist with update_plan
+ * before making further edits without a plan.
+ */
+export function shouldNudgePlanBeforeEdit(request = '', plan = [], editCount = 0) {
+  if ((plan || []).length > 0 || editCount > 0) return '';
+  const req = String(request || '');
+  if (req.length < 80) return '';
+  if (!/\b(?:and|also|across|all files|refactor|multiple|both|first|then|plus)\b|\(\d\)|\b\d+\s+files?\b/i.test(req)) return '';
+  return '\n[Plan reminder: multi-step task detected — call update_plan to track your checklist and mark each step done as you progress.]';
+}
+
+/** Short deterministic SHA-256 content digest used by read-before-edit stale detection. */
+export function contentHash(text = '') {
+  return crypto.createHash('sha256').update(String(text ?? ''), 'utf8').digest('hex').slice(0, 16);
+}
+
+/** Records the last read mtime and content hash for a workspace file. */
+export function recordFileRead(tracker, absPath, mtimeMs = 0, text = '') {
+  if (!(tracker instanceof Map) || !absPath) return;
+  tracker.set(path.resolve(absPath), { mtimeMs: Number(mtimeMs) || 0, hash: contentHash(text) });
+}
+
+/**
+ * Enforces read-before-edit and rejects stale writes when the file changed on disk since last read.
+ */
+export function checkEditPrecondition(tracker, absPath, currentMtimeMs = 0, currentText = '', { enforce = true, allowNew = false } = {}) {
+  if (!enforce) return { ok: true };
+  const key = path.resolve(absPath);
+  const entry = tracker instanceof Map ? tracker.get(key) : null;
+  if (!entry) {
+    if (allowNew && currentText === null) return { ok: true };
+    return {
+      ok: false,
+      reason: 'unread',
+      message: `Read-before-edit: call read_file on ${path.basename(absPath)} before editing it so your replacement matches the current file.`,
+    };
+  }
+  const curHash = contentHash(currentText);
+  if (entry.hash !== curHash) {
+    return {
+      ok: false,
+      reason: 'stale',
+      message: `Stale edit rejected: ${path.basename(absPath)} changed on disk since you last read it (mtime ${Number(currentMtimeMs) || 0}). Call read_file again before editing.`,
+    };
+  }
+  return { ok: true };
+}
+
+/**
+ * Builds a compact unified diff digest from Agent.files entries for non-git workspaces
+ * so self-review always inspects actual changed lines.
+ */
+export function buildSelfReviewDiff(fileChanges = [], maxChars = 2400) {
+  const list = Array.isArray(fileChanges) ? fileChanges.filter((f) => f && f.diff) : [];
+  if (!list.length) return '';
+  const chunks = [];
+  let len = 0;
+  for (const f of list.slice(-8)) {
+    const header = f.display || path.basename(String(f.path || 'file'));
+    const body = String(f.diff).trim();
+    const block = body.startsWith('---') ? body : `--- ${header}\n${body}`;
+    if (len + block.length + 2 > maxChars) {
+      const room = maxChars - len - 2;
+      if (room > 60) chunks.push(`${block.slice(0, room)}\n...`);
+      break;
+    }
+    chunks.push(block);
+    len += block.length + 2;
+  }
+  return chunks.join('\n\n');
+}
+
+/**
+ * Hard stop rule for the Coder role: never claim done when the last edit failed auto-verify
+ * or when the last post-edit verification command failed.
+ */
+export function coderStopRuleViolation(turnMessages = []) {
+  const msgs = turnMessages || [];
+  let lastEditIdx = -1;
+  const nonVerifyCallIds = new Set();
+  for (let i = 0; i < msgs.length; i++) {
+    const m = msgs[i];
+    if (m?.role !== 'assistant' || !Array.isArray(m.tool_calls)) continue;
+    for (const tc of m.tool_calls) {
+      const name = tc?.function?.name;
+      let args = tc?.function?.arguments || {};
+      if (typeof args === 'string') { try { args = JSON.parse(args); } catch { /* unparsed args */ args = {}; } }
+      if (name === 'write_file' || name === 'edit_file') {
+        const p = String(args.path || args.file || '').trim();
+        if (p && STOP_CODE_EXT.test(p)) lastEditIdx = i;
+      } else if (name === 'run_command' && isNonVerifyCommand(args.command || '')) {
+        if (tc.id) nonVerifyCallIds.add(tc.id);
+      }
+    }
+  }
+  if (lastEditIdx < 0) return { blocked: false, reason: '' };
+
+  let nextAssistantIdx = msgs.length;
+  for (let i = lastEditIdx + 1; i < msgs.length; i++) {
+    if (msgs[i]?.role === 'assistant') { nextAssistantIdx = i; break; }
+  }
+  for (let i = lastEditIdx + 1; i < nextAssistantIdx; i++) {
+    const m = msgs[i];
+    if (m?.role === 'tool' && (m.tool_name === 'edit_file' || m.tool_name === 'write_file') && String(m.content || '').includes('[Auto-verify FAILED')) {
+      return { blocked: true, reason: 'last file edit failed auto-verify' };
+    }
+  }
+
+  const postVerifyResults = [];
+  for (const [offset, m] of msgs.slice(lastEditIdx + 1).entries()) {
+    const i = lastEditIdx + 1 + offset;
+    if (m?.role !== 'tool' || (m.tool_name !== 'run_command' && m.tool_name !== 'run_python')) continue;
+    if (m.tool_call_id && nonVerifyCallIds.has(m.tool_call_id)) continue;
+    if (!m.tool_call_id && m.tool_name === 'run_command') {
+      const prevA = msgs.slice(0, i).reverse().find((x) => x?.role === 'assistant' && Array.isArray(x.tool_calls));
+      const runCall = prevA?.tool_calls?.find((c) => c?.function?.name === 'run_command');
+      let a = runCall?.function?.arguments || {};
+      if (typeof a === 'string') { try { a = JSON.parse(a); } catch { /* unparsed args */ a = {}; } }
+      if (runCall && isNonVerifyCommand(a.command || '')) continue;
+    }
+    postVerifyResults.push(m);
+  }
+  if (postVerifyResults.length) {
+    const chk = commandOutputFailed(postVerifyResults.at(-1).content);
+    if (chk.failed) return { blocked: true, reason: `last verification command failed (${chk.reason})` };
+  }
+  return { blocked: false, reason: '' };
 }

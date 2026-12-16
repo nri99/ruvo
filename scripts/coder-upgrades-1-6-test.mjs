@@ -172,6 +172,16 @@ try {
   const auditOut = await preFinishDiffAudit(boRepo, [path.join(boRepo, 'src', 'mod.js')]);
   check('#6 preFinishDiffAudit flags static bugs, debug statements, and untested new exports',
     auditOut.includes('no-undef') && auditOut.includes('Debug statement') && auditOut.includes('brandNewUntested'), auditOut);
+  fs.mkdirSync(path.join(boRepo, 'tests'), { recursive: true });
+  const testWithDbg = path.join(boRepo, 'tests', 'mod.test.js');
+  fs.writeFileSync(testWithDbg, 'export const t = 1;\n');
+  g('add', 'tests/mod.test.js');
+  g('commit', '-q', '-m', 'add test file');
+  fs.writeFileSync(path.join(boRepo, 'src', 'mod.js'), 'export const v = 1;\n');
+  fs.writeFileSync(testWithDbg, 'debugger;\nexport const t = 2;\n');
+  const testAuditOut = await preFinishDiffAudit(boRepo, [testWithDbg]);
+  check('#6 preFinishDiffAudit skips debug statement warnings in test files',
+    !testAuditOut.includes('Debug statement'), testAuditOut);
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

@@ -15,6 +15,20 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const EVAL = path.join(ROOT, 'data', 'eval');
 const LABEL = 'coder-index';
 
+// Selectable local Coder models for coder-index runs (does not change any default model).
+export const CODER_MODELS = [
+  { id: 'Qwen3.5-9B-IQ4_XS', aliases: ['9b', 'qwen3.5-9b'], kind: 'local', note: '9B dense baseline' },
+  { id: 'Qwen3.6-35B-A3B-UD-IQ3_S', aliases: ['35b', 'qwen3.6-35b', 'qwen3.6-35b-a3b'], kind: 'local', note: '35B-A3B MoE Coder (A:\\AgentStudioModels\\qwen3.6-35b-a3b\\, moeTuning in data/settings.json)' },
+];
+
+export function resolveCoderModel(spec) {
+  const s = String(spec || '').trim();
+  if (!s) return '';
+  const low = s.toLowerCase();
+  const hit = CODER_MODELS.find((m) => m.id.toLowerCase() === low || m.aliases.some((a) => a.toLowerCase() === low));
+  return hit ? hit.id : s;
+}
+
 const checkShare = (r) => {
   const c = (r.checks || []).filter((x) => /^(ok  |FAIL)/.test(x));
   return c.length ? c.filter((x) => x.startsWith('ok  ')).length / c.length : (r.pass ? 1 : 0);
@@ -54,10 +68,10 @@ export const sortRows = (rows) => [...rows].sort((a, b) =>
   || (b.index ?? -1) - (a.index ?? -1));
 
 // The newest coder-index run file per model.
-export function latestRuns(dir = EVAL) {
+export function latestRuns(dir = EVAL, label = LABEL) {
   const byModel = new Map();
   for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
-    if (!f.startsWith(`${LABEL}-`) || !f.endsWith('.json')) continue;
+    if (!f.startsWith(`${label}-`) || !f.endsWith('.json')) continue;
     try {
       const j = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
       const at = Number(f.match(/-(\d+)\.json$/)?.[1]) || 0;
@@ -90,17 +104,34 @@ table{border-collapse:collapse;width:100%;font-size:14px}td,th{border-bottom:1px
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const opt = (n) => { const i = args.indexOf(`--${n}`); return i < 0 ? '' : args[i + 1] || ''; };
-  for (const model of opt('run').split(',').map((m) => m.trim()).filter(Boolean)) {
+  const label = opt('label') || LABEL;
+  const noAutoVerify = args.includes('--no-auto-verify');
+  if (args.includes('--list-models')) {
+    const { listLlamaModels, moeTuningFor } = await import('../../server/llamacpp.js');
+    const local = await listLlamaModels().catch(() => []);
+    const byName = new Map(local.map((m) => [m.name, m]));
+    console.log('Selectable local Coder models:');
+    for (const m of CODER_MODELS) {
+      const found = byName.get(m.id);
+      const tuning = moeTuningFor(m.id);
+      const tuneStr = tuning ? `moeTuning(cpuMoe=${tuning.cpuMoe}, cacheMib=${tuning.cacheMib}${tuning.dflash ? `, dflash=${path.basename(tuning.dflash.draft)}` : ''})` : 'auto-fit';
+      console.log(`- ${m.id}  [aliases: ${m.aliases.join(', ')}]  ${found ? 'INSTALLED' : 'NOT FOUND'}  ${tuneStr}`);
+      console.log(`  ${m.note}`);
+    }
+    process.exit(0);
+  }
+  for (const rawModel of opt('run').split(',').map((m) => m.trim()).filter(Boolean)) {
+    const model = resolveCoderModel(rawModel);
     console.log(`\n=== ${model}`);
-    const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'eval', 'run.mjs'), '--set', 'coder', '--model', model, '--label', LABEL, ...(opt('only') ? ['--only', opt('only')] : [])], { stdio: 'inherit', cwd: ROOT });
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'eval', 'run.mjs'), '--set', 'coder', '--model', model, '--label', label, ...(noAutoVerify ? ['--no-auto-verify'] : []), ...(opt('only') ? ['--only', opt('only')] : [])], { stdio: 'inherit', cwd: ROOT });
     if (r.status) console.log(`(${model}: run.mjs exited ${r.status})`);
   }
   const { cloudPrices } = await import('../../server/cost.js');
   const prices = cloudPrices();
-  const rows = sortRows([...latestRuns()].map(([model, run]) => indexFor(model, run.results, prices)));
+  const rows = sortRows([...latestRuns(EVAL, label)].map(([model, run]) => indexFor(model, run.results, prices)));
   if (!rows.length) { console.log('No coder-index runs yet. Run with --run "model1,model2".'); process.exit(0); }
   fs.mkdirSync(EVAL, { recursive: true });
-  fs.writeFileSync(path.join(EVAL, 'coder-index.md'), markdown(rows));
-  fs.writeFileSync(path.join(EVAL, 'coder-index.html'), html(rows));
-  console.log('\n' + markdown(rows) + `\nSaved data/eval/coder-index.md and coder-index.html`);
+  fs.writeFileSync(path.join(EVAL, `${label}.md`), markdown(rows));
+  fs.writeFileSync(path.join(EVAL, `${label}.html`), html(rows));
+  console.log('\n' + markdown(rows) + `\nSaved data/eval/${label}.md and ${label}.html`);
 }

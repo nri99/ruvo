@@ -2,11 +2,29 @@
 // Moved unchanged from tools.js's createToolList (2026-11-20, one area per file); ctx carries the helpers and imports
 // these tools share (built in tools.js). Keep each tool's text as it is: its name, description and inputs are what
 // the model sees (scripts/tool-list-test.mjs).
-import { exportChangeImpact, postEditQualityWarnings, suggestRelatedTests } from '../coderintel.js';
+import { autoVerifyEdit, checkEditPrecondition, checkLocalImports, exportChangeImpact, postEditQualityWarnings, recordFileRead, shouldNudgePlanBeforeEdit, suggestRelatedTests } from '../coderintel.js';
 import { findSymbolDefinitions, findSymbolReferences } from '../codeintel.js';
+import { staticBugCheck } from '../syntaxcheck.js';
 
 export default function filesTools(ctx) {
   const { EXEC_FILE, agent, consentFileRefusal, createDocument, csvShapeNote, detectBlock, diskUsage, drive, duplicateFiles, fileBatchPlan, fileSearchResult, fn, formatBatchPlan, formatDiskUsage, formatDuplicates, fs, fullUrl, fuzzyReplace, globToRegex, guardSite, inWorkspace, isBinary, outsideNote, path, pathGlobToRegex, profileFabrication, readDocument, recalledFile, recordWrite, resolve, searchFiles, stripLineNumbers, syntaxNote, truncateMiddle, walk, writeApproval } = ctx;
+  async function postEditVerify(abs) {
+    if (agent.role !== 'coder' || agent.autoVerify === false) return '';
+    const ext = path.extname(abs).toLowerCase();
+    const importWarn = ['.js', '.mjs', '.cjs', '.ts', '.tsx'].includes(ext)
+      ? (() => { const m = checkLocalImports(abs); return m.length ? `\nImport warning: missing relative import(s) in ${path.basename(abs)}: ${m.join(', ')}` : ''; })()
+      : '';
+    const verifyErr = await autoVerifyEdit(abs, agent.workspace, { role: agent.role, enabled: true });
+    if (verifyErr) return `${verifyErr}${importWarn}`;
+    if (['.js', '.mjs', '.cjs'].includes(ext)) {
+      const bugs = await staticBugCheck(abs);
+      const staticWarn = bugs.length ? `\nStatic check WARNING (likely runtime bug):\n${bugs.map((b) => `- L${b.line} ${b.ruleId}: ${b.message}`).join('\n')}` : '';
+      return `${importWarn}${staticWarn}`;
+    }
+    if (ext === '.ts' || ext === '.tsx') return importWarn;
+    if (ext === '.json' || ext === '.go') return await syntaxNote(abs);
+    return '';
+  }
   return {
     read_file: {
       schema: fn('read_file', 'Read a text file. Returns up to max_lines lines starting at start_line (1-based). Pass symbol to jump straight to a function, class, or type definition.', {
@@ -27,9 +45,11 @@ export default function filesTools(ctx) {
         // Documents are read as their text, so an agent checking the file it just made sees its content.
         if (/\.(docx|xlsx|xls|pdf|pptx|png|jpe?g|bmp|tiff?|gif|webp|heic|heif|avif|vtt|srt)$/i.test(abs)) return recalledFile(await readDocument(abs, {signal:ctx.signal}), abs);
         if (await isBinary(abs)) return `${abs} is a binary file.`;
+        const st = await fs.stat(abs).catch(() => null); // optional mtime for read tracking
         const contents = await fs.readFile(abs, 'utf8');
         const recalled = recalledFile(contents, abs);
         if (recalled.startsWith('Content withheld:')) return recalled;
+        if (agent.fileReadState instanceof Map) recordFileRead(agent.fileReadState, abs, st?.mtimeMs || 0, contents);
         const lines = contents.split(/\r?\n/);
         const isCloudCoder = agent.role === 'coder' && /^(?:cloud|auto):/.test(String(agent.model || ''));
         let start = Math.max(1, Number(start_line) || 1);
@@ -94,13 +114,22 @@ export default function filesTools(ctx) {
           return `${result}${outsideNote(abs)} (write_file can't make Office files, so the real document was built from your text, as create_document does.)`;
         }
         if (/\.(pptx|pdf|xls|doc)$/i.test(abs)) throw new Error(`write_file writes plain text, which isn't a valid ${path.extname(abs)} file. Make a .docx or .xlsx with create_document, or write the file with run_python (python-pptx, reportlab).`);
+        const statBefore = await fs.stat(abs).catch(() => null); // optional mtime for stale check
         const before = await fs.readFile(abs, 'utf8').catch(() => null);
+        if (agent.role === 'coder' && agent.enforceReadBeforeEdit && before !== null) {
+          const pre = checkEditPrecondition(agent.fileReadState, abs, statBefore?.mtimeMs || 0, before, { enforce: true, allowNew: true });
+          if (!pre.ok) throw new Error(pre.message);
+        }
         const madeUp = before !== null ? profileFabrication(abs, before, content) : '';
         if (madeUp) throw new Error(madeUp);
         await fs.mkdir(path.dirname(abs), { recursive: true });
         await fs.writeFile(abs, content, 'utf8');
+        if (agent.fileReadState instanceof Map) {
+          const statAfter = await fs.stat(abs).catch(() => null); // optional mtime for read tracking
+          recordFileRead(agent.fileReadState, abs, statAfter?.mtimeMs || Date.now(), content);
+        }
         const { added, removed } = await recordWrite(abs, before, content);
-        return `${before === null ? 'Created' : 'Updated'} ${abs} (+${added} -${removed} lines)${outsideNote(abs)}${/\.csv$/i.test(abs) ? csvShapeNote(content) : ''}${await syntaxNote(abs)}`;
+        return `${before === null ? 'Created' : 'Updated'} ${abs} (+${added} -${removed} lines)${outsideNote(abs)}${/\.csv$/i.test(abs) ? csvShapeNote(content) : ''}${await postEditVerify(abs)}`;
       },
     },
 
@@ -116,7 +145,12 @@ export default function filesTools(ctx) {
       async run({ path: p, old_text, new_text, replace_all, edits }) {
         const abs = resolve(p);
         if (consentFileRefusal(abs)) throw new Error(consentFileRefusal(abs));
+        const statBefore = await fs.stat(abs).catch(() => null); // optional mtime for stale check
         const before = await fs.readFile(abs, 'utf8');
+        if (agent.role === 'coder' && agent.enforceReadBeforeEdit) {
+          const pre = checkEditPrecondition(agent.fileReadState, abs, statBefore?.mtimeMs || 0, before, { enforce: true });
+          if (!pre.ok) throw new Error(pre.message);
+        }
         // Matching works on \n line endings; the file keeps its own.
         const crlf = before.includes('\r\n');
         // edits[] (2026-11-16, coder vs Claude Code): several changes in one call, applied in order to the text in
@@ -152,6 +186,10 @@ export default function filesTools(ctx) {
         const madeUp = profileFabrication(abs, before, after);
         if (madeUp) throw new Error(madeUp);
         await fs.writeFile(abs, after, 'utf8');
+        if (agent.fileReadState instanceof Map) {
+          const statAfter = await fs.stat(abs).catch(() => null); // optional mtime for read tracking
+          recordFileRead(agent.fileReadState, abs, statAfter?.mtimeMs || Date.now(), after);
+        }
         const { added, removed } = await recordWrite(abs, before, after);
         let diff = '';
         if (agent.role === 'coder') {
@@ -170,12 +208,18 @@ export default function filesTools(ctx) {
         let impact = '';
         let qualityWarn = '';
         let relatedTests = '';
+        let planHint = '';
         if (agent.role === 'coder') {
           try { impact = exportChangeImpact(abs, before, after, agent.workspace); } catch { /* best-effort impact scan */ }
           try { qualityWarn = postEditQualityWarnings(abs, before, after); } catch { /* best-effort quality scan */ }
           try { relatedTests = suggestRelatedTests(abs, agent.workspace); } catch { /* best-effort test suggestion */ }
+          if (!agent._planNudged) {
+            planHint = shouldNudgePlanBeforeEdit(agent.currentRequest?.() || '', agent.plan || [], agent._coderEditCount || 0);
+            if (planHint) agent._planNudged = true;
+          }
+          agent._coderEditCount = (agent._coderEditCount || 0) + 1;
         }
-        return `Edited ${abs} (+${added} -${removed} lines)${note}${outsideNote(abs)}${diff}${impact}${qualityWarn}${relatedTests}${await syntaxNote(abs)}`;
+        return `Edited ${abs} (+${added} -${removed} lines)${note}${outsideNote(abs)}${diff}${impact}${qualityWarn}${relatedTests}${planHint}${await postEditVerify(abs)}`;
       },
     },
 
@@ -232,11 +276,13 @@ export default function filesTools(ctx) {
           let re;
           try { re = new RegExp(query, 'i'); } catch { re = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'); }
           // 2026-11-16 (coder vs Claude Code): a file-type filter and context lines save a read per match.
-          const only = glob ? globToRegex(String(glob)) : null;
+          const globStr = glob ? String(glob) : '';
+          const globByPath = /[\\/]/.test(globStr);
+          const only = globStr ? (globByPath ? pathGlobToRegex(globStr) : globToRegex(globStr)) : null;
           const around = Math.max(0, Math.min(5, Math.round(Number(context ?? (agent.role === 'coder' ? 1 : 0)) || 0)));
           for await (const { full, dir } of walk(root)) {
             if (dir) continue;
-            if (only && !only.test(path.basename(full))) continue;
+            if (only && !only.test(globByPath ? path.relative(root, full).replace(/\\/g, '/') : path.basename(full))) continue;
             if (++scanned > 20000 || results.length >= 100) {limited=true;break;}
             const st = await fs.stat(full).catch(() => null);
             if (!st || st.size > 1_000_000 || (await isBinary(full).catch(() => true))) {skipped++;continue;}

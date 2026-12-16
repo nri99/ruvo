@@ -10,6 +10,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Agent, cleanAgentPatch } from './agent.js';
+import { createCoderWsHandlers, expandUserPromptText, normalizePermissionMode } from './coderworkspace.js';
+import { runBestOfAttempts } from './bestof.js';
 import { deleteFact, loadFacts } from './facts.js';
 import { loadRecords, nextDue, removeRecord } from './records.js';
 import { loadTransactions } from './transactions.js';
@@ -221,9 +223,10 @@ function slug(s) {
   return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'agent';
 }
 
-function createAgent({ name, model, workspace, role, think, effort, vision, autoApprove, numCtx, parentId, sandbox }) {
+function createAgent({ name, model, workspace, role, think, effort, vision, autoApprove, permissionMode, numCtx, parentId, sandbox, pinModel, autoVerify }) {
   if (!model) throw new Error('Pick a model first.');
   name = String(name || '').trim() || `Agent ${agents.size + 1}`;
+  const validRole = ROLES[role] ? role : 'general';
   let ws = String(workspace || '').trim();
   if (!ws) {
     ws = path.join(WORKSPACES, slug(name));
@@ -231,14 +234,19 @@ function createAgent({ name, model, workspace, role, think, effort, vision, auto
   }
   ws = path.resolve(ws);
   fs.mkdirSync(ws, { recursive: true });
+  const resolvedMode = permissionMode
+    ? normalizePermissionMode(permissionMode, autoApprove ? 'auto' : 'ask')
+    : (autoApprove ? 'auto' : (validRole === 'coder' && !parentId ? 'ask' : 'accept-edits'));
   const agent = new Agent(hub, {
-    name, model, workspace: ws, autoApprove,
-    role: ROLES[role] ? role : 'general',
+    name, model, workspace: ws, autoApprove: autoApprove || resolvedMode === 'auto', permissionMode: resolvedMode,
+    role: validRole,
     think: ['auto', 'on', 'off'].includes(think) ? think : 'auto',
     effort: cleanAgentPatch({ effort }).effort, // thinking level kept from creation (2026-11-23: it was dropped)
     vision: typeof vision === 'boolean' ? vision : undefined, // undefined: the role's default
     parentId: parentId || null,
     sandbox: !!sandbox,
+    pinModel: !!pinModel,
+    autoVerify: typeof autoVerify === 'boolean' ? autoVerify : undefined,
     numCtx: Number(numCtx) || 0,
   });
   agents.set(agent.id, agent);
@@ -428,6 +436,14 @@ function decryptSecret(enc, label) {
   if (!enc) throw new Error(`This page is an old version of Ruvo: reload it, then save your ${label} again.`);
   try { return decryptTyping(enc); } catch { throw new Error(`Could not decrypt the ${label} (Ruvo restarted since this page loaded). Reload the page and try again.`); }
 }
+
+const coderHandlers = createCoderWsHandlers({
+  agents,
+  hub,
+  createAgent,
+  deleteAgent: (ws, msg) => handlers.delete_agent(ws, msg),
+  runBestOfAttempts,
+});
 
 const handlers = {
   // Settings → Maintenance (maintenance.js): model scout, backup, versions, engine setup.
@@ -644,12 +660,42 @@ const handlers = {
   },
   create_agent(ws, msg) {
     const a = createAgent(msg);
+    if (ws) ws.selectedAgentId = a.id;
     hub.broadcast({ type: 'agent_summary', agent: a.summary() });
-    ws.send(JSON.stringify({ type: 'agent_created', id: a.id, name: a.name, model: a.model }));
-    if (msg.task) a.send(msg.task);
+    ws.send(JSON.stringify({ type: 'agent_created', id: a.id, name: a.name, model: a.model, permissionMode: a.permissionMode }));
+    if (msg.task) a.send(expandUserPromptText(msg.task, a));
   },
-  send(_ws, { id, text }) {
-    agents.get(id)?.send(text);
+  send(ws, { id, text }) {
+    if (ws && id && !ws.selectedAgentId) ws.selectedAgentId = id;
+    const a = agents.get(id);
+    if (a) a.send(expandUserPromptText(text, a));
+  },
+  async compact_agent(ws, { id, focus }) {
+    await coderHandlers.compact_agent(ws, { id, focus });
+  },
+  coder_init_ruvo_md(ws, { id, workspace, force }) {
+    coderHandlers.coder_init_ruvo_md(ws, { id, workspace, force });
+  },
+  coder_commands(ws, { id, workspace }) {
+    coderHandlers.coder_commands(ws, { id, workspace });
+  },
+  coder_files(ws, { id, workspace, query }) {
+    coderHandlers.coder_files(ws, { id, workspace, query });
+  },
+  coder_checkpoint(ws, { id, label }) {
+    coderHandlers.coder_checkpoint(ws, { id, label });
+  },
+  coder_checkpoints(ws, { id }) {
+    coderHandlers.coder_checkpoints(ws, { id });
+  },
+  coder_rewind(ws, { id, targetId }) {
+    coderHandlers.coder_rewind(ws, { id, targetId });
+  },
+  coder_latest_session(ws, { workspace }) {
+    coderHandlers.coder_latest_session(ws, { workspace });
+  },
+  async coder_bestof(ws, { id, prompt, count }) {
+    await coderHandlers.coder_bestof(ws, { id, prompt, count });
   },
   stop(ws, { id }) {
     const agent=agents.get(id);

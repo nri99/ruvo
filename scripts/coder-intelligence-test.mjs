@@ -67,6 +67,11 @@ try {
   check('triageCommandFailure extracts Python traceback frame and inline source',
     pyDigest.includes('src/calc.py:2') && pyDigest.includes('>    2|     return a / b'), pyDigest);
 
+  // Error on very first line (errIdx === 0)
+  const line0Digest = triageCommandFailure('TypeError: boom on line zero', ws, 'node app.js');
+  check('triageCommandFailure handles error on line 0',
+    line0Digest.includes('[Failure digest]') && line0Digest.includes('TypeError: boom on line zero'), line0Digest);
+
   // 2. checkLocalImports & syntaxNote
   const badImportFile = path.join(ws, 'src', 'caller.js');
   fs.writeFileSync(badImportFile, `import { missing } from './does-not-exist.js';\nimport { applyDiscount } from './pricing.js';\nexport const x = applyDiscount(100, 0.1) + missing();\n`);
@@ -172,6 +177,13 @@ try {
   const h1 = [{ name: 'edit_file', target: 'src/a.js', failed: true, sig: 'not found' }];
   check('coderLoopHint warns on 2 consecutive failed edit_file calls on same file',
     /Loop guard: edit_file failed multiple times on a\.js/.test(coderLoopHint(h1, { name: 'edit_file', target: 'src/a.js', failed: true, sig: 'not found' })));
+  const hNonConsec = [
+    { name: 'edit_file', target: 'src/a.js', failed: true, sig: 'not found' },
+    { name: 'read_file', target: 'src/a.js', failed: false },
+    { name: 'edit_file', target: 'src/a.js', failed: true, sig: 'not found' },
+  ];
+  check('coderLoopHint warns on 2 non-consecutive failed edit_file calls in recent history',
+    /Loop guard: edit_file failed multiple times on a\.js/.test(coderLoopHint(hNonConsec, { name: 'edit_file', target: 'src/a.js', failed: true, sig: 'not found' })));
   const h2 = [{ name: 'run_command', target: 'npm test', failed: true, sig: 'exit code 1: TypeError' }];
   check('coderLoopHint warns on repeated identical failing run_command',
     /Loop guard: this exact command failed twice/.test(coderLoopHint(h2, { name: 'run_command', target: 'npm test', failed: true, sig: 'exit code 1: TypeError' })));
@@ -261,6 +273,8 @@ try {
   const rws = path.join(tmp, 'rst');
   fs.mkdirSync(path.join(rws, 'src'), { recursive: true });
   fs.mkdirSync(path.join(rws, 'tests'), { recursive: true });
+  fs.mkdirSync(path.join(rws, '.hidden'), { recursive: true });
+  fs.writeFileSync(path.join(rws, '.hidden', 'mymod.test.js'), 'export const hidden = 1;\n');
   const rmod = path.join(rws, 'src', 'mymod.js');
   fs.writeFileSync(rmod, 'export function doThing(x) { return x; }\n');
   const rtestStem = path.join(rws, 'tests', 'mymod.test.js');
@@ -268,12 +282,17 @@ try {
   const rtestImport = path.join(rws, 'tests', 'suite.test.js');
   fs.writeFileSync(rtestImport, 'import { doThing } from "../src/mymod.js";\n');
 
-  check('suggestRelatedTests finds stem-matching test file',
-    suggestRelatedTests(rmod, rws).includes('mymod.test.js'));
+  check('suggestRelatedTests finds stem-matching test file and skips dot-directories',
+    suggestRelatedTests(rmod, rws).includes('mymod.test.js') && !suggestRelatedTests(rmod, rws).includes('.hidden'));
   check('suggestRelatedTests finds importing test file even without matching filename stem',
     suggestRelatedTests(rmod, rws).includes('suite.test.js'));
   check('suggestRelatedTests returns empty for test file input',
     suggestRelatedTests(rtestStem, rws) === '');
+  fs.writeFileSync(path.join(rws, 'tests', 'mymod_a.test.js'), 'export const b = 1;\n');
+  fs.writeFileSync(path.join(rws, 'tests', 'mymod_b.test.js'), 'export const c = 1;\n');
+  const capped = suggestRelatedTests(rmod, rws);
+  const cappedList = (capped.match(/Related test\(s\):\s*(.+)/)?.[1] || '').split(',').map((x) => x.trim()).filter(Boolean);
+  check('suggestRelatedTests caps results at 3 tests', cappedList.length === 3, capped);
 
   // 12. coderTools.edit_file appends Quality warning and Related test(s)
   const etws = path.join(tmp, 'etws');

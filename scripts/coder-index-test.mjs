@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { html, indexFor, latestRuns, markdown, sortRows } from './eval/coder-index.mjs';
+import { CODER_MODELS, html, indexFor, latestRuns, markdown, resolveCoderModel, sortRows } from './eval/coder-index.mjs';
 
 let failed = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ' ' + info}`); if (!ok) failed++; };
@@ -51,7 +51,16 @@ try {
   fs.writeFileSync(path.join(dir, 'run-300.json'), JSON.stringify({ model: 'm3', results }));
   const runs = latestRuns(dir);
   check('latest run per model, other labels ignored', runs.size === 2 && runs.get('m1').at === 200 && !runs.has('m3'), JSON.stringify([...runs.keys()]));
+  fs.writeFileSync(path.join(dir, 'coder-index-autoverify-500.json'), JSON.stringify({ model: 'Qwen3.6-35B-A3B-UD-IQ3_S', results: [results[0]] }));
+  const customRuns = latestRuns(dir, 'coder-index-autoverify');
+  check('custom label latestRuns finds labeled run only', customRuns.size === 1 && customRuns.has('Qwen3.6-35B-A3B-UD-IQ3_S'), JSON.stringify([...customRuns.keys()]));
 } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+check('CODER_MODELS includes Qwen3.6-35B-A3B-UD-IQ3_S and resolveCoderModel maps aliases',
+  CODER_MODELS.some((m) => m.id === 'Qwen3.6-35B-A3B-UD-IQ3_S')
+  && resolveCoderModel('35b') === 'Qwen3.6-35B-A3B-UD-IQ3_S'
+  && resolveCoderModel('9b') === 'Qwen3.5-9B-IQ4_XS'
+  && resolveCoderModel('Qwen3.6-35B-A3B-UD-IQ3_S') === 'Qwen3.6-35B-A3B-UD-IQ3_S'
+  && resolveCoderModel('cloud:chatgpt/gpt-6.1-terra') === 'cloud:chatgpt/gpt-6.1-terra');
 check('markdown table lists the model, index, and Cache column', /\| cloud:openrouter\/some-model \| \*\*63\*\* \| 1\/2 \| 0 \|/.test(markdown([r])) && /\| 80% \|/.test(markdown([cached])));
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');

@@ -90,11 +90,18 @@
             <button id="m-settings" class="btn ghost small m-only" type="button" title="Agent settings">Settings</button>
             <button id="m-panel" class="btn ghost small m-only" type="button" title="Browser, plan, files and terminal">View</button>
             <button id="panel-toggle" class="btn ghost small d-only" type="button" title="Hide or show the side panel">Hide panel</button>
+            <button id="agent-compact" class="btn ghost small" type="button" title="Compact conversation context">Compact</button>
             <button id="agent-clear" class="btn ghost small" title="Clear conversation">Clear</button>
             <button id="agent-delete" class="btn ghost small danger" title="Delete agent">Delete</button>
           </div>
           <div class="controls">
             <select id="agent-role" title="Role: focused instructions and tools for a kind of work"></select>
+            <select id="agent-mode" title="Permission mode (Coder): Ask before edits/commands, Auto-accept edits in workspace, Plan read-only, or Auto-approve" hidden>
+              <option value="ask">Mode: Ask</option>
+              <option value="accept-edits">Mode: Accept edits</option>
+              <option value="plan">Mode: Plan (read-only)</option>
+              <option value="auto">Mode: Auto</option>
+            </select>
             <select id="agent-model" title="Model"></select>
             <select id="agent-ctx" title="Context window (Auto fits it to your GPU's free memory)">
               <option value="0">Auto ctx</option>
@@ -127,6 +134,7 @@
           <button id="run-finish" class="btn ghost small" type="button" title="Stop working and write the answer from what it has">Wrap up now</button>
           <button id="run-stop" class="btn ghost small danger" type="button">Stop</button>
         </div>
+        <div id="composer-suggest" class="composer-suggest" hidden></div>
         <form id="composer">
           <textarea id="input" rows="2" placeholder="Tell the agent what to do…   Enter to send · Shift+Enter for a new line"></textarea>
           <div class="composer-actions">
@@ -135,7 +143,7 @@
           </div>
         </form>
         <!-- The model and its thinking level under the message box, as in Claude Code (2026-11-23); tap to change. -->
-        <div class="composer-foot"><button id="agent-model-chip" class="model-chip" type="button" title="The model this agent runs on: tap to change it"></button></div>
+        <div class="composer-foot"><span id="agent-ctx-pill" class="ctx-pill" hidden></span><button id="agent-model-chip" class="model-chip" type="button" title="The model this agent runs on: tap to change it"></button></div>
       </section>
     </main>
 

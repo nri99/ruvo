@@ -60,6 +60,7 @@ import browserTools from './tools/browser.js';
 import desktopTools from './tools/desktop.js';
 import controlTools from './tools/control.js';
 import { agentEnv } from './cloud.js'; // agent code runs without the providers' API keys (2026-11-20)
+import { recordAgentCreatedFile } from './coderworkspace.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36';
 // Desktop clicks on controls like these always ask, even with auto-approve: they can't be undone.
@@ -812,9 +813,14 @@ Note: this file is OUTSIDE your workspace folder (${agent.workspace}). Files for
   const writeApproval = ({ path: p }) => {
     const abs = resolve(p);
     if (inAppData(abs)) return { reason: `Change Ruvo's own data file ${path.basename(abs)} (settings, permissions or records)`, critical: true };
-    return inWorkspace(abs) ? null : `Write to a file outside the workspace: ${abs}`;
+    if (/[\\/]\.ruvo[\\/]hooks\.json$/i.test(abs)) return { reason: 'Modify workspace hooks configuration (.ruvo/hooks.json)', critical: true };
+    if (!inWorkspace(abs)) return `Write to a file outside the workspace: ${abs}`;
+    return agent.role === 'coder' && agent.permissionMode === 'ask'
+      ? `Edit/write workspace file: ${path.relative(agent.workspace, abs)}`
+      : null;
   };
   const consentFileRefusal = (abs) => (/[\\/]cloud-consent\.json$/i.test(abs) ? 'Cloud permissions are changed only by the user, in Settings → Cloud models. Agents cannot grant or change them.'
+    : inAppData(abs) && /^hook-trust\.json$/i.test(path.basename(abs)) ? 'Workspace hook trust decisions are changed only by user approval prompts. Agents cannot modify hook-trust.json.'
     // Ruvo's MCP config: adding a server runs a program, so only the owner's Settings screen writes it (mcp.js).
     : inAppData(abs) && /^mcp\.json$/i.test(path.basename(abs)) ? 'MCP servers are added and allowed only by the user, in Settings → MCP. Agents cannot change them.' : '');
 
@@ -829,6 +835,9 @@ Note: this file is OUTSIDE your workspace folder (${agent.workspace}). Files for
     const added = lines.filter((l) => l.startsWith('+') && !l.startsWith('+++')).length;
     const removed = lines.filter((l) => l.startsWith('-') && !l.startsWith('---')).length;
     agent.recordFileChange({ path: abs, display: rel, created: before === null, added, removed, diff: truncateMiddle(patch, 30000) });
+    if (before === null && agent.role === 'coder' && agent.activeCheckpointId && inWorkspace(abs)) {
+      try { recordAgentCreatedFile(agent.workspace, agent.activeCheckpointId, abs); } catch { /* best-effort checkpoint file tracking */ }
+    }
     return { added, removed };
   }
 

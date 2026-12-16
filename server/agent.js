@@ -35,9 +35,23 @@ import { isOnline, outageKind, waitOnline } from './netcheck.js';
 import { expand, GIVEN_FIGURES_SKIP, givenFigures, hintFor, namedTools, shortlist } from './toolpicker.js';
 import { samePlaceNote } from './sameplace.js';
 import { fixLinks, pagesRead, withDealLinks, withLowPriceNote, withSources } from './sources.js';
-import { extractRepoLessonsFromTurn, gitDiffPatch, gitDiffStat, projectNotes, readRepoMemory, readScratchpad, recordRepoMemory, repoMap, writeScratchpad } from './projectnotes.js';
+import { extractRepoLessonsFromTurn, gitDiffPatch, gitDiffStat, listInstructionFiles, projectNotes, readRepoMemory, readScratchpad, recordRepoMemory, repoMap, writeScratchpad } from './projectnotes.js';
+import { estimateCloudSavings } from './cost.js';
+import {
+  PLAN_HIDDEN_TOOLS,
+  createCheckpoint,
+  hookCommandSafety,
+  isHooksTrusted,
+  isToolBlockedInPlanMode,
+  listCheckpoints,
+  loadHooks,
+  matchingHooksForEvent,
+  normalizePermissionMode,
+  runHooks,
+  trustHooks,
+} from './coderworkspace.js';
 import { verifyEditedFiles } from './syntaxcheck.js';
-import { coderLoopHint, commandOutputFailed, isNonVerifyCommand, preFinishDiffAudit, specTestCoverageGaps } from './coderintel.js';
+import { buildSelfReviewDiff, coderLoopHint, coderStopRuleViolation, commandOutputFailed, isNonVerifyCommand, preFinishDiffAudit, specTestCoverageGaps } from './coderintel.js';
 import { applyWorktreeToWorkspace, createIsolatedWorktree, removeWorktree } from './worktree.js';
 import { checkResearchAnswer } from './deepresearch.js';
 import { recordConnectedSite } from './sitehealth.js';
@@ -407,14 +421,36 @@ export class Agent {
     this.model = data.model;
     this.workspace = data.workspace;
     this.autoApprove = !!data.autoApprove;
+    this.permissionMode = data.permissionMode
+      ? normalizePermissionMode(data.permissionMode, this.autoApprove ? 'auto' : 'accept-edits')
+      : (this.autoApprove ? 'auto' : 'accept-edits');
+    this.autoApprove = this.permissionMode === 'auto' || this.autoApprove;
+    this.usage = data.usage && typeof data.usage === 'object'
+      ? {
+          turns: Number(data.usage.turns) || 0,
+          promptTokens: Number(data.usage.promptTokens) || 0,
+          cachedTokens: Number(data.usage.cachedTokens) || 0,
+          outputTokens: Number(data.usage.outputTokens) || 0,
+          toolCalls: Number(data.usage.toolCalls) || 0,
+          toolErrors: Number(data.usage.toolErrors) || 0,
+          lastPromptTokens: Number(data.usage.lastPromptTokens) || 0,
+          lastTps: Number.isFinite(data.usage.lastTps) ? data.usage.lastTps : null,
+        }
+      : { turns: 0, promptTokens: 0, cachedTokens: 0, outputTokens: 0, toolCalls: 0, toolErrors: 0, lastPromptTokens: 0, lastTps: null };
+    this.activeCheckpointId = String(data.activeCheckpointId || '');
     // think: 'auto' (reason when starting a task or after a failure), 'on', or 'off'
     this.think = data.think === true ? 'auto' : data.think === false ? 'off' : data.think || 'auto';
     // Thinking level for cloud models that offer one (low / medium / high; '' = the model's default), 2026-11-23.
     this.effort = ['low', 'medium', 'high'].includes(data.effort) ? data.effort : '';
     this.role = ROLES[data.role] ? data.role : 'general';
+    this.instructionFiles = this.role === 'coder' && this.workspace ? listInstructionFiles(this.workspace) : [];
     this.parentId = data.parentId || null; // set for helper agents created by delegate
     this.sandbox = !!data.sandbox; // a practice run for the improver (improver.js): no side effects
     this.selfCheck = data.selfCheck ?? true;
+    this.pinModel = !!data.pinModel;
+    this.autoVerify = data.autoVerify ?? true;
+    this.fileReadState = new Map();
+    this.enforceReadBeforeEdit = data.enforceReadBeforeEdit ?? (this.role === 'coder');
     // Vision costs context even with the encoder on the CPU (24K instead of 32K on 8 GB) and agents
     // rarely look at screenshots, so it is off by default locally; cloud models carry zero VRAM cost so default on unless turned off.
     this.vision = data.createdAt && (data.settingsVersion || 1) < 2 ? false : data.vision ?? (/^cloud:/i.test(String(this.model || '')) ? true : roleOf(this.role).vision);
@@ -493,8 +529,11 @@ export class Agent {
     const lastUser = [...this.events].reverse().find((e) => e.type === 'user');
     return {
       id: this.id, name: this.name, model: this.model, workspace: this.workspace, role: this.role, parentId: this.parentId, selfCheck: this.selfCheck,
-      autoApprove: this.autoApprove, think: this.think, effort: this.effort, vision: this.vision, numCtx: this.numCtx, workBudget: this.workBudget,
+      autoApprove: this.autoApprove, permissionMode: this.permissionMode, think: this.think, effort: this.effort, vision: this.vision, numCtx: this.numCtx, workBudget: this.workBudget,
       extraTools: this.extraTools, caps: this.caps, ctxSize: this.ctxSize, activity: this.activity,
+      instructionFiles: this.instructionFiles,
+      usage: { ...this.usage },
+      savings: estimateCloudSavings(this.usage, { model: this.model }),
       status: this.status, createdAt: this.createdAt, updatedAt: this.updatedAt,
       lastTask: lastUser?.content?.slice(0, 120) || '',
       question: !!this.pendingQuestion,
@@ -507,8 +546,8 @@ export class Agent {
   }
 
   serialize() {
-    const { id, name, model, workspace, role, parentId, sandbox, selfCheck, autoApprove, think, effort, vision, settingsVersion, numCtx, workBudget, extraTools, findings, charsPerToken, ctxSize, createdAt, updatedAt, messages, events, plan, files, activeRun } = this;
-    return { id, name, model, workspace, role, parentId, sandbox, selfCheck, autoApprove, think, effort, vision, settingsVersion, numCtx, workBudget, extraTools, findings, charsPerToken, ctxSize, createdAt, updatedAt, messages, events, plan, files, activeRun };
+    const { id, name, model, workspace, role, parentId, sandbox, selfCheck, pinModel, autoVerify, autoApprove, permissionMode, think, effort, vision, settingsVersion, numCtx, workBudget, extraTools, findings, charsPerToken, ctxSize, usage, activeCheckpointId, createdAt, updatedAt, messages, events, plan, files, activeRun } = this;
+    return { id, name, model, workspace, role, parentId, sandbox, selfCheck, pinModel, autoVerify, autoApprove, permissionMode, think, effort, vision, settingsVersion, numCtx, workBudget, extraTools, findings, charsPerToken, ctxSize, usage, activeCheckpointId, createdAt, updatedAt, messages, events, plan, files, activeRun };
   }
 
   // ---- event plumbing ------------------------------------------------------
@@ -672,6 +711,13 @@ export class Agent {
     }
     this.addEvent({ type: 'user', content: text });
     this.enableNeededTools(text);
+    if (this.role === 'coder' && this.workspace && this.permissionMode !== 'plan' && !this.sandbox && !/[\\/]workspaces[\\/]eval[\\/]/i.test(this.workspace)) {
+      const cp = createCheckpoint(this.workspace, 'pre-turn');
+      if (cp?.id) {
+        this.activeCheckpointId = cp.id;
+        this.hub.broadcast({ type: 'coder_checkpoints_list', agentId: this.id, checkpoints: listCheckpoints(this.workspace) });
+      }
+    }
     if (this.status === 'idle' || this.status === 'error') {
       this.messages.push({ role: 'user', content: text });
       this.run();
@@ -745,11 +791,22 @@ export class Agent {
 
   update(patch) {
     if ('effort' in patch) this.effort = ['low', 'medium', 'high'].includes(patch.effort) ? patch.effort : '';
+    const prevMode = this.permissionMode;
     for (const k of ['name', 'model', 'role', 'autoApprove', 'think', 'vision', 'numCtx', 'selfCheck']) {
       if (patch[k] !== undefined) this[k] = patch[k];
     }
+    if (patch.permissionMode !== undefined) {
+      this.permissionMode = normalizePermissionMode(patch.permissionMode, this.permissionMode);
+      this.autoApprove = this.permissionMode === 'auto';
+    } else if (patch.autoApprove !== undefined) {
+      this.permissionMode = patch.autoApprove ? 'auto' : (this.permissionMode === 'auto' ? 'ask' : this.permissionMode);
+    }
+    if ((prevMode === 'plan') !== (this.permissionMode === 'plan')) this.promptCache = null;
     if (patch.workBudget !== undefined) this.workBudget = Math.max(0, Math.min(24 * 60, Number(patch.workBudget) || 0));
-    if (patch.role !== undefined) this.extraTools = [];
+    if (patch.role !== undefined) {
+      this.extraTools = [];
+      this.instructionFiles = this.role === 'coder' && this.workspace ? listInstructionFiles(this.workspace) : [];
+    }
     if (patch.model) this.refreshCaps();
     if (patch.autoApprove) {
       // High-impact actions keep waiting for an explicit decision.
@@ -761,6 +818,131 @@ export class Agent {
     }
     this.emitSummary();
     this.touch();
+  }
+
+  refreshProjectInstructions() {
+    this.instructionFiles = this.role === 'coder' && this.workspace ? listInstructionFiles(this.workspace) : [];
+    if (this.taskMemo?.projectNotes) this.taskMemo.projectNotes.clear();
+    if (this.taskContext) this.taskContext.projectNotes = '';
+    this.promptCache = null;
+    this.emitSummary();
+    this.touch();
+  }
+
+  async compactManual({ focus = '', signal } = {}) {
+    if (this.status === 'running') {
+      return { ok: false, reason: 'Wait for the current turn to finish before compacting.' };
+    }
+    if (!this.messages.length) {
+      return { ok: true, compacted: false, reason: 'Conversation is already empty.' };
+    }
+    const before = this.historyChars();
+    const targetChars = Math.max(300, Math.floor(before * 0.4));
+    const syntheticCtx = REPLY_RESERVE + Math.max(200, Math.ceil(targetChars / Math.max(1, this.charsPerToken)));
+    const r = this.shrink(syntheticCtx, 0, 0.5);
+    if (!r) return { ok: true, compacted: false, reason: 'Conversation is already compact.' };
+    let how = '';
+    if (r.dropped.length && this.caps?.slow) {
+      this.findings = this.heuristicNotes(r.dropped);
+      how = ' (as a plain log: slow model)';
+    } else if (r.dropped.length) {
+      this.setActivity('Writing progress notes…');
+      try {
+        this.findings = await this.summarizeNotes(r.dropped, signal, focus);
+      } catch (err) {
+        if (signal?.aborted) throw err;
+        this.findings = this.heuristicNotes(r.dropped);
+        how = ' (as a plain log; the summary failed)';
+      }
+      this.setActivity(null);
+    }
+    this.insertNotes();
+    if (this.role === 'coder' && this.workspace && this.findings) {
+      const planLine = this.plan.length ? `\n\n## Plan\n${this.plan.map((s) => `- [${s.status === 'done' ? 'x' : ' '}] ${s.step} (${s.status})`).join('\n')}` : '';
+      await writeScratchpad(this.workspace, `# Progress Notes\n${this.findings}${planLine}`);
+    }
+    this.compactNotice(r, how);
+    this.emitSummary();
+    this.touch();
+    return { ok: true, compacted: true, before: r.before, after: this.historyChars(), dropped: r.dropped.length };
+  }
+
+  async runWorkspaceHooks(eventName, { file = '' } = {}) {
+    if (this.role !== 'coder' || !this.workspace || this.permissionMode === 'plan' || this.sandbox) return [];
+    if (/[\\/]workspaces[\\/]eval[\\/]/i.test(this.workspace)) return [];
+    const hooks = loadHooks(this.workspace);
+    if (hooks.error) {
+      this.addEvent({ type: 'notice', content: hooks.error });
+      return [];
+    }
+    const matching = matchingHooksForEvent(hooks, eventName, { workspace: this.workspace, file });
+    if (!matching.length) return [];
+
+    if (!isHooksTrusted(this.workspace, hooks.digest)) {
+      const summaryCmds = [...(hooks.postEdit || []), ...(hooks.preFinish || [])].map((h) => h.command).slice(0, 5).join('; ');
+      const ev = this.addEvent({
+        type: 'tool',
+        name: 'workspace_hooks',
+        args: { event: eventName, commands: summaryCmds },
+        status: 'awaiting_approval',
+        approvalReason: `Run untrusted .ruvo/hooks.json commands in ${path.basename(this.workspace)}: ${summaryCmds}`,
+        critical: true,
+      });
+      this.setStatus('waiting');
+      const { decision } = await new Promise((resolve) => this.pending.set(ev.id, resolve));
+      this.setStatus('running');
+      if (decision === 'deny') {
+        this.updateEvent(ev, { status: 'denied', result: 'Hooks denied by user.' });
+        return [];
+      }
+      if (decision === 'always' || decision === 'approve') {
+        try { trustHooks(this.workspace, hooks.digest); } catch { /* non-fatal trust ledger failure */ }
+      }
+      this.updateEvent(ev, { status: 'done', result: 'Trusted .ruvo/hooks.json for this workspace revision.' });
+    }
+
+    const approvedUnsafe = new Set();
+    for (const h of matching) {
+      const rel = file ? path.relative(this.workspace, path.resolve(this.workspace, file)).replace(/\\/g, '/') : '';
+      const cmd = h.command.includes('{file}') ? h.command.replace(/\{file\}/g, /\s/.test(rel) ? `"${rel}"` : rel) : h.command;
+      const sec = hookCommandSafety(cmd);
+      if (sec.safe) continue;
+      const ev = this.addEvent({
+        type: 'tool',
+        name: 'workspace_hook',
+        args: { event: eventName, command: cmd },
+        status: 'awaiting_approval',
+        approvalReason: `${sec.reason}: ${cmd}`,
+        critical: true,
+      });
+      this.setStatus('waiting');
+      const { decision } = await new Promise((resolve) => this.pending.set(ev.id, resolve));
+      this.setStatus('running');
+      if (decision === 'deny') {
+        this.updateEvent(ev, { status: 'denied', result: sec.reason });
+      } else {
+        approvedUnsafe.add(cmd);
+        this.updateEvent(ev, { status: 'done', result: 'Approved critical hook command.' });
+      }
+    }
+
+    const results = [];
+    for (const entry of matching) {
+      const rel = file ? path.relative(this.workspace, path.resolve(this.workspace, file)).replace(/\\/g, '/') : '';
+      const cmd = entry.command.includes('{file}') ? entry.command.replace(/\{file\}/g, /\s/.test(rel) ? `"${rel}"` : rel) : entry.command;
+      const sec = hookCommandSafety(cmd);
+      if (!sec.safe && !approvedUnsafe.has(cmd)) {
+        const deniedEv = this.addEvent({ type: 'hook', eventName, file: rel, command: cmd, ok: false, blocked: true, exitCode: 126, timedOut: false, output: sec.reason });
+        results.push(deniedEv);
+        continue;
+      }
+      const resList = await runHooks({ ...hooks, [eventName]: [entry] }, eventName, { workspace: this.workspace, file, allowUnsafe: approvedUnsafe.has(cmd) });
+      for (const r of resList) {
+        const hookEv = this.addEvent({ type: 'hook', eventName, file: rel, ...r });
+        results.push(hookEv);
+      }
+    }
+    return results;
   }
 
   clear() {
@@ -948,9 +1130,10 @@ export class Agent {
 
   // Has the model merge the removed turns into its running progress notes, so facts found early in a
   // long task survive compaction instead of being re-researched.
-  async summarizeNotes(dropped, signal) {
+  async summarizeNotes(dropped, signal, focus = '') {
     const task = this.messages.findLast((m) => m.role === 'user' && !m.content.startsWith('[Ruvo'))?.content || '';
-    const packet = `TASK:\n${task.slice(0, 2000)}\n\nEXISTING NOTES:\n${this.findings || '(none)'}\n\nOLDER STEPS BEING REMOVED FROM THE AGENT'S MEMORY:\n${this.digest(dropped)}\n\n`
+    const focusNote = String(focus || '').trim() ? `\nFOCUS REQUESTED BY USER: ${String(focus).trim()}\n` : '';
+    const packet = `TASK:\n${task.slice(0, 2000)}\n${focusNote}\nEXISTING NOTES:\n${this.findings || '(none)'}\n\nOLDER STEPS BEING REMOVED FROM THE AGENT'S MEMORY:\n${this.digest(dropped)}\n\n`
       + 'Write updated progress notes for the agent that merge the existing notes with what these steps show. Use these headings:\n'
       + 'Findings: concrete facts, numbers, names, with their source URL or file path.\nDone: what was completed or created.\n'
       + 'Dead ends: what failed or was blocked (sites, commands, approaches), so it is not retried.\nNext: what remains to do.\n'
@@ -1077,7 +1260,8 @@ export class Agent {
   activeTools({ full = false } = {}) {
     const allowed = roleOf(this.role).tools;
     const list = this.toolShortlist && !full ? this.toolShortlist : null;
-    return Object.entries(this.allTools()).filter(([name, t]) => (!allowed || allowed.includes(name) || (name === 'more_tools' && !!list) || this.extraTools.includes(name) || t.custom) && (!list || list.has(name) || t.custom) && (!t.available || t.available()));
+    const isPlan = this.permissionMode === 'plan';
+    return Object.entries(this.allTools()).filter(([name, t]) => (!isPlan || !PLAN_HIDDEN_TOOLS.has(name)) && (!allowed || allowed.includes(name) || (name === 'more_tools' && !!list) || this.extraTools.includes(name) || t.custom) && (!list || list.has(name) || t.custom) && (!t.available || t.available()));
   }
 
   // Reasons why requested tools remain hidden by available() even after clearing toolShortlist.
@@ -1195,9 +1379,10 @@ export class Agent {
     const scratchpad = this.role === 'coder' && this.workspace ? await readScratchpad(this.workspace).catch(() => { /* scratchpad read is optional */ return ''; }) : '';
     const repoMemory = this.role === 'coder' && this.workspace ? await readRepoMemory(this.workspace).catch(() => { /* repo memory read is optional */ return ''; }) : '';
     const projNotes = this.role === 'coder' && this.workspace ? await projectNotes(this.workspace, ((this.taskMemo ||= { searches: new Set(), reads: new Set() }).projectNotes ||= new Set())).catch(() => { /* project notes read is optional */ return ''; }) : '';
+    if (this.role === 'coder' && this.workspace) this.instructionFiles = listInstructionFiles(this.workspace);
     this.promptCache = null;
     clearAutoSticky(this.id);
-    this.taskContext = { env, memory: safeRecall(memory, rejected), playbooks, matchedPlaybook, lessons: lessons.text, past: safeRecall(past, rejected), lessonIds: lessons.ids, recipes: recipesFor(task), facts: safeRecall(facts, rejected), records, statements: statementsFor(task, this.workspace), given, clock: clockLine(task), today: new Date().toDateString(), timeZone: userTimeZone(), scratchpad, repoMemory, projectNotes: projNotes };
+    this.taskContext = { env, memory: safeRecall(memory, rejected), playbooks, matchedPlaybook, lessons: lessons.text, past: safeRecall(past, rejected), lessonIds: lessons.ids, recipes: recipesFor(task), facts: safeRecall(facts, rejected), records, statements: statementsFor(task, this.workspace), given, clock: clockLine(task), today: new Date().toDateString(), timeZone: userTimeZone(), scratchpad, repoMemory, projectNotes: projNotes, permissionMode: this.permissionMode };
   }
 
   // Past tasks (pasttasks.js) are the user's own: not lessons or practice runs (graded or made up), not
@@ -1515,7 +1700,8 @@ export class Agent {
     let testsNudged = false; // asked once to make tests load the code they test (testsSkipTarget)
     let rerunNudged = false; // asked once to run the code again after changing it (editedAfterLastRun)
     let unranNudged = false; // asked once to drop output it never saw (outputWithoutRun)
-    let coderVerifyReminded = false; // verify-before-finish gate for coder turns (syntax + post-edit test run)
+    let coderVerifyReminded = false; // verify-before-finish gate for coder turn (syntax + post-edit test run)
+    let coderStopBlocks = 0; // hard stop rule: never claim done while verification is failing
     let budgetNudged = false; // asked once to add up the total against the user's budget (missingBudgetTotal)
     let newerNudged = false; // sent back over a newer model on a page it read (newerModel)
     let cheaperNudges = 0; const cheaperTold = new Set(); // send-backs over lower prices on pages it read (missedCheaper; up to 2, each about new ones)
@@ -1619,7 +1805,7 @@ export class Agent {
         // The tool list stays during the wrap-up (changing it would invalidate the prompt cache);
         // only if the model then answers with nothing are tools removed. Tools-only models still
         // receive a synthetic final_answer tool so providers that reject empty tools arrays succeed.
-        const activeModel = tierModelFor(this.model, this.role);
+        const activeModel = this.pinModel ? this.model : tierModelFor(this.model, this.role);
         const tools = wrapRetry ? [] : this.activeTools();
         const toolNames = tools.map(([n]) => n);
         let toolSchemas = tools.length
@@ -1729,11 +1915,21 @@ export class Agent {
           const raw = typeof a === 'string' ? a : (a?._raw ?? JSON.stringify(a));
           return { ...c, function: { ...c.function, arguments: { _raw: `${String(raw).slice(0, 400)} … [cut: ${size} characters of repeated output]` } } };
         });
+        const stepIn = res.stats?.promptTokens || 0;
+        const stepCached = res.stats?.cachedTokens || 0;
+        const stepOut = res.stats?.completionTokens || res.stats?.outputTokens || 0;
         runTotals.steps++;
-        runTotals.promptTokens += res.stats?.promptTokens || 0;
-        runTotals.cachedTokens += res.stats?.cachedTokens || 0;
-        runTotals.outputTokens += res.stats?.completionTokens || res.stats?.outputTokens || 0;
+        runTotals.promptTokens += stepIn;
+        runTotals.cachedTokens += stepCached;
+        runTotals.outputTokens += stepOut;
+        this.usage.turns += 1;
+        this.usage.promptTokens += stepIn;
+        this.usage.cachedTokens += stepCached;
+        this.usage.outputTokens += stepOut;
+        this.usage.lastPromptTokens = stepIn + stepCached;
+        if (Number.isFinite(res.stats?.tokensPerSec) && res.stats.tokensPerSec > 0) this.usage.lastTps = res.stats.tokensPerSec;
         this.updateEvent(ev, { streaming: false, content, thinking: res.thinking, stats: { ...res.stats, ...(res.model && !res.stats?.model ? { model: res.model } : {}), ...(!res.stats?.effort && this.effort ? { effort: this.effort } : {}), engine: res.engine, ctx: res.ctx, wallSeconds: +((Date.now() - stepStart) / 1000).toFixed(1), runTotals: { ...runTotals } } });
+        this.emitSummary();
         if (!content.trim() && !res.thinking) this.removeEvent(ev);
 
         // Goal mode asked "continue or DONE?" and the agent is done: keep its earlier answer as final.
@@ -2046,6 +2242,20 @@ export class Agent {
             this.messages.push({ role: 'user', content: `[Ruvo] Your plan still has unfinished steps:\n${open.map((s) => `- ${s.step} (${s.status})`).join('\n')}\nContinue working on them now. If they are actually complete or no longer needed, call update_plan to mark them done, then give your final summary.` });
             this.addEvent({ type: 'notice', content: `Plan has ${open.length} unfinished step${open.length > 1 ? 's' : ''}; asked the agent to continue.` });
             continue;
+          }
+          if (this.role === 'coder' && content.trim() && !abort.signal.aborted && !questionOpen()) {
+            const stopCheck = coderStopRuleViolation(this.messages.slice(turnStart()));
+            if (stopCheck.blocked) {
+              if (coderStopBlocks < 3) {
+                coderStopBlocks++;
+                thinkNext = true;
+                allowFixes(step);
+                this.messages.push({ role: 'user', content: `[Ruvo stop rule] Cannot finish while verification is failing (${stopCheck.reason}). Fix the failing check and re-run tests until they pass before claiming done.` });
+                this.addEvent({ type: 'notice', content: `Stop rule: blocked finishing while verification is failing (${stopCheck.reason}).` });
+                continue;
+              }
+              turnMsg.content = `${content.trimEnd()}\n\n[Note: the last verification run is still failing: ${stopCheck.reason}]`;
+            }
           }
           if (this.role === 'coder' && !coderVerifyReminded && content.trim() && !abort.signal.aborted && !questionOpen()) {
             const verifyIssue = await coderVerifyGate(this.messages.slice(turnStart()), this.workspace, verifyEditedFiles, this.currentRequest());
@@ -2558,6 +2768,7 @@ export class Agent {
         for (const rule of extractRepoLessonsFromTurn(this.messages.slice(turnStart()))) {
           recordRepoMemory(this.workspace, rule).catch(() => { /* best-effort repo invariant persistence */ });
         }
+        if (!abort.signal.aborted) await this.runWorkspaceHooks('preFinish');
       }
       this.abort = null;
       this.setActivity(null);
@@ -2841,7 +3052,8 @@ export class Agent {
     // food-deals review spent 90 s writing out "[met]" lines (2026-11-12, 1,174 tokens at 7 tok/s).
     const terse = reviewModelFor(this.model) !== this.model;
     const diffStat = this.role === 'coder' && this.workspace ? await gitDiffStat(this.workspace).catch(() => { /* git optional */ return ''; }) : '';
-    const diffPatch = diffStat ? await gitDiffPatch(this.workspace, 2400).catch(() => { /* git diff optional */ return ''; }) : '';
+    const rawDiffPatch = diffStat ? await gitDiffPatch(this.workspace, 2400).catch(() => { /* git diff optional */ return ''; }) : '';
+    const diffPatch = rawDiffPatch || (this.role === 'coder' ? buildSelfReviewDiff(this.files, 2400) : '');
     const packet = this.reviewPacket(turnStart, finalAnswer, terse)
       + (diffStat ? `GIT DIFF STAT (check for stray or unintended edits):\n${diffStat}\n\n` : '')
       + (diffPatch ? `GIT DIFF (exact changed lines):\n${diffPatch}\n\n` : '')
@@ -3041,6 +3253,15 @@ export class Agent {
     args = cleanUrlArgs(splitLeakedParams(args));
     const tool = this.allTools()[name];
     const ev = this.addEvent({ type: 'tool', name, args, status: 'pending' });
+    if (this.permissionMode === 'plan') {
+      const blocked = isToolBlockedInPlanMode(name, args);
+      if (blocked) {
+        this.updateEvent(ev, { status: 'denied', result: blocked });
+        this.usage.toolCalls += 1;
+        this.usage.toolErrors += 1;
+        return { text: `Error: ${blocked}`, failed: true };
+      }
+    }
     if (!tool || (tool.available && !tool.available())) {
       this.updateEvent(ev, { status: 'error', result: `Unknown tool "${name}"` });
       return { text: `Error: unknown tool "${name}". Available tools: ${this.activeTools().map(([n]) => n).join(', ')}`, failed: true };
@@ -3315,7 +3536,13 @@ export class Agent {
       }
       // A command that exits non-zero is a failure worth thinking about.
       if (claimId) { try { finishClaim(claimId, (name === 'run_command' && !/^\[exit code 0\]/.test(text)) || /^Error\b/.test(String(result.text || '')) ? 'uncertain' : 'submitted'); } catch { /* best effort */ } }
-      return { text, images: result.images, failed: name === 'run_command' && !/^\[exit code 0\]/.test(text) };
+      const toolFailed = (name === 'run_command' && !/^\[exit code 0\]/.test(text)) || ((name === 'edit_file' || name === 'write_file') && text.includes('[Auto-verify FAILED'));
+      this.usage.toolCalls += 1;
+      if (toolFailed) this.usage.toolErrors += 1;
+      if (this.role === 'coder' && this.workspace && ['edit_file', 'write_file'].includes(name) && !toolFailed) {
+        await this.runWorkspaceHooks('postEdit', { file: String(args?.path || args?.file || '') });
+      }
+      return { text, images: result.images, failed: toolFailed };
     } catch (err) {
       clearTimeout(flushTimer);
       flush();
@@ -3395,12 +3622,15 @@ export function cleanAgentPatch(patch = {}) {
   const clean = {};
   if (typeof patch.name === 'string' && patch.name.trim()) clean.name = patch.name.trim().slice(0, 60);
   if (typeof patch.model === 'string') clean.model = patch.model;
+  if (typeof patch.permissionMode === 'string') clean.permissionMode = normalizePermissionMode(patch.permissionMode);
   if (typeof patch.autoApprove === 'boolean') clean.autoApprove = patch.autoApprove;
   if (['auto', 'on', 'off'].includes(patch.think)) clean.think = patch.think;
   if (typeof patch.effort === 'string') clean.effort = ['low', 'medium', 'high'].includes(patch.effort) ? patch.effort : '';
   if (typeof patch.vision === 'boolean') clean.vision = patch.vision;
   if (ROLES[patch.role]) clean.role = patch.role;
   if (typeof patch.selfCheck === 'boolean') clean.selfCheck = patch.selfCheck;
+  if (typeof patch.pinModel === 'boolean') clean.pinModel = patch.pinModel;
+  if (typeof patch.autoVerify === 'boolean') clean.autoVerify = patch.autoVerify;
   if (patch.workBudget !== undefined && Number(patch.workBudget) >= 0) clean.workBudget = Math.min(1440, Math.round(Number(patch.workBudget)));
   if (patch.numCtx !== undefined && (Number(patch.numCtx) === 0 || Number(patch.numCtx) >= 2048)) clean.numCtx = Math.min(Number(patch.numCtx), 262144);
   return clean;

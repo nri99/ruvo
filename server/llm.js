@@ -1,9 +1,10 @@
 // Engine-neutral model access. "llamacpp" runs GGUF files (Ollama's library + ./models) through
 // llama-server; "ollama" talks to Ollama directly. If llama.cpp can't run a model, we fall back.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { biggerThanRam, chatStreamLlama, findServerBinary, listLlamaModels, llamaServer } from './llamacpp.js';
+import { biggerThanRam, cachedDeviceTotalMiB, cachedLlamaModels, chatStreamLlama, findServerBinary, listLlamaModels, llamaServer } from './llamacpp.js';
 import { chatStream as chatStreamOllama, listModels as listOllamaModels, modelInfo, OLLAMA_URL } from './ollama.js';
 import { log } from './log.js';
 import { updateJsonFile } from './savefile.js';
@@ -133,10 +134,41 @@ async function chatAuto(args) {
   }
   throw last;
 }
-export function reviewModelFor(model) {
+/** Return true if a separate local reviewer model fits alongside workingModel without forcing a VRAM swap. */
+export function reviewerFitsAlongside(workingModel, reviewerModel, opts = {}) {
+  if (!reviewerModel || reviewerModel === workingModel) return true;
+  if (isCloudModel(workingModel) || isCloudModel(reviewerModel)) return false;
+  const engine = opts.engine !== undefined ? opts.engine : settings.engine;
+  const loadedModel = opts.loadedModel !== undefined ? opts.loadedModel : llamaServer.status().model;
+  const models = opts.models !== undefined ? opts.models : cachedLlamaModels();
+  const vramMiB = opts.vramMiB !== undefined ? opts.vramMiB : cachedDeviceTotalMiB();
+  const ramBytes = opts.ramBytes !== undefined ? opts.ramBytes : os.totalmem();
+
+  if (loadedModel && loadedModel === reviewerModel) return true;
+  // llama-server holds one model at a time, so switching from a different loaded local model unloads it.
+  if (engine === 'llamacpp' && loadedModel && loadedModel !== reviewerModel) return false;
+
+  if (Array.isArray(models)) {
+    const workInfo = models.find((m) => m?.name === workingModel);
+    const revInfo = models.find((m) => m?.name === reviewerModel);
+    if (revInfo && (revInfo.size != null || (revInfo.lazyBytes || 0) > 0) && biggerThanRam({ ...revInfo, size: Number(revInfo.size) || 0 }, ramBytes)) {
+      return false;
+    }
+    if (vramMiB != null) {
+      const budgetMiB = vramMiB - 1024;
+      if (workInfo?.size && workInfo.size / 1048576 > budgetMiB) return false;
+      if (revInfo?.size && revInfo.size / 1048576 > budgetMiB) return false;
+      if (workInfo?.size && revInfo?.size && (workInfo.size + revInfo.size) / 1048576 > budgetMiB) return false;
+    }
+  }
+  return true;
+}
+
+export function reviewModelFor(model, opts) {
   if (isCloudModel(model)) return model;
   const r = String(settings.reviewModel || '').trim();
-  return r && r !== model && !isCloudModel(r) ? r : model;
+  if (!r || r === model || isCloudModel(r)) return model;
+  return reviewerFitsAlongside(model, r, opts) ? r : model;
 }
 
 export function planModelFor(model, role = 'general') {

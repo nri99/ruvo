@@ -1,11 +1,13 @@
 // Project instruction files for the coder (2026-11-16, coder vs Claude Code): the first time a task touches a
 // folder inside a project, the project's AGENTS.md / CLAUDE.md / .github/copilot-instructions.md is shown with the
 // tool result, nearest folder first, up to the repository root. Each file is shown once per task.
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { repoKeySymbols } from './coderintel.js';
+import { isSecretPath } from './tools.js';
 
 const WORKSPACES = path.resolve(fileURLToPath(new URL('../workspaces', import.meta.url)));
 
@@ -113,9 +115,41 @@ export async function writeScratchpad(workspace, content) {
   }
 }
 
-const NAMES = ['AGENTS.md', 'CLAUDE.md', path.join('.github', 'copilot-instructions.md')];
+const NAMES = ['RUVO.md', 'AGENTS.md', 'CLAUDE.md', path.join('.github', 'copilot-instructions.md')];
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', '.next', '__pycache__', '.venv', 'venv', 'coverage', 'target', '.cache']);
 const exists = (p) => fs.stat(p).then((s) => s, () => { /* missing path */ return null; });
+
+export function listInstructionFiles(target, { maxLevels = 8 } = {}) {
+  if (!target) return [];
+  let root;
+  try {
+    const st = fsSync.statSync(target);
+    root = st.isDirectory() ? path.resolve(target) : path.dirname(path.resolve(target));
+  } catch { /* missing target path */ return []; }
+  const found = [];
+  const seen = new Set();
+  let dir = root;
+  for (let level = 0; level < maxLevels; level++) {
+    if (path.resolve(dir).toLowerCase() === WORKSPACES.toLowerCase()) break;
+    for (const name of NAMES) {
+      const abs = path.join(dir, name);
+      if (seen.has(abs) || isSecretPath(abs)) continue;
+      seen.add(abs);
+      try {
+        const s = fsSync.lstatSync(abs);
+        if (s.isFile() && !s.isSymbolicLink()) {
+          const rel = path.relative(root, abs).replace(/\\/g, '/');
+          found.push(rel || name);
+        }
+      } catch { /* absent instruction file */ }
+    }
+    if (fsSync.existsSync(path.join(dir, '.git'))) break;
+    const up = path.dirname(dir);
+    if (up === dir) break;
+    dir = up;
+  }
+  return found;
+}
 const git = (cwd, args) => new Promise((resolve) => {
   execFile('git', args, { cwd, timeout: 5000, windowsHide: true, maxBuffer: 1 << 20 }, (err, out) => resolve(err ? null : String(out).trim()));
 });
@@ -237,7 +271,7 @@ export async function projectNotes(target, seen = new Set(), { maxChars = 4000, 
     if (path.resolve(dir).toLowerCase() === WORKSPACES.toLowerCase()) break;
     for (const name of NAMES) {
       const file = path.join(dir, name);
-      if (seen.has(file)) continue;
+      if (seen.has(file) || isSecretPath(file)) continue;
       const s = await exists(file);
       if (s?.isFile()) { seen.add(file); found.push(file); }
     }

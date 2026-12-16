@@ -119,6 +119,13 @@ const state = {
   tab: store.get('tab', 'browser'),
   expanded: new Set(), // tool event ids the user expanded
   collapsed: new Set(), // tool event ids the user collapsed
+  commands: new Map(), // agentId -> [{ name, desc, scope }]
+  checkpoints: new Map(), // agentId -> [{ id, label, kind, hash, time }]
+  suggestItems: [],
+  suggestIdx: 0,
+  suggestMode: '',
+  suggestToken: '',
+  suggestFilesTimer: null,
 };
 
 let ws;
@@ -438,6 +445,48 @@ function handle(msg) {
     case 'gaming':
       if (msg.gaming) toast(`Gaming mode: ${msg.games.join(', ')} is running, so the AI model frees the graphics card when idle.`, 'info');
       break;
+    case 'coder_commands_list': {
+      const targetId = msg.agentId || state.selected;
+      const cmds = [...(msg.builtin || []), ...(msg.custom || [])];
+      if (targetId) state.commands.set(targetId, cmds);
+      if (!msg.agentId || msg.agentId === state.selected) refreshSuggest();
+      break;
+    }
+    case 'coder_files_list': {
+      if (msg.agentId && msg.agentId !== state.selected) break;
+      const val = $('#input')?.value || '';
+      const at = val.match(/@([^\s]*)$/);
+      if (at && Array.isArray(msg.files)) {
+        renderSuggest(
+          msg.files.slice(0, 20).map((fPath) => ({ name: `@${fPath}`, desc: 'workspace file', insert: `@${fPath} ` })),
+          'file',
+          `@${at[1] || ''}`,
+        );
+      }
+      break;
+    }
+    case 'coder_checkpoints_list': {
+      const targetId = msg.agentId || state.selected;
+      if (targetId) state.checkpoints.set(targetId, Array.isArray(msg.checkpoints) ? msg.checkpoints : []);
+      if (!msg.agentId || msg.agentId === state.selected) renderFiles();
+      if (msg.created) toast(`Saved checkpoint ${msg.created.id} (${msg.created.label}).`, 'info');
+      else if (msg.rewound?.ok) toast(`Rewound workspace to ${msg.rewound.checkpoint.id} (${msg.rewound.checkpoint.label}).`, 'info');
+      break;
+    }
+    case 'coder_init_result':
+      if (msg.ok) toast(`Created RUVO.md (${msg.bytes} bytes).`, 'info');
+      break;
+    case 'bestof_progress':
+      toast(`Running Best-of-${msg.count || 2} isolated worktree attempts…`, 'info');
+      break;
+    case 'bestof_result':
+      toast(
+        msg.ok
+          ? `Best-of-${msg.count || 2} merged ${msg.winner?.label || 'winner'}.`
+          : (msg.error || `Best-of-${msg.count || 2}: no passing changes to merge.`),
+        msg.ok ? 'info' : 'error',
+      );
+      break;
   }
 }
 
@@ -456,9 +505,14 @@ function select(id, force) {
   if (id === state.selected && !force && state.full.has(id)) return;
   state.selected = id;
   store.set('selected', id);
+  hideSuggest();
   if (id) {
     if (state.full.has(id)) renderAgent();
     send({ type: 'get_agent', id });
+    if (state.agents.get(id)?.role === 'coder') {
+      send({ type: 'coder_checkpoints', id });
+      send({ type: 'coder_commands', id });
+    }
   }
   renderSidebar();
   $('#empty').hidden = !!id;
@@ -563,6 +617,12 @@ function renderHeader() {
   const modelHtml = modelOptions(a.model);
   if (modelSel.dataset.html !== modelHtml) { modelSel.innerHTML = modelHtml; modelSel.dataset.html = modelHtml; }
   $('#agent-role').innerHTML = roleOptions(a.role || 'general');
+  const isCoder = a.role === 'coder';
+  const modeSel = $('#agent-mode');
+  if (modeSel) {
+    modeSel.hidden = !isCoder;
+    modeSel.value = a.permissionMode || (a.autoApprove ? 'auto' : 'ask');
+  }
   const cloudOrAuto = /^(cloud|auto):/.test(a.model || '');
   $('#agent-ctx').hidden = cloudOrAuto;
   const autoOpt = $('#agent-ctx option[value="0"]');
@@ -575,6 +635,20 @@ function renderHeader() {
   $('#agent-auto').checked = !!a.autoApprove;
   $('#agent-selfcheck').checked = a.selfCheck !== false;
   $('#agent-budget').value = String(a.workBudget || 0);
+  const ctxPill = $('#agent-ctx-pill');
+  if (ctxPill) {
+    const u = a.usage || {};
+    const ctxMax = Number(a.ctxSize) || 0;
+    const usedTok = Number(u.lastPromptTokens) || ((Number(u.promptTokens) || 0) + (Number(u.cachedTokens) || 0));
+    const pct = ctxMax > 0 && usedTok > 0 ? Math.min(100, Math.round((usedTok / ctxMax) * 100)) : 0;
+    const parts = [];
+    if (pct > 0) parts.push(`ctx ${pct}%`);
+    if (Number(u.lastTps) > 0) parts.push(`${Number(u.lastTps).toFixed(1)} tok/s`);
+    if (a.savings?.isLocal && Number(a.savings.savedUsd) > 0) parts.push(`local · saved ~$${Number(a.savings.savedUsd).toFixed(4)}`);
+    ctxPill.hidden = parts.length === 0;
+    ctxPill.textContent = parts.join(' · ');
+    ctxPill.classList.toggle('warn', pct >= 75);
+  }
   const busy = a.status === 'running' || a.status === 'waiting';
   $('#stop-btn').hidden = !busy;
   $('#send-btn').textContent = busy ? 'Queue' : 'Send';
@@ -811,6 +885,12 @@ function eventEl(ev) {
         ${others.length ? `<select class="err-model" title="Another model">${others.map((m) => `<option value="${esc(m.name)}">${esc(modelShortName(m.name, state.models))}</option>`).join('')}</select><button type="button" class="btn small ghost" data-switch>Switch model and try again</button>` : ''}
       </div>
     </div>`;
+  } else if (ev.type === 'hook') {
+    const cls = ev.ok ? 'ok' : 'fail';
+    const label = ev.blocked ? '⊘ Hook blocked' : ev.ok ? '✓ Hook' : '✗ Hook';
+    const tag = ev.timedOut ? '<span class="pill">timeout</span>' : (!ev.ok && !ev.blocked ? `<span class="pill">exit ${esc(ev.exitCode ?? 1)}</span>` : '');
+    const out = ev.output || ev.reason || '';
+    el.innerHTML = `<div class="hook-head"><span class="hook-badge ${cls}">${label}</span><span class="muted">${esc(ev.event || '')}</span><code class="mono">${esc(ev.command || '')}</code>${tag}</div>${out ? `<pre>${esc(out)}</pre>` : ''}`;
   } else {
     el.textContent = ev.content;
     if (ev.details) el.innerHTML = `<details><summary>${esc(ev.content)}</summary><pre>${esc(ev.details)}</pre></details>`;
@@ -999,8 +1079,23 @@ function diffHtml(diff) {
 }
 
 function renderFiles() {
+  const agent = state.full.get(state.selected) || state.agents.get(state.selected);
   const files = [...(state.full.get(state.selected)?.files || [])].reverse();
-  $('#tab-files').innerHTML = files.length
+  const cps = state.checkpoints.get(state.selected) || [];
+  const cpHtml = agent?.role === 'coder'
+    ? `<div class="checkpoints-box">
+        <div class="cp-head">
+          <span>Checkpoints (${cps.length})</span>
+          <button type="button" id="cp-save" class="btn ghost small">Save checkpoint</button>
+        </div>
+        ${cps.length ? `<div class="cp-list">${[...cps].reverse().slice(0, 12).map((cp) => `
+          <div class="cp-row">
+            <span class="cp-meta" title="${esc(`${cp.id} · ${cp.kind} · ${cp.time || ''}`)}"><span class="mono">${esc(cp.id)}</span> · ${esc(cp.label)} <span class="muted">(${esc(String(cp.hash || '').slice(0, 7))})</span></span>
+            <button type="button" class="btn ghost small" data-rewind="${esc(cp.id)}">Rewind</button>
+          </div>`).join('')}</div>` : '<div class="muted small">Snapshots save automatically before Coder turns.</div>'}
+      </div>`
+    : '';
+  const filesHtml = files.length
     ? files.map((c, i) => `
       <details class="file-change" ${i === 0 ? 'open' : ''}>
         <summary>
@@ -1011,7 +1106,8 @@ function renderFiles() {
         </summary>
         <pre class="code diff">${diffHtml(c.diff)}</pre>
       </details>`).join('')
-    : '<div class="panel-empty">Files the agent creates or edits show up here with their diffs.</div>';
+    : (cpHtml ? '<div class="panel-empty">No edited files yet.</div>' : '<div class="panel-empty">Files the agent creates or edits show up here with their diffs.</div>');
+  $('#tab-files').innerHTML = `${cpHtml}${filesHtml}`;
 }
 
 function renderTerminal() {
@@ -1647,6 +1743,7 @@ $('#cloud-save').addEventListener('click', async () => {
   send({ type: 'cloud_set_provider', id: $('#cloud-id').value.trim(), name: $('#cloud-name').value.trim(), baseUrl: $('#cloud-url').value.trim(), keyEnv: $('#cloud-key-env').value.trim(), ...(enc ? { enc } : {}), models: $('#cloud-models').value });
   $('#cloud-key').value = ''; // the key goes to the PC once and is never shown again
 });
+$('#agent-mode')?.addEventListener('change', (e) => update({ permissionMode: e.target.value }));
 $('#agent-auto').addEventListener('change', (e) => update({ autoApprove: e.target.checked }));
 $('#agent-selfcheck').addEventListener('change', (e) => update({ selfCheck: e.target.checked }));
 $('#agent-budget').addEventListener('change', (e) => update({ workBudget: Number(e.target.value) }));
@@ -1789,6 +1886,9 @@ $('#password-form').addEventListener('submit', async (e) => {
 document.addEventListener('click', () => {
   if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().then((p) => { if (p === 'granted') syncPush(true, { quiet: true }); }).catch(() => {});
 }, { once: true });
+$('#agent-compact')?.addEventListener('click', () => {
+  if (state.selected) send({ type: 'compact_agent', id: state.selected });
+});
 $('#agent-clear').addEventListener('click', () => send({ type: 'clear_agent', id: state.selected }));
 $('#agent-delete').addEventListener('click', (e) => {
   const b = e.currentTarget;
@@ -1808,14 +1908,156 @@ nameEl.addEventListener('blur', () => {
   else renderHeader();
 });
 
+$('#tab-files')?.addEventListener('click', (e) => {
+  if (!state.selected) return;
+  if (e.target.closest('#cp-save')) {
+    send({ type: 'coder_checkpoint', id: state.selected, label: 'manual' });
+    return;
+  }
+  const rew = e.target.closest('[data-rewind]');
+  if (rew) {
+    const id = rew.dataset.rewind;
+    if (rew.dataset.armed) {
+      delete rew.dataset.armed;
+      send({ type: 'coder_rewind', id: state.selected, targetId: id });
+    } else {
+      rew.dataset.armed = '1';
+      rew.textContent = 'Confirm?';
+      setTimeout(() => { delete rew.dataset.armed; if (rew.isConnected) rew.textContent = 'Rewind'; }, 3500);
+    }
+  }
+});
+
+function hideSuggest() {
+  state.suggestItems = [];
+  state.suggestMode = '';
+  state.suggestToken = '';
+  const box = $('#composer-suggest');
+  if (box) { box.hidden = true; box.innerHTML = ''; }
+}
+
+function renderSuggest(items, mode, token) {
+  const box = $('#composer-suggest');
+  if (!box || !items.length) return hideSuggest();
+  state.suggestItems = items;
+  state.suggestMode = mode;
+  state.suggestToken = token;
+  state.suggestIdx = 0;
+  box.innerHTML = items.map((it, idx) => `
+    <button type="button" class="suggest-item${idx === 0 ? ' active' : ''}" data-sidx="${idx}">
+      <span class="suggest-name">${esc(it.name)}</span>
+      <span class="suggest-desc">${esc(it.desc || '')}</span>
+    </button>`).join('');
+  box.hidden = false;
+}
+
+function acceptSuggest(idx = state.suggestIdx) {
+  const item = state.suggestItems[idx];
+  const inp = $('#input');
+  if (!item || !inp) return hideSuggest();
+  const val = inp.value;
+  if (state.suggestMode === 'cmd') {
+    inp.value = `${item.name} `;
+  } else if (state.suggestMode === 'file') {
+    inp.value = val.replace(/@[^\s]*$/, item.insert || `${item.name} `);
+  }
+  hideSuggest();
+  inp.focus();
+}
+
+function refreshSuggest() {
+  const a = state.agents.get(state.selected);
+  const inp = $('#input');
+  if (!a || a.role !== 'coder' || !inp) return hideSuggest();
+  const val = inp.value;
+  if (val.startsWith('/') && !/\s/.test(val)) {
+    const list = state.commands.get(state.selected) || [];
+    if (!list.length) send({ type: 'coder_commands', id: state.selected });
+    const low = val.toLowerCase();
+    const hits = list.filter((c) => c.name.startsWith(low)).slice(0, 12);
+    renderSuggest(hits, 'cmd', val);
+    return;
+  }
+  const at = val.match(/@([^\s]*)$/);
+  if (at) {
+    clearTimeout(state.suggestFilesTimer);
+    const q = at[1] || '';
+    state.suggestFilesTimer = setTimeout(() => {
+      if (state.selected) send({ type: 'coder_files', id: state.selected, query: q });
+    }, 80);
+    return;
+  }
+  hideSuggest();
+}
+
+function dispatchCoderSlash(text) {
+  const a = state.agents.get(state.selected);
+  if (!a || a.role !== 'coder' || !text.startsWith('/')) return false;
+  const sp = text.search(/\s/);
+  const cmd = (sp < 0 ? text.slice(1) : text.slice(1, sp)).toLowerCase();
+  const arg = sp < 0 ? '' : text.slice(sp + 1).trim();
+  if (cmd === 'init') {
+    send({ type: 'coder_init_ruvo_md', id: state.selected, force: /\b--force\b/i.test(arg) });
+    return true;
+  }
+  if (cmd === 'compact') {
+    send({ type: 'compact_agent', id: state.selected, focus: arg });
+    return true;
+  }
+  if (cmd === 'mode') {
+    const v = arg.toLowerCase().replace(/_/g, '-');
+    if (['ask', 'accept-edits', 'plan', 'auto'].includes(v)) update({ permissionMode: v });
+    else toast('Usage: /mode ask | accept-edits | plan | auto', 'info');
+    return true;
+  }
+  if (cmd === 'checkpoint') {
+    send({ type: 'coder_checkpoint', id: state.selected, label: arg || 'manual' });
+    return true;
+  }
+  if (cmd === 'rewind') {
+    if (arg && arg !== 'list') send({ type: 'coder_rewind', id: state.selected, targetId: arg });
+    else {
+      send({ type: 'coder_checkpoints', id: state.selected });
+      setPanelHidden(false);
+      showTab('files');
+    }
+    return true;
+  }
+  if (cmd === 'bestof') {
+    const mBest = arg.match(/^([23])\s+([\s\S]+)$/);
+    if (!mBest) toast('Usage: /bestof <2|3> <prompt>', 'info');
+    else send({ type: 'coder_bestof', id: state.selected, count: Number(mBest[1]), prompt: mBest[2].trim() });
+    return true;
+  }
+  return false;
+}
+
+$('#composer-suggest')?.addEventListener('click', (e) => {
+  const row = e.target.closest('[data-sidx]');
+  if (row) acceptSuggest(Number(row.dataset.sidx));
+});
+$('#input').addEventListener('input', refreshSuggest);
+
 $('#composer').addEventListener('submit', (e) => {
   e.preventDefault();
+  hideSuggest();
   const text = $('#input').value.trim();
   if (!text || !state.selected) return;
-  send({ type: 'send', id: state.selected, text });
+  if (!dispatchCoderSlash(text)) send({ type: 'send', id: state.selected, text });
   $('#input').value = '';
 });
 $('#input').addEventListener('keydown', (e) => {
+  if (state.suggestItems.length) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const dir = e.key === 'ArrowDown' ? 1 : -1;
+      state.suggestIdx = (state.suggestIdx + dir + state.suggestItems.length) % state.suggestItems.length;
+      document.querySelectorAll('#composer-suggest .suggest-item').forEach((b, i) => b.classList.toggle('active', i === state.suggestIdx));
+      return;
+    }
+    if (e.key === 'Tab') { e.preventDefault(); acceptSuggest(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); hideSuggest(); return; }
+  }
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
     $('#composer').requestSubmit();

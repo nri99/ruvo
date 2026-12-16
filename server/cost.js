@@ -105,3 +105,54 @@ export async function pricesFromPage(text, modelName) {
 }
 // A model id as a page heading names it: "gemini-4-hydrogen" -> "Gemini 4 Hydrogen".
 export const modelHeading = (id) => String(id).replace(/^cloud:[^/]+\//, '').split(/[-_]/).map((w) => (/^\d/.test(w) ? w : w[0]?.toUpperCase() + w.slice(1))).join(' ');
+
+export const DEFAULT_CLOUD_REF = { name: 'cloud ref ($3/$15)', in: 3.0, out: 15.0 };
+
+function validPriceEntry(v) {
+  return v && Number.isFinite(Number(v.in)) && Number.isFinite(Number(v.out)) && Number(v.in) >= 0 && Number(v.out) >= 0 && (Number(v.in) > 0 || Number(v.out) > 0);
+}
+
+// Estimates session cloud cost vs $0 local execution (cached reads billed at 10% of base input price).
+export function estimateCloudSavings(tracker = {}, { prices = null, model = '' } = {}) {
+  let priceMap = prices;
+  if (!priceMap || typeof priceMap !== 'object') {
+    try { priceMap = cloudPrices() || {}; } catch { /* fallback if settings unreadable */ priceMap = {}; }
+  }
+  const activeModel = String(model || tracker?.model || '');
+  const isLocal = !/^cloud:/i.test(activeModel);
+
+  let rate = null;
+  let refLabel = '';
+  const entries = Object.entries(priceMap).filter(([, v]) => validPriceEntry(v));
+
+  if (!isLocal && entries.length) {
+    const bare = activeModel.replace(/^cloud:[^/]+\//i, '');
+    const exact = priceMap[activeModel] || priceMap[bare];
+    if (validPriceEntry(exact)) {
+      rate = { in: Number(exact.in), out: Number(exact.out) };
+      refLabel = bare;
+    }
+  }
+  if (!rate && entries.length) {
+    const preferred = entries.find(([k]) => /claude|sonnet|gpt|openai/i.test(k)) || entries[0];
+    rate = { in: Number(preferred[1].in), out: Number(preferred[1].out) };
+    refLabel = preferred[0];
+  }
+  if (!rate) {
+    rate = { in: DEFAULT_CLOUD_REF.in, out: DEFAULT_CLOUD_REF.out };
+    refLabel = DEFAULT_CLOUD_REF.name;
+  }
+
+  const promptTokens = Number(tracker?.promptTokens) || 0;
+  const cachedTokens = Number(tracker?.cachedTokens) || 0;
+  const outputTokens = Number(tracker?.outputTokens) || 0;
+  const estUsd = ((promptTokens * rate.in) + (cachedTokens * rate.in * 0.1) + (outputTokens * rate.out)) / 1e6;
+
+  return {
+    isLocal,
+    actualUsd: isLocal ? 0 : estUsd,
+    cloudEstimateUsd: estUsd,
+    savedUsd: isLocal ? estUsd : 0,
+    refLabel,
+  };
+}

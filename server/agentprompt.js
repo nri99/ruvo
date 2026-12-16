@@ -181,10 +181,13 @@ Tool tips:
 ${tips}${isCoder ? '' : '\nGrounding: Use only independent source facts about the same entity, date/period, place, role and unit. Script output and your own notes are not sources. Never fill unknown external fees, admission or hours with estimates, and never copy one item\'s quoted value into other rows. A forecast for one week is not climate normals for another month.'}`;
   // An expert planner's approach for a complex task (expertPlan), written by a bigger model before the agent starts.
   const plan = ctx.expertPlan ? `\n\nApproach suggested by an expert planner (a larger model, written before you started). Follow it unless results show it doesn't fit; it can't see live data, so get every fact from your tools:\n${ctx.expertPlan}` : '';
+  const planModeNote = ctx.permissionMode === 'plan'
+    ? '\n\nPermission mode is PLAN (read-only): inspect files and read-only diagnostics only, then propose a clear step-by-step plan. Never edit files or run state-changing commands.'
+    : '';
   const projNotes = ctx.projectNotes ? `\n\n${String(ctx.projectNotes).trim()}` : '';
   const scratchpad = ctx.scratchpad ? `\n\nPersistent project scratchpad (.agent/notes.md — decisions & progress from earlier turns/compactions):\n${ctx.scratchpad}` : '';
   const repoMemory = ctx.repoMemory ? `\n\nLearned invariants for this repository (.agent/repo-memory.md):\n${ctx.repoMemory}` : '';
-  const context = `${playbooks}${plan}${projNotes}${scratchpad}${repoMemory}
+  const context = `${playbooks}${plan}${planModeNote}${projNotes}${scratchpad}${repoMemory}
 
 Environment:
 - Today's date: ${ctx.today || new Date().toDateString()} (a date the user gives without a year means its next occurrence after today). The user's time zone: ${ctx.timeZone || userTimeZone()} (an agent once put Springfield in Eastern time)

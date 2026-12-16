@@ -229,6 +229,10 @@ async function describe(entry) {
 let modelCache = null;
 let modelScan = null;
 
+export function cachedLlamaModels() {
+  return modelCache;
+}
+
 // Returns models runnable by llama-server: [{ name, path, projector, source, tools, thinking, vision, ... }]
 // Callers while a scan runs share it: at start-up every saved agent asks (refreshCaps), and with 201
 // agents, 201 scans of every model's word lists at once kept the server from starting for 30+ minutes
@@ -328,6 +332,10 @@ export function fitCacheValid(plan, { big = false, device = null } = {}) {
 // Whether a loaded model leaves the margin free; unknown readings count as fitting.
 export const fitsVram = (used, total) => used == null || total == null || used <= total - VRAM_MARGIN_MIB;
 let deviceSnapshot;
+
+export function cachedDeviceTotalMiB() {
+  return deviceSnapshot?.totalMiB ?? null;
+}
 
 async function deviceInfo() {
   if (deviceSnapshot !== undefined) return deviceSnapshot;

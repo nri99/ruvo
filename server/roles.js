@@ -39,6 +39,7 @@ export const ROLES = {
     vision: false,
     prompt: `Role: software developer.
 - Read the relevant files before changing them; make minimal, focused edits with edit_file.
+- For multi-step tasks (3+ steps or multiple files), write a visible checklist with update_plan before your first edit and update step statuses as you go.
 - After every change, run the code or its tests and read the output. Fix errors before moving on.
 - While iterating, run the narrowest targeted test first (single file or test name) to save time and tokens; run the full test suite once after your final edit.
 - When a test or run fails, fix only the lines the error points to with edit_file; don't rewrite the whole file with write_file (rewriting a 150-line test file for one failing check used up a whole task's time, 2026-11-14).

@@ -137,6 +137,24 @@ const rv = new URLSearchParams(calls.find((c) => c.url.endsWith('/oauth/revoke')
 check('sign-out revokes the refresh token at OpenAI', so.revoked && rv.get('token') === 'RT-2-secret' && rv.get('token_type_hint') === 'refresh_token' && rv.get('client_id') === 'oaiapp_test1');
 check('...and deletes the tokens (signed out), keeping the client id for the next sign-in', !g.status().signedIn && g.loadAuth()?.client_id === 'oaiapp_test1' && !g.loadAuth()?.refresh_token);
 check('signed out: ChatGPT models are blocked', /Not signed in/.test(cloud.cloudBlock('cloud:chatgpt/gpt-6.1-sol')));
+check('after the owner\'s own sign-out, ChatGPT models are not listed', !g.status().showSavedModels && !cloud.cloudModels().some((m) => /^cloud:chatgpt\//.test(m.name)));
+
+// ChatGPT ends the sign-in (a refresh is refused): the models stay listed, unavailable, saying to sign in again
+// (2026-12-16: they silently vanished from the model picker).
+tokenReply = (form) => ({ ok: true, status: 200, json: async () => ({}), text: async () => JSON.stringify({ access_token: 'AT-3-secret', refresh_token: 'RT-3-secret', id_token: idToken({ ...base, nonce: nonceSeen }), token_type: 'Bearer', expires_in: 3600, scope: 'chatgpt.tokens.use.direct email offline_access openid profile resource.invoke' }) });
+const finished3 = new Promise((r) => { done = r; });
+const { url: url3 } = await g.startSignIn({ openBrowser: false, port: 0, fetchImpl: fakeFetch, onDone: (e) => done(e) });
+const au3 = new URL(url3);
+nonceSeen = au3.searchParams.get('nonce');
+await fetch(`${au3.searchParams.get('redirect_uri')}?code=c3&state=${au3.searchParams.get('state')}&client_id=oaiapp_test1&scope=chatgpt.tokens.use.direct`).then((r) => r.text());
+check('signing in again works', (await finished3) === null && g.status().signedIn);
+await g.listModels({ fetchImpl: fakeFetch });
+tokenReply = () => ({ ok: false, status: 400, json: async () => ({ error: 'invalid_grant' }), text: async () => JSON.stringify({ error: 'invalid_grant' }) });
+const ended = await g.accessToken({ fetchImpl: fakeFetch, now: Date.now() + 7200 * 1000 }).then(() => '', (e) => e.message);
+check('a refused refresh ends the sign-in', /sign in again/.test(ended) && !g.status().signedIn && g.status().endedByChatGPT, ended);
+const listed = cloud.cloudModels().find((m) => m.name === 'cloud:chatgpt/gpt-6.1-sol');
+check('...and its models stay listed as unavailable, saying to sign in again', !!listed && !listed.ready && /sign in again/.test(listed.blocked) && /sign in again/.test(cloud.cloudBlock('cloud:chatgpt/gpt-6.1-sol')), JSON.stringify(listed));
+check('...with no token left to use', !g.loadAuth()?.access_token && !g.loadAuth()?.refresh_token);
 
 // Agents can't touch the token file.
 const data = path.resolve(new URL('../data', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));

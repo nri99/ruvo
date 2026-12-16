@@ -1269,6 +1269,17 @@ try {
     tIn.write('\r');
     const answered = await waitScreen(/First bullet answer continues cleanly across spinner tick\./);
     const shown = screen();
+    // /model opens the arrow-key picker in full-screen mode (it printed a long list before, 2026-12-16);
+    // Esc closes it without switching.
+    tIn.write('/model');
+    tIn.write('\r');
+    const pickerShown = await waitScreen(/Pick Model[\s\S]*Qwen3\.6-35B-A3B-UD-IQ3_S/);
+    const printedList = /Pick model \(# or name/.test(screen().join('\n'));
+    tIn.write('\x1b');
+    await new Promise((r) => setTimeout(r, 150));
+    const pickerClosed = !/Pick Model/.test(screen().join('\n'));
+    check('full-screen TUI: /model opens the picker (not a printed list) and Esc closes it', pickerShown && !printedList && pickerClosed,
+      JSON.stringify({ pickerShown, printedList, pickerClosed, screen: screen() }));
     tIn.write('/exit');
     tIn.write('\r');
     const tCode = await Promise.race([tPromise, new Promise((r) => setTimeout(() => r('timeout'), 5000))]);

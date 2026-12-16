@@ -114,11 +114,13 @@ function saveAuth(rec) {
   cache = { key: '', rec: null };
 }
 // Signing out keeps the account/client mapping (for the next sign-in) and drops every token.
-function clearTokens() {
+// by: 'owner' (Sign out) or 'chatgpt' (a refresh was refused: revoked or disconnected on ChatGPT's side). The second
+// keeps the models listed as unavailable with "sign in again", instead of ChatGPT silently vanishing (2026-12-16).
+function clearTokens(by = 'owner') {
   const rec = loadAuth();
   if (!rec) return;
   const { email, subject, client_id: clientId, models } = rec;
-  saveAuth({ email, subject, client_id: clientId, models, signedOutAt: new Date().toISOString() });
+  saveAuth({ email, subject, client_id: clientId, models, signedOutAt: new Date().toISOString(), signedOutBy: by });
 }
 
 export function pkce() {
@@ -289,7 +291,7 @@ export async function accessToken({ fetchImpl = fetch, now = Date.now() } = {}) 
       return next.access_token;
     } catch (e) {
       // A terminal refresh error (revoked, disconnected in ChatGPT): stop using these tokens; a network error keeps them.
-      if (e.code === 'invalid_grant' || e.status === 400 || e.status === 401) { clearTokens(); throw new Error('ChatGPT disconnected Ruvo or the sign-in was revoked: sign in again in Settings → Cloud models to use ChatGPT models.'); }
+      if (e.code === 'invalid_grant' || e.status === 400 || e.status === 401) { clearTokens('chatgpt'); throw new Error('ChatGPT disconnected Ruvo or the sign-in was revoked: sign in again in Settings → Cloud models to use ChatGPT models.'); }
       throw e;
     } finally { refreshing = null; }
   })();
@@ -319,7 +321,9 @@ export async function signOut({ fetchImpl = fetch } = {}) {
 export function status() {
   const rec = loadAuth();
   const signedIn = !!rec?.access_token;
-  return { signedIn, email: rec?.email || '', planEnabled: signedIn && (rec.scopes || []).includes(PLAN_SCOPE), models: rec?.models || [], pending: !!pending, pendingUrl: pending?.url || '', lastError: lastError || lastPasteError, usageUrl: USAGE_URL };
+  return { signedIn, endedByChatGPT: !signedIn && rec?.signedOutBy === 'chatgpt',
+    // Saved models stay in the list (unavailable) unless the owner signed out on purpose; older records don't say who.
+    showSavedModels: !signedIn && !!rec && rec.signedOutBy !== 'owner', email: rec?.email || '', planEnabled: signedIn && (rec.scopes || []).includes(PLAN_SCOPE), models: rec?.models || [], pending: !!pending, pendingUrl: pending?.url || '', lastError: lastError || lastPasteError, usageUrl: USAGE_URL };
 }
 
 // The account's model catalog (shown in the model picker), saved with the sign-in.

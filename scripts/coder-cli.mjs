@@ -2019,6 +2019,11 @@ export async function runCli(argv = process.argv.slice(2), io = {}) {
       }
       if (sc.cmd === 'resume') {
         const sessions = listCoderSessions(knownAgents);
+        if (!sc.arg && activeTuiRef && sessions.length) {
+          // Full-screen mode: the arrow-key picker (Enter attaches, Esc closes) instead of a printed list.
+          activeTuiRef.openResumePicker(sessions);
+          return;
+        }
         if (!sc.arg) {
           outLine(formatSessionList(sessions, { currentId: agentId, color }));
           showPrompt();
@@ -2162,6 +2167,13 @@ export async function runCli(argv = process.argv.slice(2), io = {}) {
         return;
       }
       if (sc.cmd === 'model') {
+        const toolModels = availableModels.filter((m) => m.tools);
+        if (!sc.arg && activeTuiRef && toolModels.length) {
+          // Full-screen mode: the arrow-key picker (type to filter, Enter switches, Esc keeps) instead of a
+          // 50-line printed list the person had to scroll back through (2026-12-16).
+          activeTuiRef.openModelPicker(toolModels);
+          return;
+        }
         if (!sc.arg) {
           outLine(`Active model: ${c.bold(activeModel)}`);
           const picker = formatModelPicker(availableModels, { activeModel, color });

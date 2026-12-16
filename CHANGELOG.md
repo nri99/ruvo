@@ -4,6 +4,8 @@ Versions follow `MAJOR.MINOR.PATCH`: a new minor version for new abilities, a pa
 release is tagged in git (`git tag -l`); the running version shows at the bottom of the sidebar.
 
 ## Unreleased
+- **ChatGPT models don't silently vanish:** when ChatGPT ends the sign-in (a refused refresh), its saved models stay
+  in the model list as unavailable, saying to sign in again; after your own Sign out they are hidden as before.
 - **Searching one file works:** `search_files` given a single file (not a folder) always answered "No matches", even
   for text the file has; two coder models in a row were misled by it. A file path is now searched as itself.
 - **Failed tasks say why in the log:** a task ending in error was logged only as "ended with an error after 188s"

@@ -758,6 +758,8 @@ function renderOverlayBox(overlay, width, color, modelName) {
   const inner = w - 2;
   const maxText = Math.max(12, inner - 2);
   const frameRow = (txt) => `${c.gray('│')} ${padDisplayRight(txt, maxText)} ${c.gray('│')}`;
+  // A top border that reaches the right edge, like the bottom one (pickers used to stop short with "─╮").
+  const boxTop = (label) => `${c.cyan('╭─')} ${label} ${c.cyan(`${'─'.repeat(Math.max(1, w - 5 - displayWidth(label)))}╮`)}`;
 
   if (overlay.kind === 'cmd' || overlay.kind === 'file') {
     const menu = formatPickerMenu(overlay.items || [], { selected: overlay.selected || 0, maxVisible: 7, width: w, color });
@@ -766,7 +768,24 @@ function renderOverlayBox(overlay, width, color, modelName) {
 
   if (overlay.kind === 'approval') {
     const ev = overlay.ev || {};
-    const preview = approvalPreviewLines(ev, { maxLines: 8 }).map((l) => sliceDisplayCols(l, maxText));
+    // Long lines wrap (indented) instead of being cut at the box edge: the person must see the whole command
+    // they approve (2026-12-16: "cd …; node scripts/coder-cli-tui" hid the rest of a long command).
+    const wrapped = [];
+    for (const l of approvalPreviewLines(ev, { maxLines: 8 })) {
+      let rest = l;
+      let first = true;
+      do {
+        const head = sliceDisplayCols(rest, first ? maxText : maxText - 2);
+        wrapped.push(first ? head : `  ${head}`);
+        rest = rest.slice(head.length);
+        first = false;
+        if (!head.length) break;
+      } while (rest.length);
+    }
+    const MAX_PREVIEW_ROWS = 14;
+    const preview = wrapped.length > MAX_PREVIEW_ROWS
+      ? [...wrapped.slice(0, MAX_PREVIEW_ROWS - 1), `… +${wrapped.length - (MAX_PREVIEW_ROWS - 1)} more lines`]
+      : wrapped;
     const reason = ev.approval ? sliceDisplayCols(String(ev.approval).replace(/\s+/g, ' ').trim(), maxText) : '';
     const opts = [
       '1. Yes',
@@ -800,7 +819,7 @@ function renderOverlayBox(overlay, width, color, modelName) {
     const visible = sorted.slice(0, 7);
     const sel = Math.max(0, Math.min(Math.max(0, visible.length - 1), Number(overlay.selected) || 0));
     const rows = [
-      `${c.cyan('╭─')} ${c.bold('Pick Model')} ${c.dim(`(filter: ${overlay.filter || 'type to filter'})`)} ${c.cyan('─╮')}`,
+      boxTop(`${c.bold('Pick Model')} ${c.dim(`(filter: ${overlay.filter || 'type to filter'})`)}`),
     ];
     if (!visible.length) rows.push(frameRow(c.dim('(no matching tool-capable models)')));
     for (let i = 0; i < visible.length; i++) {
@@ -809,7 +828,10 @@ function renderOverlayBox(overlay, width, color, modelName) {
       const ptr = i === sel ? c.cyan('❯') : ' ';
       const tag = billingTag(m);
       const scope = /^cloud:/i.test(m.name) ? c.yellow(tag ? `cloud [${tag}]` : 'cloud') : c.green(tag ? `local [${tag}]` : 'local · free');
-      rows.push(frameRow(`${ptr}${mark} ${i === sel ? c.bold(m.name) : m.name}  ${scope}`));
+      // A model that can't be used right now (e.g. the ChatGPT sign-in ended) says so, and the selected one says why.
+      const off = m.ready === false ? `  ${c.yellow('unavailable')}` : '';
+      rows.push(frameRow(`${ptr}${mark} ${i === sel ? c.bold(m.name) : m.name}  ${scope}${off}`));
+      if (off && i === sel && m.blocked) rows.push(frameRow(`    ${c.dim(String(m.blocked))}`));
     }
     rows.push(frameRow(c.dim('↑/↓ select · Enter switch · Esc cancel')));
     rows.push(c.cyan(`╰${'─'.repeat(inner)}╯`));
@@ -821,7 +843,7 @@ function renderOverlayBox(overlay, width, color, modelName) {
     const all = Array.isArray(overlay.sessions) ? overlay.sessions : [];
     const list = all.filter((s) => !filter || s.id.toLowerCase().includes(filter) || String(s.lastTask || s.name || '').toLowerCase().includes(filter)).slice(0, 7);
     const sel = Math.max(0, Math.min(Math.max(0, list.length - 1), Number(overlay.selected) || 0));
-    const rows = [`${c.cyan('╭─')} ${c.bold('Resume Session')} ${c.dim(`(${all.length} found)`)} ${c.cyan('─╮')}`];
+    const rows = [boxTop(`${c.bold('Resume Session')} ${c.dim(`(${all.length} found)`)}`)];
     if (!list.length) rows.push(frameRow(c.dim('(no coder sessions match filter)')));
     for (let i = 0; i < list.length; i++) {
       const s = list[i];
@@ -1122,7 +1144,9 @@ export function createTuiController({
       scheduleRender();
       return;
     }
-    if (name === 'pagedown' || (ev.ctrl && name === 'end')) {
+    // Plain End jumps to the bottom while scrolled up (the marker says "PgDn/End"); otherwise it stays the editor's
+    // end-of-line key.
+    if (name === 'pagedown' || (name === 'end' && (ev.ctrl || !state.followBottom))) {
       if (name === 'pagedown') {
         const next = Math.max(0, (state.scrollOffset || 0) - 10);
         state.scrollOffset = next;

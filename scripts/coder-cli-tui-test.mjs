@@ -203,6 +203,57 @@ for (const [mode, model] of [['ask', 'Qwen3.6-35B-A3B-UD-IQ3_S'], ['accept-edits
   check('an unclosed marker mid-stream stays as typed', renderMarkdownLite('half **stream', false) === 'half **stream');
 }
 
+// 12. A long command wraps in the approval box instead of being cut at the edge: every character is shown.
+{
+  const st = createTuiState({ workspace: 'C:/tmp/demo', model: 'm', color: false });
+  const cmd = 'cd C:\\Users\\example\\projects\\demo-app; node scripts/run-every-check.mjs --filter invoice --reporter compact --bail';
+  st.overlay = { kind: 'approval', selected: 0, ev: { name: 'run_command', args: { command: cmd } } };
+  const rows = renderTuiFrame(st, { cols: 60, rows: 30, now: 0 }).rows.map(strip);
+  const box = rows.filter((r) => r.startsWith('│'));
+  const shown = box.map((r) => r.slice(1, -1).trim()).join('');
+  check('a long command is shown in full across wrapped rows', shown.replace(/\s/g, '').includes(`$${cmd}`.replace(/\s/g, '')), JSON.stringify(box));
+  check('wrapped approval rows keep the box borders', box.every((r) => [...r].length === 60 && r.endsWith('│')), JSON.stringify(box.find((r) => [...r].length !== 60)));
+  const huge = Array.from({ length: 6 }, () => 'x'.repeat(200)).join('\n');
+  st.overlay = { kind: 'approval', selected: 0, ev: { name: 'run_python', args: { code: huge } } };
+  const rows2 = renderTuiFrame(st, { cols: 60, rows: 40, now: 0 }).rows.map(strip);
+  check('a very long preview is capped and says how much more there is', rows2.some((r) => /… \+\d+ more lines/.test(r)) && rows2.filter((r) => /x{20}/.test(r)).length <= 14, '');
+}
+
+// 13. The model and resume pickers have a top border that reaches the right edge.
+{
+  const st = createTuiState({ workspace: 'C:/tmp/demo', model: 'local-a', color: false });
+  st.overlay = { kind: 'model', models: [{ name: 'local-a', tools: true }, { name: 'cloud:x/b', tools: true }], filter: '', selected: 0 };
+  const rows = renderTuiFrame(st, { cols: 70, rows: 30, now: 0 }).rows.map(strip);
+  const top = rows.find((r) => r.includes('Pick Model'));
+  check('model picker top border is the full width', !!top && [...top].length === 70 && top.endsWith('╮'), JSON.stringify(top));
+  st.overlay = { kind: 'model', models: [{ name: 'cloud:chatgpt/gpt-x', tools: true, ready: false, blocked: 'ChatGPT ended the sign-in: sign in again.' }, { name: 'local-a', tools: true, ready: true }], filter: 'gpt', selected: 0 };
+  const off = renderTuiFrame(st, { cols: 70, rows: 30, now: 0 }).rows.map(strip);
+  check('an unusable model is tagged unavailable, with the reason under the selected one', off.some((r) => /cloud:chatgpt\/gpt-x.*unavailable/.test(r)) && off.some((r) => r.includes('sign in again')) && off.every((r) => [...r].length <= 70), JSON.stringify(off.filter((r) => /gpt-x|sign in/.test(r))));
+  st.overlay = { kind: 'resume', sessions: [{ id: 'abc123', lastTask: 'fix the invoice total' }], filter: '', selected: 0 };
+  const top2 = renderTuiFrame(st, { cols: 70, rows: 30, now: 0 }).rows.map(strip).find((r) => r.includes('Resume Session'));
+  check('resume picker top border is the full width', !!top2 && [...top2].length === 70 && top2.endsWith('╮'), JSON.stringify(top2));
+}
+
+// 14. Scrolled up, plain End jumps to the bottom (the marker says "PgDn/End"); at the bottom, End stays the
+// editor's end-of-line key.
+{
+  const t = fakeTerm();
+  const ctl = createTuiController({ stdin: t.stdin, stdout: t.stdout, color: false, onSubmit: () => {} });
+  ctl.start();
+  for (let i = 0; i < 80; i += 1) ctl.appendText(`row ${i}`);
+  await new Promise((r) => setTimeout(r, 60)); // let it render, so it knows how far it can scroll
+  t.stdin.write('\x1b[5~'); // PgUp
+  await new Promise((r) => setTimeout(r, 40));
+  const wasScrolled = !ctl.state.followBottom && ctl.state.scrollOffset > 0;
+  t.stdin.write('\x1b[F'); // End
+  await new Promise((r) => setTimeout(r, 40));
+  check('End while scrolled up jumps back to the bottom', wasScrolled && ctl.state.followBottom && ctl.state.scrollOffset === 0, JSON.stringify({ wasScrolled, follow: ctl.state.followBottom, off: ctl.state.scrollOffset }));
+  t.stdin.write('abc\x1b[D\x1b[D\x1b[F!');
+  await new Promise((r) => setTimeout(r, 40));
+  check('End at the bottom still moves the cursor to the end of the line', editorText(ctl.state.editor) === 'abc!', JSON.stringify(editorText(ctl.state.editor)));
+  ctl.destroy();
+}
+
 // 10. The provenance note for the model ("AGENT WORK PRODUCT …") is not shown to the person.
 {
   const shownTool = formatToolCall({ name: 'read_file', status: 'done', args: { path: 'src/invoice.js' }, result: 'AGENT WORK PRODUCT (including legacy generated workspace files): not independent evidence; verify its claims from original sources.\nsrc/invoice.js (lines 1-19 of 19)\n 1| // Invoice totals' }, { color: false });

@@ -299,7 +299,9 @@ export function cloudBlock(name, { env = process.env } = {}) {
   if (p.provider === CHATGPT) {
     if (!hasConsent(CHATGPT)) return 'You haven\'t given ChatGPT permission to receive your data. Grant it in Settings → Cloud models first; nothing was sent.';
     const st = chatgptStatus();
-    if (!st.signedIn) return 'Not signed in with ChatGPT: use Continue with ChatGPT in Settings → Cloud models.';
+    if (!st.signedIn) return st.endedByChatGPT
+      ? 'ChatGPT ended the sign-in (revoked, or Ruvo was disconnected in ChatGPT): sign in again with Continue with ChatGPT in Settings → Cloud models.'
+      : 'Not signed in with ChatGPT: use Continue with ChatGPT in Settings → Cloud models.';
     if (!st.planEnabled) return 'Your ChatGPT sign-in doesn\'t allow using your ChatGPT plan in Ruvo: sign in again and allow it.';
     return '';
   }
@@ -320,7 +322,9 @@ export function cloudModels({ env = process.env } = {}) {
   const out = [];
   const evidence = loadEvidence(); // Free / Plan / Paid and why (billing.js)
   const gpt = chatgptStatus();
-  if (gpt.signedIn) for (const m of gpt.models || []) {
+  // Also listed (as unavailable, saying why) when the sign-in ended other than by the owner's Sign out, so the
+  // models don't just disappear from the picker.
+  if (gpt.signedIn || gpt.showSavedModels) for (const m of gpt.models || []) {
     const name = `cloud:${CHATGPT}/${m.slug}`;
     const block = cloudBlock(name, { env });
     out.push({ name, size: 0, tools: true, thinking: true, vision: true, contextLength: 128000, source: 'cloud', provider: 'ChatGPT', label: m.name, ready: !block, blocked: block || undefined, billing: billingFor(name, { evidence }), efforts: effortLevels(name) });

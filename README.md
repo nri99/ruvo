@@ -305,6 +305,10 @@ http://localhost:4777 once the server is up. Any GGUF model with tool calling wo
 **Already use Ollama?** Pick **Ollama** in the Engine panel: Ruvo lists your Ollama models, the ones that support
 tool calling first. If Ollama isn't on `127.0.0.1:11434`, set `AGENT_STUDIO_OLLAMA_URL`.
 
+**Want to try it without installing anything on your PC?** [Ruvo OS](https://github.com/nri99/ruvo-os) builds a small
+Debian VirtualBox appliance that boots straight into Ruvo with a starter model. It runs on the VM's CPU, so it's
+for trying Ruvo out, not for everyday speed.
+
 ### First start
 
 A random password is written to `data/initial-password.txt`. Sign in with it and change it, then check

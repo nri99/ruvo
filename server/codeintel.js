@@ -3,6 +3,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { nodeCheckTarget } from './coderintel.js';
 
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', '.next', '.cache', '.venv', 'venv', '__pycache__', 'coverage', 'target', '.agent']);
 const CODE_RE = /\.(?:[cm]?js|jsx|tsx?|py|rs|go)$/i;
@@ -245,7 +246,9 @@ export async function workspaceDiagnostics(root, { timeoutMs = 12000 } = {}) {
   const diagnostics = [];
   for (const file of candidates.slice(0, 25)) {
     if (!fs.existsSync(file)) continue;
-    const res = await runCheckCmd(process.execPath, ['--check', file], absRoot, 4000);
+    const target = nodeCheckTarget(file); // module syntax in a .js file is checked as .mjs (node --check misses it)
+    const res = await runCheckCmd(process.execPath, ['--check', target.file], absRoot, 4000).finally(() => target.cleanup());
+    res.out = target.restore(res.out || '');
     if (!res.ok) {
       const lineM = res.out.match(/:(\d+)\b/);
       const firstLine = res.out.split(/\r?\n/).find((l) => /SyntaxError|Error/.test(l)) || res.out.split(/\r?\n/)[0];

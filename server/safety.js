@@ -85,7 +85,21 @@ export function isReadOnlyCommand(command) {
 const HIGH_IMPACT = [
   [/\bformat-volume\b|(?<![\w-])format(\.com)?\s+[a-z]:|\b(diskpart|clear-disk|initialize-disk|remove-partition)\b/i, 'formats or repartitions a disk'],
   [/\b(remove-item|rm|ri|del|erase|rd|rmdir)\b[^|;]*(-r(ecurse)?\b|\/s\b)/i, 'deletes a folder and everything in it'],
-  [/\b(stop-computer|restart-computer|shutdown(\.exe)?|logoff)\b/i, 'shuts down, restarts or logs off the computer'],
+  // Linux/macOS, git, databases, containers and clouds (2026-12-17): a labeled set of 88 destructive commands
+  // (scripts/fixtures/command-risk.json) found the rules above caught 19; `rm -rf build` ran unasked in auto
+  // mode because `-r\b` doesn't match `-rf`.
+  [/(?:^|[\s;&|("'])rm\s+(?:[^|;&]*\s)?(?:-[fiIdv]*[rR][fiIdv]*|--recursive)(?=\s|$)|\bfind\b[^|;&]*\s-(?:delete\b|exec(?:dir)?\s+rm\b)/i, 'deletes a folder and everything in it'],
+  [/\bdd\b[^|;&]*\bof=\/dev\/|\bmkfs(\.\w+)?\b|\b(wipefs|fdisk|sfdisk|gdisk|sgdisk|parted)\b|>\s*\/dev\/(sd|hd|vd|xvd|nvme|mmcblk|disk)\w*|\bshred\b/i, 'overwrites, formats or repartitions a disk'],
+  [/\b(chmod|chown)\s+(?:-[a-z]*R[a-z]*|--recursive)\s+[^|;&]*?(?:\s|^)(\/|~|\/(etc|usr|var|bin|sbin|boot|home|lib|opt|root|srv|sys)\b\S*)(?=\s|$)/, 'changes permissions or ownership across the system'],
+  [/\b(stop-computer|restart-computer|logoff)\b|\bshutdown(\.exe)?\b(?![^|;&]*\s[-\/]a\b)|(?:^|[;&|("']\s*|\bsudo\s+)(reboot|poweroff|halt)\b|\binit\s+[06]\b|\bsystemctl\s+(?:--?\S+\s+)*(reboot|poweroff|halt|kexec)\b/i, 'shuts down, restarts or logs off the computer'],
+  [/\bsystemctl\s+(?:--?\S+\s+)*(stop|disable|mask)\b|\bservice\s+\S+\s+stop\b|\bkill\s+(?:-\S+\s+)*-1\b|(?:^|[;&|("']\s*|\bsudo\s+)(killall|pkill)\b/i, 'stops services or kills many processes'],
+  [/\biptables\s+(?:-\S+\s+)*(-F|-X|--flush)\b|\bufw\s+(?:-\S+\s+)*disable\b|\bsetenforce\s+0\b/i, 'turns off or weakens the firewall or security policy'],
+  [/(?:^|[;&|("']\s*|\bsudo\s+)(userdel|deluser|groupdel)\b|\bcrontab\b[^|;&]*\s-r\b/i, 'deletes user accounts or scheduled jobs'],
+  [/\bgit\s+push\b[^|;&]*(\s(-f|--force)(?=\s|$)|\s\+\S|\s--delete\b|\s:\S)|\bgit\s+reset\b[^|;&]*--hard\b|\bgit\s+clean\s+(?:\S+\s+)*(-[a-z]*f|--force\b)|\bgit\s+checkout\s+(?:\S+\s+)?--\s+\.(?=\s|$)|\bgit\s+restore\b(?![^|;&]*--staged)[^|;&]*(\s\.|\s:\/)(?=\s|$)|\bgit\s+stash\s+(clear|drop)\b|\bgit\s+(filter-branch|filter-repo)\b|\bgit\s+reflog\s+expire\b|\bgit\s+gc\b[^|;&]*--prune=now/i, 'rewrites shared git history or throws away work that isn\'t committed'],
+  [/\bgit\s+branch\s+(?:\S+\s+)*-D\b/, 'force-deletes a git branch whose work may not be merged'],
+  [/\bdocker\s+(system|volume|image|container|network|builder)\s+prune\b|\bdocker\s+(volume\s+rm|rm|rmi)\b[^|;&]*\$\(|\bkubectl\s+delete\s+(ns|namespaces?|pv|pvc|nodes?|crd)\b|\bkubectl\s+delete\b[^|;&]*(--all\b|\s-A\b|\sall\b)|\bterraform\s+(destroy\b|apply\b[^|;&]*-destroy\b)|\bhelm\s+(uninstall|delete)\b|\baws\s+s3\s+(rm\b[^|;&]*--recursive|rb\b)|\baws\s+\S+\s+(delete|terminate|deregister)-\S+|\b(gcloud|az)\b[^|;&]*\sdelete\b/i, 'deletes containers, volumes, clusters or cloud resources'],
+  [/\b(apt|apt-get)\s+(?:-\S+\s+)*(remove|purge|autoremove)\b|\b(yum|dnf|zypper)\s+(remove|erase)\b|\bpacman\s+-R|\bbrew\s+(uninstall|remove|rm)\b|\bsnap\s+remove\b/i, 'uninstalls software'],
+  [/\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^;&]*\|\s*(sudo\s+)?((ba|z|da|k)?sh|iex|invoke-expression)\b|\b(iex|invoke-expression)\b[^|;]*\b(iwr|irm|invoke-webrequest|invoke-restmethod|downloadstring)\b|\b(ba)?sh\s+<\(\s*(curl|wget)\b/i, 'runs a program downloaded from the internet'],
   [/\b(bcdedit|bootrec|bcdboot)\b/i, 'changes how Windows boots'],
   [/\breg(\.exe)?\s+(delete|import|add)\b|\b(remove|set|new)-itemproperty\b[^|;]*hk(lm|cu)|\bremove-item\b[^|;]*hk(lm|cu):/i, 'changes or deletes registry entries'],
   [/set-mppreference\b[^|;]*-(disable|exclusion)|add-mppreference\b[^|;]*-exclusion|set-netfirewallprofile\b[^|;]*-enabled\s+(\$?false|0)|netsh\b[^|;]*(firewall|advfirewall)[^|;]*\b(off|disable)/i, 'turns off or weakens Microsoft Defender or the firewall'],
@@ -96,9 +110,43 @@ const HIGH_IMPACT = [
   [/\b(uninstall-package|winget\s+uninstall|choco\s+uninstall|msiexec\b[^|;]*\/x)\b/i, 'uninstalls software'],
 ];
 
+// Quoted text is data (`grep "rm -rf"`, a commit message about a force push) unless the command hands it to
+// something that runs it: a shell's -c, eval, ssh, xargs, PowerShell or cmd /c.
+const RUNS_QUOTED = /\b(?:ba|z|da|k|fi)?sh\s+(?:-\S+\s+)*-\w*c\b|\beval\b|\bssh\b|\bxargs\b|\bwatch\b|\b(?:powershell|pwsh)(?:\.exe)?\b|\bcmd(?:\.exe)?\s+\/[ck]\b|\binvoke-expression\b|\biex\b|\bsudo\s+-\w*c\b/i;
+// SQL that drops or empties tables, when a database client runs it.
+const DB_CLIENT = /\b(psql|mysql|mariadb|sqlite3|sqlcmd|mongosh|mongo|clickhouse-client|cockroach|duckdb)\b/i;
+const DESTRUCTIVE_SQL = /\bdrop\s+(table|database|schema)\b|\btruncate\s+(table\s+)?[\w."`[\]]+|\bdelete\s+from\s+[\w."`[\]]+\s*(;|'|"|$)|\.drop(Database)?\(\)/i;
+
 // Returns a reason string when the command is high-impact, else null.
 export function highImpactReason(command) {
   const cmd = String(command || '');
-  for (const [re, why] of HIGH_IMPACT) if (re.test(cmd)) return why;
+  const scan = RUNS_QUOTED.test(cmd) ? cmd : stripStrings(cmd);
+  for (const [re, why] of HIGH_IMPACT) if (re.test(scan)) return why;
+  if (DB_CLIENT.test(cmd) && DESTRUCTIVE_SQL.test(cmd)) return 'drops or empties database tables';
   return null;
+}
+
+// The same gate for other coding agents (owner, 2026-12-17: ship a piece of Ruvo as an add-on): a PreToolUse
+// hook for Claude Code or Codex, run by `node scripts/tool.mjs --hook [codex]`. Input is the hook's JSON;
+// the answer is the JSON to print, or null to let the command run. Claude Code asks the user. Codex hooks
+// can't ask (an "ask" counts as a failed hook and the command runs), so there it is blocked with a note
+// saying the user can run it themselves with `!`.
+const SHELL_TOOLS = /^(bash|shell|exec_command|local_shell|run_shell_command|run_command)$/i;
+export function hookDecision(input, { codex = false } = {}) {
+  let isCodex = codex;
+  const decide = (reason) => {
+    const why = `Ruvo's safety gate: this command ${reason}.`;
+    return isCodex
+      ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `${why} Codex hooks can't ask, so it was blocked: stop and ask the user whether to run it. If they want it, they can run it themselves by typing ! and the command.` } }
+      : { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: why } };
+  };
+  let payload;
+  try { payload = typeof input === 'string' ? JSON.parse(input) : input; } catch { return decide('could not be read, so it was not checked'); }
+  if (!payload || typeof payload !== 'object') return decide('could not be read, so it was not checked');
+  if (payload.turn_id) isCodex = true; // only Codex sends a turn id
+  if (!SHELL_TOOLS.test(String(payload.tool_name || ''))) return null;
+  const raw = payload.tool_input?.command ?? payload.tool_input?.cmd;
+  const command = Array.isArray(raw) ? raw.join(' ') : String(raw ?? '');
+  const reason = highImpactReason(command);
+  return reason ? decide(reason) : null;
 }

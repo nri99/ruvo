@@ -7,17 +7,29 @@
 //   node scripts/tool.mjs --list                          the tools and their descriptions
 //   node scripts/tool.mjs --mcp                           MCP server on stdin/stdout for other AI apps (server/mcp.js;
 //                                                         off until the owner turns it on in Settings -> MCP)
+//   node scripts/tool.mjs --hook [codex]                  Ruvo's command safety gate as a PreToolUse hook for
+//                                                         Claude Code or Codex (server/safety.js hookDecision)
 // Tools that need the user's approval (sending, booking, paying, writing outside the workspace) are
 // refused here: use the app for those. Uses its own browser profile (isolated), never the Agent profile.
 // Made so searches reuse Ruvo's tools instead of one-off scripts (2026-10-24).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createTools } from '../server/tools.js';
-import { AgentBrowser } from '../server/browser.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const [name, json = '{}'] = process.argv.slice(2);
+// Hook mode runs before every shell command another agent makes, so it loads only server/safety.js (no
+// browser, no packages: a plain clone works) and always exits 0; an empty answer lets the command run.
+if (name === '--hook') {
+  const { hookDecision } = await import('../server/safety.js');
+  const chunks = [];
+  for await (const c of process.stdin) chunks.push(c);
+  const out = hookDecision(Buffer.concat(chunks).toString('utf8'), { codex: json === 'codex' });
+  if (out) process.stdout.write(JSON.stringify(out) + '\n');
+  process.exit(0);
+}
+const { createTools } = await import('../server/tools.js');
+const { AgentBrowser } = await import('../server/browser.js');
 // MCP mode: stdout carries only protocol messages, so anything a tool prints goes to stderr.
 if (name === '--mcp') console.log = console.info = console.warn = console.debug = (...a) => process.stderr.write(a.map(String).join(' ') + '\n');
 const workspace = path.join(ROOT, 'workspaces', 'claude');

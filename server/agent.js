@@ -50,8 +50,8 @@ import {
   runHooks,
   trustHooks,
 } from './coderworkspace.js';
-import { verifyEditedFiles } from './syntaxcheck.js';
-import { buildSelfReviewDiff, coderLoopHint, coderStopRuleViolation, commandOutputFailed, isNonVerifyCommand, preFinishDiffAudit, specTestCoverageGaps } from './coderintel.js';
+import { syntaxNote, verifyEditedFiles } from './syntaxcheck.js';
+import { buildSelfReviewDiff, coderLoopHint, coderStopRuleViolation, coderTurnReceipt, commandOutputFailed, isNonVerifyCommand, preFinishDiffAudit, specTestCoverageGaps } from './coderintel.js';
 import { applyWorktreeToWorkspace, createIsolatedWorktree, removeWorktree } from './worktree.js';
 import { checkResearchAnswer } from './deepresearch.js';
 import { recordConnectedSite } from './sitehealth.js';
@@ -2772,6 +2772,12 @@ export class Agent {
           recordRepoMemory(this.workspace, rule).catch(() => { /* best-effort repo invariant persistence */ });
         }
         if (!abort.signal.aborted) await this.runWorkspaceHooks('preFinish');
+        // What the turn actually did, from the tool results and a fresh syntax check: shown to the user, never
+        // added to the model's messages, so the model can't write or soften it (coderTurnReceipt).
+        if (!abort.signal.aborted) {
+          const receipt = await coderTurnReceipt(this.messages.slice(turnStart()), this.workspace, { syntaxFn: syntaxNote }).catch(() => { /* the receipt is a report only: no receipt rather than a failed turn */ return null; });
+          if (receipt) this.addEvent({ type: 'notice', content: receipt.content, details: receipt.details, receipt: true, receiptOk: receipt.ok });
+        }
       }
       this.abort = null;
       this.setActivity(null);

@@ -1746,6 +1746,13 @@ export async function runCli(argv = process.argv.slice(2), io = {}) {
       if (ev?.type === 'question' && m.type === 'event_add') { planPanel.breakInPlace(); handleQuestion(ev); return; }
       if (ev?.type === 'notice' && (m.type === 'event_add' || m.type === 'event_update') && ev.content && seenNotices.get(ev.id) !== ev.content) {
         seenNotices.set(ev.id, ev.content);
+        if (ev.receipt) {
+          // Ruvo's own account of the turn (coderTurnReceipt), not the model's: headline, then what ran.
+          printAbovePrompt(`  ${(ev.receiptOk ? c.green : c.yellow)(`${ev.receiptOk ? '✓' : '!'} ${ev.content}`)}`);
+          for (const line of String(ev.details || '').split('\n').filter(Boolean)) printAbovePrompt(c.dim(`    ${line}`));
+          emitStream('notice', { content: ev.content, details: ev.details || '', receipt: true, ok: !!ev.receiptOk });
+          return;
+        }
         printAbovePrompt(c.dim(`  · ${ev.content}`));
         emitStream('notice', { content: ev.content });
         if (activeRun && m.type === 'event_add' && /reviewing|checking/i.test(ev.content) && ev.content.endsWith('…')) {

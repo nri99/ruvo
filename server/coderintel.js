@@ -4,6 +4,7 @@
 import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', '.next', '.cache', '.venv', 'venv', '__pycache__', 'coverage', 'target', '.agent']);
@@ -437,6 +438,75 @@ export function commandOutputFailed(content = '') {
 }
 
 /**
+ * What a coder turn actually did, written by Ruvo from the tool results and not by the model (owner,
+ * 2026-12-17; Claude Code users ask for this in anthropics/claude-code#101247: "all tests pass" sometimes meant one
+ * file ran, edits came after the run, or nothing ran). Edited files are checked again in their final state with
+ * syntaxFn (syntaxcheck.js syntaxNote, passed in: that module imports this one). Returns null when the turn changed
+ * and ran nothing, else { content (one line), details, ok }.
+ */
+export async function coderTurnReceipt(turnMessages = [], workspace = '', { syntaxFn = null } = {}) {
+  const msgs = turnMessages || [];
+  const edits = [];
+  const runs = [];
+  let pending = [];
+  for (const m of msgs) {
+    if (m?.role === 'assistant' && Array.isArray(m.tool_calls)) { pending = [...m.tool_calls]; continue; }
+    if (m?.role !== 'tool') continue;
+    const call = pending.shift();
+    const name = m.tool_name || call?.function?.name;
+    let args = call?.function?.arguments || {};
+    if (typeof args === 'string') { try { args = JSON.parse(args); } catch { /* unparsed tool args */ args = {}; } }
+    const content = String(m.content || '');
+    const denied = /^The user denied this action/.test(content);
+    if ((name === 'write_file' || name === 'edit_file') && !denied && !/^Error\b/.test(content)) {
+      const p = String(args.path || args.file || '').trim();
+      if (p) edits.push({ file: path.isAbsolute(p) ? p : path.resolve(workspace || '.', p), at: runs.length });
+    } else if (name === 'run_command' || name === 'run_python') {
+      const command = name === 'run_python' ? 'python code' : String(args.command || '').trim();
+      if (name === 'run_command' && (!command || isNonVerifyCommand(command))) continue;
+      const exit = content.match(/^\[exit code (-?\d+)\]/);
+      const check = commandOutputFailed(content);
+      runs.push({ command, denied, exit: exit ? Number(exit[1]) : null, failed: denied || check.failed || (exit ? Number(exit[1]) !== 0 : /^Error\b/.test(content)) });
+    }
+  }
+  if (!edits.length && !runs.length) return null;
+  const rel = (f) => path.relative(workspace || '.', f).replace(/\\/g, '/') || path.basename(f);
+  const short = (s) => (s.length > 70 ? `${s.slice(0, 67)}...` : s);
+  const files = [...new Set(edits.map((e) => e.file))];
+  const lastEditAt = edits.length ? edits.at(-1).at : -1;
+  const after = runs.slice(lastEditAt === -1 ? 0 : lastEditAt);
+  const lines = [];
+  const problems = [];
+  if (files.length) lines.push(`Changed: ${files.slice(0, 8).map(rel).join(', ')}${files.length > 8 ? ` and ${files.length - 8} more` : ''}`);
+  const parses = [];
+  const broken = [];
+  let unchecked = 0;
+  for (const f of files) {
+    if (!fs.existsSync(f)) continue; // deleted or moved later in the turn
+    const note = syntaxFn ? String(await syntaxFn(f).catch(() => { /* checker crashed: counted as unchecked below */ return ''; })) : '';
+    if (/FAILED/.test(note)) broken.push(rel(f));
+    else if (/(Syntax|Type) check: OK/.test(note)) parses.push(rel(f));
+    else unchecked++;
+  }
+  if (parses.length) lines.push(`Parses now: ${parses.join(', ')}`);
+  if (broken.length) { lines.push(`Does NOT parse now: ${broken.join(', ')}`); problems.push(`${broken.length} file${broken.length > 1 ? 's' : ''} don't parse`); }
+  if (unchecked) lines.push(`No syntax checker for ${unchecked} changed file${unchecked > 1 ? 's' : ''} (docs, config or a missing toolchain)`);
+  const shown = after.slice(-5);
+  const describe = (r) => `\`${short(r.command)}\` ${r.denied ? 'was not run (denied)' : r.failed ? `failed${r.exit !== null ? ` (exit ${r.exit})` : ''}` : `passed${r.exit !== null ? ` (exit ${r.exit})` : ''}`}`;
+  if (files.length) {
+    if (after.length) lines.push(`Ran after the last change: ${shown.map(describe).join('; ')}${after.length > shown.length ? ` (last ${shown.length} of ${after.length})` : ''}`);
+    else { lines.push('Nothing was run after the last change, so it is untested.'); problems.push('untested'); }
+  } else if (runs.length) lines.push(`Ran: ${runs.slice(-5).map(describe).join('; ')}`);
+  const last = (files.length ? after : runs).at(-1);
+  if (last?.failed) problems.push(last.denied ? 'the last run was denied' : 'the last run failed');
+  const ok = !problems.length;
+  const summary = files.length
+    ? `${files.length} file${files.length > 1 ? 's' : ''} changed${broken.length ? '' : parses.length ? ', parse OK' : ''}${after.length && !last?.failed ? ', last check passed' : ''}`
+    : `${runs.length} command${runs.length > 1 ? 's' : ''} run`;
+  return { content: `Checked by Ruvo: ${summary}${ok ? '' : ` (${problems.join(', ')})`}`, details: lines.join('\n'), ok };
+}
+
+/**
  * Detects repeated identical edit_file/run_command failures AND repetitive tiny sliver read_file loops.
  */
 export function coderLoopHint(history = [], current = {}) {
@@ -714,13 +784,40 @@ export function formatAutoVerifyError(spec, rawOut, absFile, _workspace = '') {
   return `\n[Auto-verify FAILED (${spec?.label || 'check'})]:\n${trimmed}`;
 }
 
+// What `node --check` should check for a file. Node 24 exits 0, silently, on a .js file that uses import/export
+// and has a syntax error when no package.json marks its folder "type": "module" (found 2026-12-17 building the
+// coder's receipt: `export const f = (a, b => a;` passed), so such a file is checked as a temporary .mjs copy.
+// Returns { file, restore(text): the copy's path put back to the real one, cleanup() }.
+export function nodeCheckTarget(file) {
+  const same = { file, restore: (t) => t, cleanup: () => {} };
+  if (path.extname(String(file || '')).toLowerCase() !== '.js') return same;
+  let code;
+  try { code = fs.readFileSync(file, 'utf8'); } catch { /* unreadable: node --check reports it */ return same; }
+  if (!/^\s*(?:import\s*[\w{*'"]|export\s)/m.test(code)) return same;
+  for (let dir = path.dirname(path.resolve(file)); ; dir = path.dirname(dir)) {
+    const pkg = path.join(dir, 'package.json');
+    if (fs.existsSync(pkg)) {
+      try { if (JSON.parse(fs.readFileSync(pkg, 'utf8')).type === 'module') return same; } catch { /* unreadable package.json: check as a module */ }
+      break;
+    }
+    if (path.dirname(dir) === dir) break;
+  }
+  const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ruvo-esm-'));
+  const copy = path.join(tmp, `${path.basename(file, path.extname(file))}.mjs`);
+  fs.writeFileSync(copy, code);
+  return { file: copy, restore: (t) => String(t).split(copy).join(file), cleanup: () => fs.rmSync(tmp, { recursive: true, force: true }) };
+}
+
 function execAutoVerify(spec) {
+  const target = spec.lang === 'js' ? nodeCheckTarget(spec.args.at(-1)) : null;
+  const args = target ? [...spec.args.slice(0, -1), target.file] : spec.args;
   return new Promise((resolve) => {
-    execFile(spec.cmd, spec.args, { cwd: spec.cwd, timeout: spec.timeoutMs, windowsHide: true, maxBuffer: 512 * 1024 }, (err, stdout, stderr) => {
+    execFile(spec.cmd, args, { cwd: spec.cwd, timeout: spec.timeoutMs, windowsHide: true, maxBuffer: 512 * 1024 }, (err, stdout, stderr) => {
+      target?.cleanup();
       if (!err) return resolve({ ok: true, out: '' });
       if (err.code === 'ENOENT' || err.code === 'EACCES') return resolve({ ok: false, missing: true, out: '' });
       if (err.killed || err.signal === 'SIGTERM') return resolve({ ok: false, timedOut: true, out: '' });
-      resolve({ ok: false, out: String(stderr || stdout || err.message) });
+      resolve({ ok: false, out: target ? target.restore(String(stderr || stdout || err.message)) : String(stderr || stdout || err.message) });
     });
   });
 }

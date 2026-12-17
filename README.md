@@ -13,9 +13,13 @@
 Ruvo runs AI agents on your own PC with a local model (llama.cpp). They code in your repo, browse in a
 real browser, work with your files and finish errands end to end. No cloud account, no subscription.
 
+**A 9B model on an 8 GB graphics card that finishes the job, because the harness checks every step.**
+No usage limits, and it never gets worse behind your back: the model is a file on your disk, and a new
+Ruvo version ships only if everything its agents have learned still passes.
+
 Small local models make mistakes, so Ruvo is built around catching them: code edits are checked as
-they're made, answers are checked against the pages the agent actually read, risky actions wait for your
-OK in code, and automatic releases ship only if everything the agents have learned still passes.
+they're made, answers are checked against the pages the agent actually read, and risky actions wait for
+your OK in code. The numbers are [below](#measured).
 
 - **A coding agent for your repo.** [Ruvo Coder](#ruvo-coder) runs in a full-screen terminal app (`asc`)
   or the web UI, checks each edit (`node --check`, `tsc`, `cargo check`, `py_compile`) and has ask,
@@ -46,6 +50,19 @@ curl -fsSL https://raw.githubusercontent.com/nri99/ruvo/main/scripts/install.sh 
 real time. It searches several sources at once, reads the top pages in its own browser (right), and
 writes a cited Word report. Its checks then flag numbers that didn't match the sources, and it fixes
 them.*
+
+## Measured
+
+Each number comes from a test in this repo, with the command to rerun it.
+
+| What | Result | Rerun |
+|---|---|---|
+| Destructive-command gate | Stops 66 of 68 held-out destructive commands (97%): `rm -rf`, `git reset --hard`, `DROP TABLE` sent to `psql`, `curl … \| sh`, disk wipes and more, also inside `sh -c "…"` and `ssh`. Flags 0 of 82 everyday commands. The previous version stopped 12 of 68. | `node scripts/command-risk-test.mjs` |
+| Coder checking its own edits | 8 of 10 graded coding tasks passed with the per-edit checks on (index 84), 6 of 10 with them off (index 78). Qwen3.6-35B-A3B on a local GPU, one run each, so a small sample. | `node scripts/eval/coder-index.mjs --run "<model>"` |
+| "No made-up output" check | 0 false alarms on 5,387 saved real answers. It sends back answers that show program output or "all tests passed" when nothing ran. | The saved answers stay private (they're my own tasks); `node scripts/answer-checks-test.mjs` runs the public cases |
+
+The held-out commands were written before the gate was improved and are never tuned against; one the gate
+misses moves to the tuning set, and a new one takes its place.
 
 ## About this project
 
@@ -102,6 +119,15 @@ backend, so a session, its settings and its safety rules are the same in either 
 - **Checks its own work.** After every edit it runs the right check (`node --check`, `tsc`,
   `cargo check`, `py_compile`) and fixes what breaks. It reads a file before editing it, keeps a
   visible to-do list, and reviews the finished work against your request.
+- **"Checked by Ruvo" ends every turn.** Ruvo writes it from what actually happened, not from the
+  model's summary: which files changed, whether they parse now, which test ran after the last change
+  and its exit code, or that nothing did.
+  ```
+  ✓ Checked by Ruvo: 1 file changed, parse OK, last check passed
+      Changed: src/cart.js
+      Parses now: src/cart.js
+      Ran after the last change: `npm test` passed (exit 0)
+  ```
 - **You stay in control.** Four modes: ask, accept edits, plan (read-only) and auto. Commands always
   show exactly what will run before you approve them, and the modes are enforced by the server, not
   the model.
@@ -134,6 +160,42 @@ file editing and testing hold up on long, hard tasks.
 | Codebase | bug hunt from user reports, and a refunds feature across a 25-file app, graded by hidden tests | 2/2 |
 
 Run it with any model: `node scripts/eval/coder-index.mjs --run "<model>"`.
+
+## Ruvo's command gate in Claude Code or Codex
+
+The gate that stops destructive shell commands in Ruvo Coder ([measured above](#measured)) also works
+as a hook for other coding agents. Clone Ruvo and point the hook at it: it needs only Node 22+, no
+`npm install` and no model, and each check takes about a tenth of a second.
+
+**Claude Code** (`~/.claude/settings.json`, or `.claude/settings.json` in a project): a risky command
+asks you first, with the reason.
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "node /path/to/ruvo/scripts/tool.mjs --hook" }] }
+    ]
+  }
+}
+```
+
+**Codex** (`~/.codex/hooks.json`, or `.codex/hooks.json` in a trusted project), then trust it with `/hooks`.
+Codex hooks can only allow or deny, so a risky command is blocked and Codex is told to ask you; you can
+run it yourself if you want it.
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "node /path/to/ruvo/scripts/tool.mjs --hook codex" }] }
+    ]
+  }
+}
+```
+
+Everyday commands pass through without a word. It's a safety net, not a sandbox: a command built to
+hide what it does can still get past it.
 
 ## How it works
 

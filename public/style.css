@@ -493,6 +493,8 @@ pre.term { color: var(--text-2); max-height: 220px; }
 .approval-note { width: 100%; font-size: 13px; background: var(--bg-2); }
 .approval-actions { display: flex; gap: 6px; }
 .ev.notice { text-align: center; color: var(--text-3); font-size: 12px; padding: 2px 0; }
+.ev.notice.receipt.ok summary { color: var(--green); }
+.ev.notice.receipt.warn summary { color: var(--amber); }
 .ev.error { background: var(--red-bg); color: var(--red); border: 1px solid color-mix(in srgb, var(--red) 35%, transparent); border-radius: var(--radius); padding: 10px 13px; font-size: 13px; white-space: pre-wrap; }
 
 /* ---- composer ---- */

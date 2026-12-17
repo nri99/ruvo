@@ -894,6 +894,8 @@ function eventEl(ev) {
   } else {
     el.textContent = ev.content;
     if (ev.details) el.innerHTML = `<details><summary>${esc(ev.content)}</summary><pre>${esc(ev.details)}</pre></details>`;
+    // Ruvo's own account of a coder turn (what actually ran), colored by whether it all checked out.
+    if (ev.receipt) el.classList.add('receipt', ev.receiptOk ? 'ok' : 'warn');
     if (ev.type === 'notice' && /^Proposed \d+ lessons? for future tasks/i.test(String(ev.content || ''))) {
       const btn = document.createElement('button');
       btn.type = 'button';

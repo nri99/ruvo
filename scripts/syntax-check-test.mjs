@@ -9,6 +9,12 @@ r = await run(process.execPath, ['-e', 'console.error("intentional syntax error"
 check('nonzero command returns its error text', r.includes('intentional syntax error'), r);
 r = await syntaxNote(w('a.js', 'const x = 1;\n')); check('good JS: OK', /OK/.test(r), r);
 r = await syntaxNote(w('b.js', 'function f( {\n')); check('broken JS: FAILED with the line', /FAILED/.test(r) && /b\.js:\d/.test(r), r);
+// Node 24's `node --check` exits 0 on a broken .js file that uses export when no package.json says "type": "module"
+// (this temp folder has none): the file must still fail, with its own name, not the temporary .mjs copy's.
+r = await syntaxNote(w('esm.js', 'export const add = (a, b => a + b;\n')); check('broken ES-module .js without package.json: FAILED', /FAILED/.test(r) && /esm\.js:\d/.test(r) && !/\.mjs/.test(r), r);
+fs.mkdirSync(path.join(d, 'cjs-pkg')); fs.writeFileSync(path.join(d, 'cjs-pkg', 'package.json'), '{"name":"x"}');
+r = await syntaxNote(w(path.join('cjs-pkg', 'esm.js'), 'export const add = (a, b => a + b;\n')); check('broken ES-module .js in a package.json without "type": FAILED', /FAILED/.test(r), r);
+r = await syntaxNote(w('esm-ok.js', 'import fs from "node:fs";\nexport const n = fs.constants ? 1 : 0;\n')); check('good ES-module .js without package.json: OK', /OK/.test(r), r);
 r = await syntaxNote(w('c.json', '{"a":1,}')); check('broken JSON: FAILED', /FAILED/.test(r), r);
 r = await syntaxNote(w('d.py', 'def f(:\n  pass\n')); check('broken Python: FAILED (or skipped without Python)', /FAILED/.test(r) || r === '', r);
 r = await syntaxNote(w('e.md', '# hi')); check('other files: nothing added', r === '', r);

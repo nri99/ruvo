@@ -4,7 +4,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { checkLocalImports } from './coderintel.js';
+import { checkLocalImports, nodeCheckTarget } from './coderintel.js';
 
 export const run = (cmd, args, cwd, timeoutMs = 15000) => new Promise((resolve) => {
   execFile(cmd, args, { ...(cwd ? { cwd } : {}), timeout: timeoutMs, windowsHide: true }, (err, stdout, stderr) => {
@@ -92,7 +92,10 @@ export async function staticBugCheck(file) {
 export async function syntaxNote(file) {
   const ext = path.extname(file).toLowerCase();
   let error = null;
-  if (['.js', '.mjs', '.cjs'].includes(ext)) error = await run(process.execPath, ['--check', file]);
+  if (['.js', '.mjs', '.cjs'].includes(ext)) {
+    const target = nodeCheckTarget(file); // module syntax in a .js file is checked as .mjs (node --check misses it)
+    try { error = target.restore(await run(process.execPath, ['--check', target.file])); } finally { target.cleanup(); }
+  }
   else if (ext === '.ts' || ext === '.tsx') {
     const missing = checkLocalImports(file);
     const importWarn = missing.length ? `\nImport warning: missing relative import(s) in ${path.basename(file)}: ${missing.join(', ')}` : '';

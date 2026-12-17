@@ -89,7 +89,8 @@ area: `browser`, `commands`, `control`, `desktop`, `everyday`, `files`, `jobs`, 
   (`injectionguard.js`).
 - **Finances:** local models only → `finance.js` `financeBlock`, guard in `tools.js`.
 - **Desktop control:** asks first on tasks that aren't about the PC → `guardApproval` in `tools.js`.
-- **Prompt injection:** `injectionguard.js`. **Commands:** `safety.js`. **Irreversible steps:** `claims.js`.
+- **Prompt injection:** `injectionguard.js`. **Commands:** `safety.js` (`highImpactReason` is also offered to Claude Code and
+  Codex as a PreToolUse hook: `node scripts/tool.mjs --hook [codex]`). **Irreversible steps:** `claims.js`.
 - **MCP:** `mcp.js`, off by default; only `EXPOSABLE` tools are served.
 - Tests that must never get weaker: injection, chatgpt-signin, mcp, pc-command, keystore, finance.
 

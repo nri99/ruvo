@@ -4,6 +4,26 @@ Versions follow `MAJOR.MINOR.PATCH`: a new minor version for new abilities, a pa
 release is tagged in git (`git tag -l`); the running version shows at the bottom of the sidebar.
 
 ## Unreleased
+- **The destructive-command gate catches far more** (`highImpactReason` in `server/safety.js`, the only gate in coder
+  auto mode): recursive `rm` in any flag order, `find -delete`, disk wipes (`dd of=/dev/…`, `mkfs`, `wipefs`, `shred`),
+  shutdown/reboot, stopping services, flushing the firewall, deleting users or the crontab, destructive git (force push,
+  `reset --hard`, `clean -f`, `checkout -- .`, `branch -D`, `stash clear`, history rewrites), mass Docker/Kubernetes/
+  Terraform/cloud deletes, package removals, `curl … | sh` and `DROP`/`TRUNCATE` sent to a database client, also inside
+  `sh -c "…"`, `ssh`, `xargs` and PowerShell. Measured on 68 held-out destructive commands written before the fix and
+  never tuned against: 66 caught (97%, was 12), and 0 of 82 everyday commands flagged
+  (`scripts/command-risk-test.mjs`, fixtures in `scripts/fixtures/command-risk*.json`).
+- **Use the gate in Claude Code or Codex:** `node scripts/tool.mjs --hook` is a PreToolUse hook. In Claude Code a risky
+  command asks you first; Codex hooks can only allow or deny, so `--hook codex` blocks it and tells the agent to ask you.
+  No install beyond Ruvo itself; tested end to end in Claude Code (`rm -rf` stopped, the folder kept).
+- **"Checked by Ruvo" after every coder turn:** a line written by Ruvo from the tool results, not by the model: which
+  files changed, whether they parse now (checked again in their final state), what ran after the last change and its
+  exit code, or that nothing did (`coderTurnReceipt` in `server/coderintel.js`). Green in `asc` and the web UI when it
+  all checks out, amber otherwise. Answers a common complaint about coding agents: "all tests pass" when one file ran,
+  edits came after the run, or nothing ran.
+- **Fix: broken ES-module `.js` files passed the syntax check.** `node --check` exits 0 without a word on a `.js` file
+  that uses `import`/`export` and has a syntax error when no `package.json` says `"type": "module"` (any loose script,
+  most new folders). Such files are now checked as a temporary `.mjs` copy, with errors naming the real file, in the
+  edit check, the end-of-turn check and the project diagnostics (`nodeCheckTarget`). Found building the receipt above.
 
 ## v0.30.0 (2026-12-16)
 - **Ruvo Coder:** a coding agent for your repo on your own GPU, in the web UI or in the terminal with `asc`, a

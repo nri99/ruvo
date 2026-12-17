@@ -10,8 +10,9 @@
 
 ### Local AI agents that check their own work.
 
-Ruvo runs AI agents on your own PC with a local model (llama.cpp). They code in your repo, browse in a
-real browser, work with your files and finish errands end to end. No cloud account, no subscription.
+Ruvo runs AI agents on your own PC with a local model (llama.cpp, or the Ollama you already have). They code
+in your repo, browse in a real browser, work with your files and finish errands end to end. No cloud account,
+no subscription.
 
 **A 9B model on an 8 GB graphics card that finishes the job, because the harness checks every step.**
 No usage limits, and it never gets worse behind your back: the model is a file on your disk, and a new
@@ -292,6 +293,9 @@ npm run setup     # downloads the browser and the llama.cpp engine, then offers 
 
 Then start it: double-click `start.bat` (Windows) or run `./start.sh` (Linux). Either one opens
 http://localhost:4777 once the server is up. Any GGUF model with tool calling works: put it in `models/`.
+
+**Already use Ollama?** Pick **Ollama** in the Engine panel: Ruvo lists your Ollama models, the ones that support
+tool calling first. If Ollama isn't on `127.0.0.1:11434`, set `AGENT_STUDIO_OLLAMA_URL`.
 
 ### First start
 

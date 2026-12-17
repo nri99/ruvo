@@ -80,5 +80,24 @@ const runPluginHook = (payload) => {
 check('the plugin hook asks before git reset --hard', runPluginHook(bash('git reset --hard HEAD~3'))?.hookSpecificOutput?.permissionDecision === 'ask', hookCmd);
 check('the plugin hook stays silent on an everyday command', runPluginHook(bash('git status')) === null, hookCmd);
 
+// The same gate as a Codex plugin (.codex-plugin/ + .agents/plugins/marketplace.json:
+// `codex plugin marketplace add nri99/ruvo`, `codex plugin add ruvo-guard@ruvo`). Codex replaces ${PLUGIN_ROOT}
+// in the command text itself and runs it through cmd.exe on Windows, which wouldn't expand a bare $PLUGIN_ROOT
+// (that bug was found in a live Codex 0.172 session), so the command must use the braced form.
+const codexPlugin = JSON.parse(fs.readFileSync(path.join(ROOT, '.codex-plugin', 'plugin.json'), 'utf8'));
+const codexMarket = JSON.parse(fs.readFileSync(path.join(ROOT, '.agents', 'plugins', 'marketplace.json'), 'utf8'));
+check('the Codex marketplace lists the plugin from this repo', codexMarket.plugins?.some((p) => p.name === codexPlugin.name && p.source?.path === './' && p.policy?.installation), JSON.stringify(codexMarket.plugins));
+check('the Codex plugin logo exists', fs.existsSync(path.join(ROOT, codexPlugin.interface?.logo || '-')), codexPlugin.interface?.logo);
+const codexHooksFile = path.join(ROOT, codexPlugin.hooks || '-');
+const codexHooks = fs.existsSync(codexHooksFile) ? JSON.parse(fs.readFileSync(codexHooksFile, 'utf8')) : {};
+const codexCmd = codexHooks.hooks?.PreToolUse?.find((h) => new RegExp(h.matcher).test('Bash'))?.hooks?.[0]?.command || '';
+check('the Codex hook uses ${PLUGIN_ROOT}, which Codex fills in on every OS', /\$\{PLUGIN_ROOT\}/.test(codexCmd) && !/\$PLUGIN_ROOT\b/.test(codexCmd), codexCmd);
+const runCodexHook = (payload) => {
+  const out = spawnSync(codexCmd.replace(/\$\{PLUGIN_ROOT\}/g, ROOT), { shell: true, input: JSON.stringify(payload), encoding: 'utf8', timeout: 20000 });
+  try { return JSON.parse(out.stdout || 'null'); } catch { /* not JSON: reported by the check */ return out.stdout; }
+};
+check('the Codex plugin hook blocks git checkout .', runCodexHook(bash('git checkout .'))?.hookSpecificOutput?.permissionDecision === 'deny', codexCmd);
+check('the Codex plugin hook stays silent on an everyday command', runCodexHook(bash('git status')) === null, codexCmd);
+
 if (failures) { console.log(`${failures} check(s) failed`); process.exit(1); }
 console.log('all checks passed');

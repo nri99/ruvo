@@ -188,10 +188,18 @@ On Claude Code older than 2.1.275, run `/plugin marketplace add nri99/ruvo`, the
 }
 ```
 
-**Codex**: clone Ruvo, add this to `~/.codex/hooks.json` (or `.codex/hooks.json` in a trusted project),
-then trust it with `/hooks`.
-Codex hooks can only allow or deny, so a risky command is blocked and Codex is told to ask you; you can
-run it yourself if you want it.
+**Codex**, as a plugin. Codex hooks can only allow or deny, so a risky command is blocked and Codex is
+told to ask you; you can run it yourself if you want it.
+
+```bash
+codex plugin marketplace add nri99/ruvo
+codex plugin add ruvo-guard@ruvo
+```
+
+Codex runs plugin hooks only with `plugin_hooks` on: add `plugin_hooks = true` under `[features]` in
+`~/.codex/config.toml` (or start Codex with `--enable plugin_hooks`), then trust the hook in `/hooks`.
+Or, without the plugin, clone Ruvo, add this to `~/.codex/hooks.json` (or `.codex/hooks.json` in a trusted
+project) and trust it with `/hooks`:
 
 ```json
 {

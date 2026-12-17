@@ -4,6 +4,12 @@ Versions follow `MAJOR.MINOR.PATCH`: a new minor version for new abilities, a pa
 release is tagged in git (`git tag -l`); the running version shows at the bottom of the sidebar.
 
 ## Unreleased
+- **Ruvo Guard is a Codex plugin too.** `codex plugin marketplace add nri99/ruvo`, then
+  `codex plugin add ruvo-guard@ruvo` (`.codex-plugin/`, `.agents/plugins/marketplace.json`): the command gate
+  blocks destructive shell commands in Codex with the reason. Codex 0.172 runs plugin hooks only with
+  `[features] plugin_hooks = true`, after you trust them in `/hooks`. Checked in a live Codex session: it blocked
+  `git checkout .` and let `git status` through. The hook uses `${PLUGIN_ROOT}`, which Codex fills in itself:
+  a bare `$PLUGIN_ROOT` silently fails on Windows, where hooks run through `cmd.exe` (command-risk-test checks it).
 - **Better starter models, and more of them.** The installers and `npm run setup` offered Qwen3 8B and Qwen3 1.7B;
   they now offer the models Ruvo runs and is measured on, Qwen3.5 9B (recommended, 5.2 GB) and Qwen3.6 35B-A3B
   (13.7 GB, best at coding; fits an 8 GB card with 32 GB of RAM), plus Qwen3.5 4B and 2B for smaller PCs. Several

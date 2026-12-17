@@ -8,17 +8,23 @@
 [![release](https://img.shields.io/github/v/release/nri99/ruvo)](https://github.com/nri99/ruvo/releases)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**AI agents that run on your own PC.** They browse the web in a real browser, write and run code, work
-with your files and finish errands end to end, on a local model through llama.cpp. No cloud account and
-no subscription.
+### Local AI agents that check their own work.
 
+Ruvo runs AI agents on your own PC with a local model (llama.cpp). They code in your repo, browse in a
+real browser, work with your files and finish errands end to end. No cloud account, no subscription.
+
+Small local models make mistakes, so Ruvo is built around catching them: code edits are checked as
+they're made, answers are checked against the pages the agent actually read, risky actions wait for your
+OK in code, and automatic releases ship only if everything the agents have learned still passes.
+
+- **A coding agent for your repo.** [Ruvo Coder](#ruvo-coder) runs in a full-screen terminal app (`asc`)
+  or the web UI, checks each edit (`node --check`, `tsc`, `cargo check`, `py_compile`) and has ask,
+  accept-edits, plan and auto modes enforced by the server.
 - **Runs on an 8 GB graphics card**, or on the CPU with a smaller model.
 - **Private by default.** Your data stays on your machine. Cloud models are optional and off until you allow them.
 - **Asks before risky actions.** Sending, paying, booking and running downloaded programs wait for your OK,
   enforced in code, so a malicious page can't talk the agent out of it.
 - **Checks its own answers** against the pages it actually read, and fixes what doesn't match.
-- **Codes in your repo, locally.** [Ruvo Coder](#ruvo-coder) edits, tests and fixes code from the web UI
-  or a full-screen terminal app (`asc`).
 
 **Install in one line** (sets up everything, including a model, then opens Ruvo in your browser):
 

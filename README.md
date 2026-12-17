@@ -205,6 +205,23 @@ run it yourself if you want it.
 Everyday commands pass through without a word. It's a safety net, not a sandbox: a command built to
 hide what it does can still get past it.
 
+## MCP, both ways
+
+Both directions are off until you turn them on in Settings → MCP.
+
+- **Ruvo's lookups in other AI apps.** Tick "Let other AI apps use Ruvo tools" and the tools to offer.
+  Only public lookups can be offered: web search, page fetch, weather, places, directions, deal search,
+  lookup, dates, money, units and job search. Nothing that reads your files or personal data, runs
+  commands or acts for you. Calls that would need your approval are refused, page fetches can't reach
+  your PC or home network, and every call is logged. It runs over stdio, so no network port is opened.
+
+  ```bash
+  claude mcp add ruvo -- node /path/to/ruvo/scripts/tool.mjs --mcp
+  ```
+
+- **Other MCP servers in Ruvo's agents.** Add a server in Settings → MCP. It starts with no permission,
+  gets a minimal environment, and each call asks you first unless you let that server run without asking.
+
 ## How it works
 
 ```mermaid

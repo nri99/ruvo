@@ -1,0 +1,12 @@
+{
+  "name": "ruvo",
+  "owner": { "name": "nri99" },
+  "metadata": { "description": "Plugins from Ruvo, local AI agents that check their own work." },
+  "plugins": [
+    {
+      "name": "ruvo-guard",
+      "source": "./",
+      "description": "Asks before Claude runs a destructive shell command, and says why."
+    }
+  ]
+}

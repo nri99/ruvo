@@ -164,11 +164,18 @@ Run it with any model: `node scripts/eval/coder-index.mjs --run "<model>"`.
 ## Ruvo's command gate in Claude Code or Codex
 
 The gate that stops destructive shell commands in Ruvo Coder ([measured above](#measured)) also works
-as a hook for other coding agents. Clone Ruvo and point the hook at it: it needs only Node 22+, no
-`npm install` and no model, and each check takes about a tenth of a second.
+as a hook for other coding agents. It needs only Node 22+, no `npm install` and no model, and each check
+takes about a tenth of a second.
 
-**Claude Code** (`~/.claude/settings.json`, or `.claude/settings.json` in a project): a risky command
-asks you first, with the reason.
+**Claude Code**, as a plugin (one line in Claude Code): a risky command asks you first, with the reason.
+
+```
+/plugin install ruvo-guard --marketplace nri99/ruvo
+```
+
+On Claude Code older than 2.1.275, run `/plugin marketplace add nri99/ruvo`, then
+`/plugin install ruvo-guard@ruvo`. Or, without the plugin, clone Ruvo and add the hook to
+`~/.claude/settings.json` (or `.claude/settings.json` in a project) yourself:
 
 ```json
 {
@@ -180,7 +187,8 @@ asks you first, with the reason.
 }
 ```
 
-**Codex** (`~/.codex/hooks.json`, or `.codex/hooks.json` in a trusted project), then trust it with `/hooks`.
+**Codex**: clone Ruvo, add this to `~/.codex/hooks.json` (or `.codex/hooks.json` in a trusted project),
+then trust it with `/hooks`.
 Codex hooks can only allow or deny, so a risky command is blocked and Codex is told to ask you; you can
 run it yourself if you want it.
 

@@ -15,6 +15,11 @@ release is tagged in git (`git tag -l`); the running version shows at the bottom
 - **Use the gate in Claude Code or Codex:** `node scripts/tool.mjs --hook` is a PreToolUse hook. In Claude Code a risky
   command asks you first; Codex hooks can only allow or deny, so `--hook codex` blocks it and tells the agent to ask you.
   No install beyond Ruvo itself; tested end to end in Claude Code (`rm -rf` stopped, the folder kept).
+- **The gate as a Claude Code plugin:** `/plugin install ruvo-guard --marketplace nri99/ruvo` (or `/plugin marketplace
+  add nri99/ruvo`, then `/plugin install ruvo-guard@ruvo`) instead of editing settings by hand. The repo is its own
+  marketplace (`.claude-plugin/`); the plugin declares no network access. Tested by installing it into a project:
+  `rm -rf` was stopped even with Bash pre-approved, `ls` ran normally. `command-risk-test` runs the plugin's hook command
+  the way Claude Code does, so a broken manifest fails the tests.
 - **"Checked by Ruvo" after every coder turn:** a line written by Ruvo from the tool results, not by the model: which
   files changed, whether they parse now (checked again in their final state), what ran after the last change and its
   exit code, or that nothing did (`coderTurnReceipt` in `server/coderintel.js`). Green in `asc` and the web UI when it

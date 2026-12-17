@@ -64,5 +64,21 @@ check('a command given as an argument list is checked too', decision(r) === 'den
 r = hook('not json');
 check('unreadable input asks instead of letting the command through', decision(r) === 'ask', JSON.stringify(r));
 
+// The same gate as a Claude Code plugin (.claude-plugin/: `/plugin install ruvo-guard --marketplace nri99/ruvo`).
+// Its hook command is run as Claude Code runs it, with ${CLAUDE_PLUGIN_ROOT} set to the repo, so a renamed script
+// or a broken manifest fails here rather than silently letting every command through for its users.
+const plugin = JSON.parse(fs.readFileSync(path.join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
+const market = JSON.parse(fs.readFileSync(path.join(ROOT, '.claude-plugin', 'marketplace.json'), 'utf8'));
+check('the marketplace lists the plugin from this repo', market.plugins?.some((p) => p.name === plugin.name && p.source === './'), JSON.stringify(market.plugins));
+check('the plugin icon exists', fs.existsSync(path.join(ROOT, plugin.icon || '-')), plugin.icon);
+const hookCmd = plugin.hooks?.PreToolUse?.find((h) => h.matcher === 'Bash')?.hooks?.[0]?.command || '';
+const runPluginHook = (payload) => {
+  const cmd = hookCmd.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, ROOT.replace(/\\/g, '/'));
+  const out = spawnSync(cmd, { shell: true, input: JSON.stringify(payload), encoding: 'utf8', timeout: 20000, env: { ...process.env, CLAUDE_PLUGIN_ROOT: ROOT } });
+  try { return JSON.parse(out.stdout || 'null'); } catch { /* not JSON: reported by the check */ return out.stdout; }
+};
+check('the plugin hook asks before git reset --hard', runPluginHook(bash('git reset --hard HEAD~3'))?.hookSpecificOutput?.permissionDecision === 'ask', hookCmd);
+check('the plugin hook stays silent on an everyday command', runPluginHook(bash('git status')) === null, hookCmd);
+
 if (failures) { console.log(`${failures} check(s) failed`); process.exit(1); }
 console.log('all checks passed');

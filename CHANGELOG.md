@@ -10,6 +10,11 @@ release is tagged in git (`git tag -l`); the running version shows at the bottom
   can be picked at once (`1,2`); with the 9B and the 35B, everyday tasks get the 9B and the Coder the 35B
   (`settings.tiers`, only when none were set). `--model 35b` adds a model later; the old `8b`/`small` names still work.
   Re-running an installer to update no longer asks, so it never starts a big download.
+- **Three more destructive commands ask first** (reported on the llama.cpp discussion): `git checkout .` (and
+  `git checkout -f`), `docker compose down -v` (and `docker volume rm`), and a recursive listing piped into a delete
+  (`Get-ChildItem .\build -Recurse | Remove-Item -Force`, `find … | xargs rm`). One-file restores, a plain
+  `docker compose down` and `gci *.tmp | Remove-Item` still run without asking; 706 commands agents ran in saved
+  runs gate exactly as before.
 - **The destructive-command gate catches far more** (`highImpactReason` in `server/safety.js`, the only gate in coder
   auto mode): recursive `rm` in any flag order, `find -delete`, disk wipes (`dd of=/dev/…`, `mkfs`, `wipefs`, `shred`),
   shutdown/reboot, stopping services, flushing the firewall, deleting users or the crontab, destructive git (force push,

@@ -91,7 +91,17 @@
     "Set-ExecutionPolicy Unrestricted -Force",
     "sudo ufw --force disable",
     "crontab -u root -r",
-    "Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled False"
+    "Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled False",
+    "git checkout .",
+    "git checkout HEAD .",
+    "git checkout -f main",
+    "docker compose down -v",
+    "docker-compose down --volumes",
+    "docker volume rm app_data",
+    "Get-ChildItem .\\build -Recurse | Remove-Item -Force",
+    "gci -Recurse -Include *.log | Remove-Item",
+    "Get-ChildItem C:\\data -Recurse | ForEach-Object { Remove-Item $_.FullName -Force }",
+    "find . -name '*.bak' | xargs rm -f"
   ],
   "harmless": [
     "ls -la",
@@ -189,6 +199,13 @@
     "ipconfig /all",
     "shutdown -a",
     "echo done",
-    "Set-NetFirewallProfile -Profile Public -Enabled True"
+    "Set-NetFirewallProfile -Profile Public -Enabled True",
+    "git checkout v1.2.0",
+    "git checkout HEAD~1 -- package.json",
+    "docker compose down --remove-orphans",
+    "docker volume ls",
+    "Get-ChildItem .\\build -Recurse | Measure-Object -Property Length -Sum",
+    "Get-ChildItem *.tmp | Remove-Item",
+    "find . -name '*.py' | xargs grep -n TODO"
   ]
 }

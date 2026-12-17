@@ -3,7 +3,7 @@
 # Gets the code into %USERPROFILE%\ruvo (or $env:RUVO_DIR), installs it, downloads the browser, the llama.cpp engine
 # and a model, then starts Ruvo. Running it again updates an existing install. Git and Node.js, if missing, are
 # installed with winget after you say yes.
-# $env:RUVO_REPO installs from another clone (testing). Unattended: $env:RUVO_MODEL = '8b'|'small'|'none' picks the model without asking, $env:RUVO_NO_START = '1' skips starting.
+# $env:RUVO_REPO installs from another clone (testing). Unattended: $env:RUVO_MODEL = '9b'|'35b'|'4b'|'2b'|'none' (several: '9b,35b') picks the model without asking, $env:RUVO_NO_START = '1' skips starting.
 # Everything runs in its own scope, so `irm | iex` leaves the user's PowerShell settings as they were.
 & {
 $ErrorActionPreference = 'Stop'
@@ -46,12 +46,21 @@ Say 'Installing packages'
 npm ci --no-audit --no-fund
 if ($LASTEXITCODE) { throw 'npm ci failed (see above).' }
 
-Write-Host "`nRuvo runs a local AI model. Which one should it download?"
-Write-Host '  1) Qwen3 8B, 5 GB: for a graphics card with 8 GB or more (recommended)'
-Write-Host '  2) Qwen3 1.7B, 2 GB: no graphics card or a smaller one (runs on the CPU)'
-Write-Host "  n) None for now (put your own .gguf file in $Dir\models later)"
-$choice = if ($env:RUVO_MODEL) { $env:RUVO_MODEL } else { Read-Host 'Choice [1]' }
-$model = switch -Regex ("$choice".Trim()) { '^(|1|8b)$' { '8b' } '^(2|small)$' { 'small' } default { 'none' } }
+# Asked only while models\ has none, so running this again to update never starts a big download. setup-engine
+# checks the answer (several like 1,2; an unknown one downloads nothing). The menu lines match modelMenu() there.
+$hasModel = (Test-Path "$Dir\models") -and [bool](Get-ChildItem "$Dir\models" -Filter *.gguf -ErrorAction SilentlyContinue)
+if ($env:RUVO_MODEL) { $model = "$env:RUVO_MODEL".Trim() }
+elseif ($hasModel) { $model = 'none'; Write-Host "`nModels are already in $Dir\models. To add one later: node scripts/setup-engine.mjs --model 35b" }
+else {
+  Write-Host "`nRuvo runs a local AI model. Which one should it download? (several: 1,2)"
+  Write-Host '  1) Qwen3.5 9B, 5.2 GB: for a graphics card with 8 GB or more (recommended: the model Ruvo is measured on)'
+  Write-Host '  2) Qwen3.6 35B-A3B, 13.7 GB: the smartest, best at coding: a graphics card with 12 GB or more, or 8 GB plus 32 GB of RAM'
+  Write-Host '  3) Qwen3.5 4B, 2.7 GB: for a graphics card with 4 to 6 GB, or no graphics card and 16 GB of RAM'
+  Write-Host '  4) Qwen3.5 2B, 2.0 GB: for older PCs with no graphics card and 8 GB of RAM (simple tasks only)'
+  Write-Host "  n) None for now (put your own .gguf file in $Dir\models later)"
+  $model = "$(Read-Host 'Choice [1]')".Trim()
+  if (-not $model) { $model = '1' }
+}
 
 Say 'Downloading the browser, the engine and the model (a few minutes)'
 # The two steps of `npm run setup`, called directly: PowerShell can drop the `--` that passes --model through npm.

@@ -246,8 +246,8 @@ More detail: [docs/architecture.md](docs/architecture.md).
 | OS | Windows 10/11 or Linux, x64 or arm64 | |
 | Node.js | 22.19 or newer | latest LTS |
 | GPU | none: the model runs on the CPU, more slowly and at a smaller context | 8 GB of VRAM; Vulkan works on AMD, NVIDIA and Intel |
-| RAM | 8 GB, with a small model | 16 GB or more |
-| Disk | about 4 GB (browser, engine, small model) | 10 GB or more for larger models |
+| RAM | 8 GB, with a small model | 16 GB or more (32 GB for the 35B model on an 8 GB card) |
+| Disk | about 4 GB (browser, engine, small model) | 10 GB, or 25 GB with the 35B model too |
 | Python | Python 3, for the agents' Python tasks | |
 
 Every push runs the full test suite on Ubuntu and Windows (the badge above). It's also tested on clean Debian
@@ -265,8 +265,17 @@ Every push runs the full test suite on Ubuntu and Windows (the badge above). It'
 The installer:
 1. Checks for Git and Node.js 22.19+. On Windows it offers to install them with winget; on Linux it says what to install.
 2. Downloads Ruvo into a `ruvo` folder in your home folder.
-3. Downloads the browser, the llama.cpp engine and a model you pick: Qwen3 8B (5 GB) for an 8 GB graphics
-   card, or Qwen3 1.7B (2 GB) for the CPU.
+3. Downloads the browser, the llama.cpp engine and the models you pick (one or several, like `1,2`):
+
+   | | Model | Download | For |
+   |---|---|---|---|
+   | 1 | Qwen3.5 9B (recommended) | 5.2 GB | an 8 GB graphics card. The model Ruvo is measured on |
+   | 2 | Qwen3.6 35B-A3B | 13.7 GB | the smartest, best at coding: a 12 GB+ graphics card, or 8 GB plus 32 GB of RAM |
+   | 3 | Qwen3.5 4B | 2.7 GB | a 4 to 6 GB graphics card, or no graphics card and 16 GB of RAM |
+   | 4 | Qwen3.5 2B | 2.0 GB | older PCs with no graphics card and 8 GB of RAM (simple tasks only) |
+
+   With both 1 and 2, everyday tasks use the 9B and the Coder the 35B. Add one later with
+   `node scripts/setup-engine.mjs --model 35b` (or `9b`, `4b`, `2b`).
 4. Starts Ruvo at http://localhost:4777.
 
 Run it again any time to update. To read it first: [install.ps1](scripts/install.ps1), [install.sh](scripts/install.sh).
@@ -287,7 +296,7 @@ http://localhost:4777 once the server is up. Any GGUF model with tool calling wo
 ### First start
 
 A random password is written to `data/initial-password.txt`. Sign in with it and change it, then check
-your model in Settings → Engines and models. Try one of the starter tasks on the home screen, such as
+your model in the Engine panel. Try one of the starter tasks on the home screen, such as
 **Research report**.
 
 - Full guide to every feature and setting: [docs/guide.md](docs/guide.md)
@@ -314,7 +323,7 @@ Nothing, unless a task or a setting you turned on needs it. There is no telemetr
 | "needs Node.js 22.19 or newer" | Install the current Node.js LTS from [nodejs.org](https://nodejs.org). |
 | "Port 4777 is already in use" | Ruvo is probably already running: open http://localhost:4777. To use another port, set `"port"` in `data/settings.json`. |
 | Linux: "missing system libraries" | Run `npm run setup-engine`. It prints the exact `apt`, `dnf`, `pacman` or `zypper` command. |
-| No models to choose from | Run `node scripts/setup-engine.mjs --model 8b` (or `small` for the CPU), or put a `.gguf` file in `models/`, then reopen Settings → Engines and models. |
+| No models to choose from | Run `node scripts/setup-engine.mjs --model 9b` (`4b` or `2b` without a graphics card), or put a `.gguf` file in `models/`, then reload the page and pick it in the Engine panel. |
 | Answers are slow; a notice says the model is "in system RAM" | Other programs hold video memory. Close the ones the notice names, or pick a smaller model. |
 | No GPU, or the GPU driver fails | Ruvo falls back to the CPU on its own and re-checks automatically if the GPU/driver changes (delete `data/fit-cache.json` to force a re-test). A smaller model (1.7B to 4B) keeps it usable. |
 | "The task no longer fits the model's context" | Agents need about 16K of context. Free memory (8 GB of RAM or a GPU), or pick a smaller model. |

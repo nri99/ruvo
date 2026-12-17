@@ -3,7 +3,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/nri99/ruvo/main/scripts/install.sh | bash
 # Gets the code into ~/ruvo (or $RUVO_DIR), installs it, downloads the browser, the llama.cpp engine and a model,
 # then starts Ruvo. Running it again updates an existing install. It never uses sudo: it tells you what to install.
-# RUVO_REPO installs from another clone (testing). Unattended: RUVO_MODEL=8b|small|none picks the model without asking, RUVO_NO_START=1 skips starting it.
+# RUVO_REPO installs from another clone (testing). Unattended: RUVO_MODEL=9b|35b|4b|2b|none (several: 9b,35b) picks the model without asking, RUVO_NO_START=1 skips starting it.
 set -euo pipefail
 
 DIR="${RUVO_DIR:-$HOME/ruvo}"
@@ -39,17 +39,23 @@ cd "$DIR"
 say "Installing packages"
 npm ci --no-audit --no-fund
 
-echo
-echo "Ruvo runs a local AI model. Which one should it download?"
-echo "  1) Qwen3 8B, 5 GB: for a graphics card with 8 GB or more (recommended)"
-echo "  2) Qwen3 1.7B, 2 GB: no graphics card or a smaller one (runs on the CPU)"
-echo "  n) None for now (put your own .gguf file in $DIR/models later)"
-if [ -n "${RUVO_MODEL:-}" ]; then choice="$RUVO_MODEL"; echo "Choice: $choice (RUVO_MODEL)"; else choice="$(ask 'Choice [1]: ')"; fi
-case "${choice:-1}" in
-  1|8b) model=8b ;;
-  2|small) model=small ;;
-  *) model=none ;;
-esac
+# Asked only while models/ has none, so running this again to update never starts a big download. setup-engine
+# checks the answer (several like 1,2; an unknown one downloads nothing). The menu lines match modelMenu() there.
+if [ -n "${RUVO_MODEL:-}" ]; then
+  model="$RUVO_MODEL"; echo "Model: $model (RUVO_MODEL)"
+elif ls "$DIR"/models/*.gguf >/dev/null 2>&1; then
+  model=none; echo; echo "Models are already in $DIR/models. To add one later: node scripts/setup-engine.mjs --model 35b"
+else
+  echo
+  echo "Ruvo runs a local AI model. Which one should it download? (several: 1,2)"
+  echo "  1) Qwen3.5 9B, 5.2 GB: for a graphics card with 8 GB or more (recommended: the model Ruvo is measured on)"
+  echo "  2) Qwen3.6 35B-A3B, 13.7 GB: the smartest, best at coding: a graphics card with 12 GB or more, or 8 GB plus 32 GB of RAM"
+  echo "  3) Qwen3.5 4B, 2.7 GB: for a graphics card with 4 to 6 GB, or no graphics card and 16 GB of RAM"
+  echo "  4) Qwen3.5 2B, 2.0 GB: for older PCs with no graphics card and 8 GB of RAM (simple tasks only)"
+  echo "  n) None for now (put your own .gguf file in $DIR/models later)"
+  model="$(ask 'Choice [1]: ')"
+  model="${model:-1}"
+fi
 
 say "Downloading the browser, the engine and the model (a few minutes)"
 npx playwright install chromium </dev/null

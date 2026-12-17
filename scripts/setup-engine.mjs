@@ -59,25 +59,62 @@ export function zipExtractCommand(archive, dest, env = process.env, exists = fs.
 }
 
 // A model to start with (2026-12-07). A new user had to find a GGUF and download it by hand before anything worked.
-// `node scripts/setup-engine.mjs --model 8b|small|none` picks one (the one-line installers pass it); in a terminal setup asks.
+// The owner, 2026-12-17: "make sure my download commands don't give people too dumb of a model. give them more
+// options". The list was Qwen3 8B and Qwen3 1.7B; it is now the models Ruvo runs and is measured on (Qwen3.5 9B
+// IQ4_XS for everyday work, Qwen3.6 35B-A3B for coding), plus two for smaller PCs. In menu order: number = position.
+// `node scripts/setup-engine.mjs --model 9b|35b|4b|2b|none` picks (several: `--model 9b,35b`); a terminal setup asks.
+const UNSLOTH = 'https://huggingface.co/unsloth';
 export const STARTER_MODELS = {
-  '8b': { file: 'Qwen3-8B-Q4_K_M.gguf', url: 'https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf', size: '5 GB', fits: 'a graphics card with 8 GB or more' },
-  small: { file: 'Qwen3-1.7B-Q8_0.gguf', url: 'https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q8_0.gguf', size: '2 GB', fits: 'no graphics card or a smaller one (runs on the CPU)' },
+  '9b': { name: 'Qwen3.5 9B', file: 'Qwen3.5-9B-IQ4_XS.gguf', url: `${UNSLOTH}/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-IQ4_XS.gguf`, size: '5.2 GB', fits: 'for a graphics card with 8 GB or more (recommended: the model Ruvo is measured on)' },
+  '35b': { name: 'Qwen3.6 35B-A3B', file: 'Qwen3.6-35B-A3B-UD-IQ3_S.gguf', url: `${UNSLOTH}/Qwen3.6-35B-A3B-GGUF/resolve/main/Qwen3.6-35B-A3B-UD-IQ3_S.gguf`, size: '13.7 GB', fits: 'the smartest, best at coding: a graphics card with 12 GB or more, or 8 GB plus 32 GB of RAM' },
+  '4b': { name: 'Qwen3.5 4B', file: 'Qwen3.5-4B-Q4_K_M.gguf', url: `${UNSLOTH}/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf`, size: '2.7 GB', fits: 'for a graphics card with 4 to 6 GB, or no graphics card and 16 GB of RAM' },
+  '2b': { name: 'Qwen3.5 2B', file: 'Qwen3.5-2B-Q8_0.gguf', url: `${UNSLOTH}/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q8_0.gguf`, size: '2.0 GB', fits: 'for older PCs with no graphics card and 8 GB of RAM (simple tasks only)' },
 };
+// Older names keep working: the installers and docs used to pass 8b/small/gpu/cpu.
+const MODEL_ALIASES = { '8b': '9b', gpu: '9b', recommended: '9b', big: '35b', coder: '35b', cpu: '4b', small: '2b', '1.7b': '2b', tiny: '2b' };
 
-/** The --model choice from the command line: '8b', 'small', 'none', or '' when not given. Throws on an unknown one. */
+/** One answer ("1", "9b", "1,2", "9b+35b", "none") to the list of STARTER_MODELS keys, [] for none. Throws on an unknown one. */
+export function modelChoice(value) {
+  const v = String(value ?? '').trim().toLowerCase();
+  if (['none', 'no', 'n', 'skip'].includes(v)) return [];
+  const keys = Object.keys(STARTER_MODELS);
+  const out = [];
+  for (const part of v.split(/[\s,+]+/).filter(Boolean)) {
+    const key = /^\d+$/.test(part) ? keys[Number(part) - 1] : STARTER_MODELS[part] ? part : MODEL_ALIASES[part];
+    if (!key) throw new Error(`Unknown model "${part}": use ${keys.join(', ')} (or 1-${keys.length}), several like 9b,35b, or none.`);
+    if (!out.includes(key)) out.push(key);
+  }
+  if (!out.length) throw new Error('No model given: use 9b, 35b, 4b, 2b or none.');
+  return out;
+}
+
+/** The --model choice from the command line: a list of STARTER_MODELS keys ([] = none), or null when not given. */
 export function modelArg(argv = []) {
-  let v = '';
+  let v = null;
   argv.forEach((a, i) => {
     if (a === '--model') v = String(argv[i + 1] ?? '');
     else if (a.startsWith('--model=')) v = a.slice(8);
   });
-  v = v.trim().toLowerCase();
-  if (!v) return '';
-  if (['none', 'no', 'n', 'skip'].includes(v)) return 'none';
-  if (['1', '8b', 'gpu'].includes(v)) return '8b';
-  if (['2', 'small', 'cpu', '1.7b'].includes(v)) return 'small';
-  throw new Error(`Unknown --model "${v}": use 8b, small or none.`);
+  return v === null || !v.trim() ? null : modelChoice(v);
+}
+
+/**
+ * With both the 9B and the 35B on disk and no tiers chosen yet, the split Ruvo is measured with: the 9B for everyday
+ * work, the 35B for the Coder role (settings.tiers; there is no Settings screen for it). Returns the new
+ * settings.tiers, or null to leave them alone. A model's name is its file name without .gguf.
+ */
+export function starterTiers(filesOnDisk = [], currentTiers = {}) {
+  const t = currentTiers && typeof currentTiers === 'object' ? currentTiers : {};
+  if (String(t.everyday || '').trim() || String(t.coder || '').trim()) return null;
+  const have = (key) => filesOnDisk.includes(STARTER_MODELS[key].file);
+  if (!have('9b') || !have('35b')) return null;
+  const name = (key) => STARTER_MODELS[key].file.replace(/\.gguf$/i, '');
+  return { ...t, everyday: name('9b'), coder: name('35b') };
+}
+
+/** The menu a terminal setup shows. Both installers print the same lines (setup-engine-test checks they match). */
+export function modelMenu() {
+  return Object.values(STARTER_MODELS).map((m, i) => `  ${i + 1}) ${m.name}, ${m.size}: ${m.fits}`);
 }
 
 /** Streams a starter model into dir via a .part file, so a broken download never looks like a model. Returns the path. */
@@ -112,7 +149,9 @@ export async function downloadModel(key, dir, { fetchImpl = fetch, log = console
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
-  const wantedModel = modelArg(process.argv.slice(2));
+  let wantedModel = null;
+  // An unknown name skips the model rather than failing the whole setup (the installers pass the typed answer).
+  try { wantedModel = modelArg(process.argv.slice(2)); } catch (e) { console.log(`${e.message} No model downloaded now.`); wantedModel = []; }
   if (!PATTERN) {
     console.log('Automatic setup covers Windows and Linux. Install llama.cpp yourself (e.g. `brew install llama.cpp`) and set AGENT_STUDIO_LLAMA_SERVER to llama-server.');
     process.exit(0);
@@ -175,25 +214,42 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   // following the README as a new user on Debian). Make it and say what goes there.
   const MODELS = path.join(ROOT, 'models');
   fs.mkdirSync(MODELS, { recursive: true });
-  if (!fs.readdirSync(MODELS).some((f) => f.endsWith('.gguf'))) {
+  // Asked (or the installer's answer used) only while models/ has none; an explicit --model adds models any time
+  // (`--model 35b` to add the coder model later). Files already there are not downloaded again.
+  const hasModel = fs.readdirSync(MODELS).some((f) => f.endsWith('.gguf'));
+  if (!hasModel || wantedModel?.length) {
     let choice = wantedModel;
     if (!choice && process.stdin.isTTY) {
       const { createInterface } = await import('node:readline/promises');
       const rl = createInterface({ input: process.stdin, output: process.stdout });
-      console.log('\nNo model yet. Download one to start with?');
-      console.log(`  1) Qwen3 8B, ${STARTER_MODELS['8b'].size}: for ${STARTER_MODELS['8b'].fits}`);
-      console.log(`  2) Qwen3 1.7B, ${STARTER_MODELS.small.size}: for ${STARTER_MODELS.small.fits}`);
+      console.log('\nNo model yet. Which one should Ruvo download? (several: 1,2)');
+      for (const line of modelMenu()) console.log(line);
       console.log('  n) Not now');
-      const a = (await rl.question('Choice [1]: ')).trim();
+      for (;;) {
+        const a = (await rl.question('Choice [1]: ')).trim();
+        try { choice = modelChoice(a || '1'); break; } catch (e) { console.log(e.message); }
+      }
       rl.close();
-      try { choice = modelArg(['--model', a || '1']); } catch { choice = 'none'; }
     }
-    if (choice && choice !== 'none') {
-      console.log(`\nDownloading ${STARTER_MODELS[choice].file} (${STARTER_MODELS[choice].size}) into ${MODELS}…`);
-      await downloadModel(choice, MODELS);
-      console.log('Model ready. Start Ruvo with start.bat (Windows) or ./start.sh (Linux).');
+    for (const key of choice || []) {
+      console.log(`\nDownloading ${STARTER_MODELS[key].name} (${STARTER_MODELS[key].file}, ${STARTER_MODELS[key].size}) into ${MODELS}…`);
+      await downloadModel(key, MODELS);
+    }
+    if (choice?.length) {
+      const settingsFile = path.join(ROOT, 'data', 'settings.json');
+      let current = {}, readable = true;
+      // A settings file that can't be read is left for the owner to fix (the server says so at startup), never rewritten.
+      try { current = JSON.parse(fs.readFileSync(settingsFile, 'utf8')); } catch (e) { readable = e.code === 'ENOENT'; }
+      if (!current || typeof current !== 'object' || Array.isArray(current)) { current = {}; readable = false; }
+      const tiers = readable ? starterTiers(fs.readdirSync(MODELS), current.tiers) : null;
+      if (tiers) {
+        fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
+        fs.writeFileSync(settingsFile, `${JSON.stringify({ ...current, tiers }, null, 2)}\n`);
+        console.log(`Everyday tasks will use ${STARTER_MODELS['9b'].name}, the Coder ${STARTER_MODELS['35b'].name} ("tiers" in data/settings.json).`);
+      }
+      console.log(`Model${choice.length > 1 ? 's' : ''} ready. Start Ruvo with start.bat (Windows) or ./start.sh (Linux).`);
     } else {
-      console.log(`\nNext: put a GGUF model in ${MODELS} (or run node scripts/setup-engine.mjs --model 8b), then start Ruvo.`);
+      console.log(`\nNext: put a GGUF model in ${MODELS} (or run node scripts/setup-engine.mjs --model 9b), then start Ruvo.`);
     }
   }
 }

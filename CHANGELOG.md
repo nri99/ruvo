@@ -4,6 +4,12 @@ Versions follow `MAJOR.MINOR.PATCH`: a new minor version for new abilities, a pa
 release is tagged in git (`git tag -l`); the running version shows at the bottom of the sidebar.
 
 ## Unreleased
+- **Better starter models, and more of them.** The installers and `npm run setup` offered Qwen3 8B and Qwen3 1.7B;
+  they now offer the models Ruvo runs and is measured on, Qwen3.5 9B (recommended, 5.2 GB) and Qwen3.6 35B-A3B
+  (13.7 GB, best at coding; fits an 8 GB card with 32 GB of RAM), plus Qwen3.5 4B and 2B for smaller PCs. Several
+  can be picked at once (`1,2`); with the 9B and the 35B, everyday tasks get the 9B and the Coder the 35B
+  (`settings.tiers`, only when none were set). `--model 35b` adds a model later; the old `8b`/`small` names still work.
+  Re-running an installer to update no longer asks, so it never starts a big download.
 - **The destructive-command gate catches far more** (`highImpactReason` in `server/safety.js`, the only gate in coder
   auto mode): recursive `rm` in any flag order, `find -delete`, disk wipes (`dd of=/dev/…`, `mkfs`, `wipefs`, `shred`),
   shutdown/reboot, stopping services, flushing the firewall, deleting users or the crontab, destructive git (force push,

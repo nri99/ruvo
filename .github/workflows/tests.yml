@@ -1,9 +1,22 @@
 name: tests
 
+# Docs-only changes (Markdown, screenshots) skip the tests. docs/architecture.md still runs them:
+# architecture-test checks it against the code. A README or docs/guide.md edit that drops the only
+# mention of a script can still fail codebase-test; that shows up on the next code push.
 on:
   push:
     branches: [main]
+    paths:
+      - '**'
+      - '!**.md'
+      - '!docs/media/**'
+      - 'docs/architecture.md'
   pull_request:
+    paths:
+      - '**'
+      - '!**.md'
+      - '!docs/media/**'
+      - 'docs/architecture.md'
   workflow_dispatch:
 
 permissions:

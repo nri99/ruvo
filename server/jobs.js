@@ -285,6 +285,10 @@ export async function searchJobs({ query = '', level = 'entry', location = '', c
   }
   if (level === 'mid') jobs = jobs.filter((j) => !ABOVE_MID.test(j.title) && !/senior|lead|manager|director|executive/i.test(j.level || ''));
   const loc = String(location || '').toLowerCase().trim();
+  // A careers-site link naming another country ("…myworkdayjobs.com/en-US/onestepahead_Poland/job/Junior-Security-Analyst",
+  // listed as "Remote"): offered for a US remote search (l13-entry-remote, 2026-12-18). The only such link in every saved
+  // job search was that one.
+  const linkAbroad = (u) => { let d = String(u || ''); try { d = decodeURIComponent(d); } catch {} return /[/_](poland|polska|india|philippines|uk|united[-_]kingdom|canada|mexico|germany|deutschland|france|spain|netherlands|ireland|brazil|argentina|colombia|singapore|australia|japan|romania|portugal|czech|hungary|ukraine|nigeria|kenya|pakistan|vietnam|indonesia|malaysia|emea|apac|latam)(?=[/_?#-]|$)/i.test(d); };
   // "any" is anywhere in the US, on-site or remote: a US job hunt listed IT jobs in Dublin and Mexico
   // City (2026-10-22). A job whose location names only another country goes.
   if (loc === 'any') {
@@ -292,7 +296,7 @@ export async function searchJobs({ query = '', level = 'entry', location = '', c
     const US_HERE = /\b(us|usa|united states|remote[- ]us|north america|americas)\b|\b(alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming)\b/i;
     // 2026-11-09: a two-letter country suffix (London, UK) is not a US state.
     const usState = new RegExp(`,\\s*(?:${Object.keys(US_STATES).join('|')})\\b`, 'i');
-    jobs = jobs.filter((j) => !(ABROAD.test(`${j.location} ${j.title}`) && !US_HERE.test(j.location || '') && !usState.test(j.location || '')));
+    jobs = jobs.filter((j) => !((ABROAD.test(`${j.location} ${j.title}`) || linkAbroad(j.url)) && !US_HERE.test(j.location || '') && !usState.test(j.location || '')));
   }
   if (loc && loc !== 'any') {
     const wantsRemote = /remote|anywhere|work from home|wfh/.test(loc);
@@ -307,7 +311,7 @@ export async function searchJobs({ query = '', level = 'entry', location = '', c
       const abroad = /\b(europe|emea|uk|united kingdom|ireland|india|apac|asia|latam|canada|germany|france|spain|netherlands|poland|brazil|mexico|argentina|colombia|philippines|singapore|australia|japan|israel|korea|china|hong kong|dubai|uae|south africa|portugal|romania|sweden|switzerland|costa rica|chile|peru|vietnam|thailand|indonesia|malaysia|new zealand|nigeria|kenya|egypt|turkey|ukraine|italy|belgium|denmark|norway|finland|austria|czech)\b/.test(l);
       // A title naming another country or region ("SOC Analyst I - Philippines", "(LATAM only)") isn't US remote.
       const titleAbroad = /\b(philippines|latam|latin america|india|europe|emea|apac|uk|canada|mexico|brazil|colombia|argentina|nigeria|kenya|pakistan|vietnam|indonesia)\b/i.test(j.title);
-      if (titleAbroad) return false;
+      if (titleAbroad || (!us && linkAbroad(j.url))) return false;
       if (wantsRemote && (j.remote || /remote/.test(l)) && (us || !abroad)) return true;
       if (j.source === 'Web (hiring sites)') return true; // found by searching for this place
       // Towns named ("Arcata CA, Eureka CA"): the job must be in one of them. The state alone let any

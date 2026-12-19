@@ -21,6 +21,14 @@ release is tagged in git (`git tag -l`); the running version shows at the bottom
   2 of 585 saved traces, both these failures; no saved passing run). These were
   l14-job-hunt and l20-store-prices, failing on both engine builds.
 - **The hotel search takes `city`** (or `location`) as the place, like the car search; agents pass it.
+- **Grocery deals for the foods you buy.** "meat eggs bread cereal" (or "chicken, milk and bread") was searched as one
+  phrase and found nothing; each food is now read on its own ("meat" as chicken, beef, pork and ground turkey), most
+  marked down first. A single food, or a phrase with a word that isn't a food, is searched as written.
+- **No remote jobs in other countries by their link.** A posting listed only as "Remote" whose careers-site link names
+  another country (`…/onestepahead_Poland/job/…`) is left out of a US remote search, unless the listing says United
+  States. The only such link in every saved job search was the one a US remote search offered (2026-12-18).
+- **l7-anywhere grades broad flight searches** as the single searches deal_search runs for them (several places, a
+  date range with nights): a correct answer of three 2-night March trips had failed as "one place, no trip length".
 - **The llama.cpp b13435 rejection was a false alarm.** Its three "regressions" (l7-flexible-month,
   l7-flight-fixed, l9-cross-check) failed the same way on b12098 before (Nov 29, Dec 2, Dec 15); the old build
   passed them once in the blame check by chance. Prompts render byte-for-byte the same on both builds, sampling

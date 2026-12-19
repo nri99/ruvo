@@ -56,6 +56,18 @@ check('"1/" before a price is just the price', formatItem({ merchant_name: 'Publ
   check('ads: asked for BOGO, buy-one-get-one deals lead', bogoCount > 0 && /buy one, get one free/.test(bogo[0] || ''));
   const meats = (await groceryDeals({ zip: '60614', query: 'meats' }, { adSource: src, now })).split('\n').filter((l) => /^- /.test(l));
   check('ads: "meats" reads chicken, beef, pork and turkey ads', meats.length >= 5 && meats.some((l) => /beef|steak|ribeye/i.test(l)) && meats.some((l) => /chicken/i.test(l)));
+  // Several foods in one query found nothing: "meat eggs bread cereal" was searched as one phrase (l12, 2026-12-18).
+  const several = await groceryDeals({ zip: '60614', query: 'meat eggs bread cereal' }, { adSource: src, now });
+  const severalLines = several.split('\n').filter((l) => /^- /.test(l));
+  const fromAds = (food) => fx.ads[food].filter(running).map((it) => String(it.name || '').trim().slice(0, 25)).filter(Boolean);
+  const has = (food) => severalLines.some((l) => fromAds(food).some((n) => l.includes(n)));
+  check('ads: "meat eggs bread cereal" reads each food: meat, eggs, bread and cereal deals', /^Biggest deals on meat eggs bread cereal/.test(several) && ['chicken', 'beef', 'pork'].some(has) && has('eggs') && has('bread') && has('cereal'), several.slice(0, 300));
+  const onlyCoffee = fromAds('coffee').filter((n) => !['chicken', 'beef', 'pork', 'ground turkey', 'eggs', 'bread', 'cereal'].some((f) => fromAds(f).includes(n)));
+  check('ads: ...and nothing it didn\'t ask for (no coffee-only items)', !severalLines.some((l) => onlyCoffee.some((n) => l.includes(n))));
+  const { foodList } = await import('../server/groceries.js');
+  check('foodList: one food, a kind, or a word that isn\'t a food is searched as written', foodList('eggs') === null && foodList('meat') === null && foodList('chicken breast') === null && foodList('ground turkey') === null && foodList('bogo') === null);
+  check('foodList: "chicken, milk and bread" and "dairy & produce" are lists', String(foodList('chicken, milk and bread')) === 'chicken,milk,bread' && String(foodList('dairy & produce')) === 'milk,cheese,butter,eggs,yogurt,fruit,vegetables');
+  check('foodList: two foods are a list too ("eggs and cereal")', String(foodList('eggs and cereal')) === 'eggs,cereal');
   // A sale that hasn't started is listed after the ones running now (made-up items: the saved ads had none).
   const later = await groceryDeals({ zip: '60614', query: 'apples' }, { now, adSource: async () => [
     { name: 'Gala Apples', merchant_name: 'Store A', current_price: 0.79, valid_from: new Date(now + 3 * 864e5).toISOString(), valid_to: new Date(now + 9 * 864e5).toISOString() },

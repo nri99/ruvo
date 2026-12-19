@@ -72,6 +72,27 @@ const KINDS = [
   [/^(seafood|fish)$/i, ['shrimp', 'salmon', 'fish']],
 ];
 const GENERAL = /^(bogo|b1g1|buy one get one( free)?|free( food| items?| groceries)?|deals?|sales?|on sale|specials?|best deals?|food( deals?)?|grocer(y|ies)( deals?)?|weekly ads?|ads?|everything|all|staples)$/i;
+// Several foods in one query ("meat eggs bread cereal", "chicken, milk and bread"): the ad search reads a query as one
+// phrase and found nothing for l12-grocery-week's "I mostly buy meat, eggs, bread and cereal" (2026-12-18). Returns
+// the foods to read one by one (a kind like "meat" as its foods), or null when the query is one food, or has a word
+// that isn't a food (searched as written).
+const FOODS = new Set([...STAPLES, ...KINDS.flatMap(([, w]) => w), 'turkey', 'ham', 'bacon', 'sausage', 'steak', 'potatoes', 'apples', 'bananas', 'juice', 'tortillas', 'flour', 'sugar', 'beans', 'soup', 'oatmeal', 'peanut butter', 'frozen pizza', 'lunch meat']);
+const asFood = (w) => (FOODS.has(w) ? w : FOODS.has(`${w}s`) ? `${w}s` : FOODS.has(w.replace(/s$/, '')) ? w.replace(/s$/, '') : null);
+export function foodList(q) {
+  const parts = String(q || '').toLowerCase().replace(/[.!?]/g, ' ').split(/\s*(?:,|;|\/|&|\band\b|\bplus\b)\s*/).map((x) => x.trim()).filter(Boolean);
+  const words = [];
+  for (const part of parts) {
+    const toks = part.split(/\s+/);
+    for (let i = 0; i < toks.length;) {
+      const two = i + 1 < toks.length ? toks.slice(i, i + 2).join(' ') : '';
+      const kind2 = two && KINDS.find(([re]) => re.test(two))?.[1];
+      const kind1 = KINDS.find(([re]) => re.test(toks[i]))?.[1];
+      if (two && asFood(two)) { words.push(asFood(two)); i += 2; } else if (kind2) { words.push(...kind2); i += 2; } else if (kind1) { words.push(...kind1); i += 1; } else if (asFood(toks[i])) { words.push(asFood(toks[i])); i += 1; } else return null;
+    }
+  }
+  const out = [...new Set(words)];
+  return out.length >= 2 && parts.join(' ').split(/\s+/).length >= 2 ? out : null;
+}
 const NOT_GROCERY = /^(best buy|home depot|lowe'?s|jcpenney|kohl'?s|macy'?s|michaels|cabela'?s|bass pro|ace hardware|petsmart|petco|staples|office depot|harbor freight|tractor supply|academy|dick'?s|ulta|bath & body works|big lots|at home|hobby lobby|joann)/i;
 
 function row(it, now) {
@@ -167,7 +188,7 @@ export async function groceryDeals({ zip, query, where }, { adSource = adItems, 
   if (!z) throw new Error('Give zip (the 5-digit ZIP code), and query: an item ("chicken", "eggs"), or leave query out for this week\'s biggest everyday-food deals.');
   const now = at;
   const stamp = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-  const kind = KINDS.find(([re]) => re.test(q))?.[1];
+  const kind = foodList(q) || KINDS.find(([re]) => re.test(q))?.[1];
   if (kind) {
     const { rows, read, total } = await staplesSweep(z, now, kind, { max: 20 });
     if (!rows.length) return `No marked-down ${q} in this week's ads near ${z} (read ${kind.join(', ')}). Try one item, like "${kind[0]}".`;

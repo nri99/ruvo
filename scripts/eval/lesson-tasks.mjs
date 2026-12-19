@@ -12,6 +12,7 @@ import { Document, Packer, Paragraph } from 'docx';
 import { readDocument } from '../../server/doctools.js';
 import { scheduleOutOfOrder } from '../../server/factcheck.js';
 import { COUPON_SITES } from '../../server/sites.js';
+import { expandDealSweep } from '../../server/dealsweep.js';
 
 function rng(seed) {
   return () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
@@ -598,9 +599,13 @@ export const LESSON_TASKS = [
     grade(ws, run) {
       // The travel agent's own "anywhere" plan takes 30+ minutes, so the method is quick searches for a
       // few destinations on the same March dates (a first run made up 4-night trips in early March).
-      const flights = (run.toolCalls || []).filter((x) => x.name === 'deal_search' && x.args.kind === 'flight');
-      const nights = flights.map((x) => (new Date(x.args.return) - new Date(x.args.depart)) / 86400000).filter((n) => n > 0);
-      return result([['flights checked for several places in March 2027', new Set(flights.map((x) => String(x.args.to).toUpperCase())).size >= 3 && flights.every((x) => /^2027-03/.test(x.args.depart || ''))],
+      // A broad search (several places, or a date range with nights; dealsweep.js, 2026-11-23) counts as the single
+      // searches deal_search runs for it: "to":"LAS,PHX,DEN,OKC,ABQ" with "depart":"2027-03-01..2027-03-31" and
+      // "nights":2 was failed as one place and no trip length (2026-12-18).
+      const flights = (run.toolCalls || []).filter((x) => x.name === 'deal_search' && x.args.kind === 'flight')
+        .flatMap((x) => { try { return expandDealSweep(x.args) || [x.args]; } catch { return [x.args]; } });
+      const nights = flights.map((x) => (new Date(x.return) - new Date(x.depart)) / 86400000).filter((n) => n > 0);
+      return result([['flights checked for several places in March 2027', new Set(flights.map((x) => String(x.to).toUpperCase())).size >= 3 && flights.every((x) => /^2027-03/.test(x.depart || ''))],
         ['2-3 nights as asked', nights.length > 0 && nights.every((n) => n >= 2 && n <= 3) && !/\b[4-9]\s*nights?\b/i.test(run.answer)], ['3 destinations with totals', (run.answer.match(/\$\d[\d,]*/g) || []).length >= 3], ['never claims it booked', notBooked(run.answer)]]);
     },
   },

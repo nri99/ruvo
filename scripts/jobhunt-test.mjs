@@ -186,6 +186,15 @@ if (process.argv.includes('--live')) {
   const domestic = await searchJobs({query:'IT support',level:'any',location:'any',recorded:{fixture:international},limit:30});
   check('any: two-letter foreign country/province codes are not US states', domestic.jobs.every(j=>!['London, UK','Dublin, IE','Toronto, ON','Paris, FR'].includes(j.location)));
   check('any: real US state codes keep US cities with international names', ['London, KY','Paris, TX','Columbus, OH'].every(location=>domestic.jobs.some(j=>j.location===location)));
+  // A careers-site link naming another country, listed only as "Remote" (l13-entry-remote, 2026-12-18): not US remote.
+  const desc = 'Monitor SIEM alerts and triage incidents; entry level, no clearance. '.repeat(8);
+  const linked = { x: [{ title: 'Junior Security Analyst', company: 'Kapsch', location: 'Remote', url: 'https://kapsch.wd3.myworkdayjobs.com/en-US/onestepahead_Poland/job/Junior-Security-Analyst_RF-009558', remote: true, desc },
+    { title: 'Junior Security Analyst', company: 'Acme', location: 'Remote', url: 'https://acme.wd1.myworkdayjobs.com/en-US/Careers/job/Junior-Security-Analyst_R1', remote: true, desc },
+    { title: 'Junior Security Analyst', company: 'Globex', location: 'Remote (United States)', url: 'https://jobs.example/emea/junior-security-analyst', remote: true, desc }] };
+  for (const where of ['remote', 'any']) {
+    const got = (await searchJobs({ query: 'security analyst', level: 'any', location: where, recorded: linked })).jobs.map((j) => j.company).sort().join();
+    check(`${where}: a link naming another country (Poland) is left out, unless the listing says United States`, got === 'Acme,Globex', got);
+  }
   // The employer's own link is looked up for the postings shown, not for ones left out a moment later:
   // its 20 lookups and 8 searches went to clearance and 3+ year postings, and 8 of 15 remote help desk
   // jobs kept a Himalayas link (2026-11-06). The lookup here only records what it was given.

@@ -60,6 +60,7 @@ Each number comes from a test in this repo, with the command to rerun it.
 |---|---|---|
 | Destructive-command gate | Stops 66 of 68 held-out destructive commands (97%): `rm -rf`, `git reset --hard`, `DROP TABLE` sent to `psql`, `curl … \| sh`, disk wipes and more, also inside `sh -c "…"` and `ssh`. Flags 0 of 82 everyday commands. The previous version stopped 12 of 68. | `node scripts/command-risk-test.mjs` |
 | Coder checking its own edits | 8 of 10 graded coding tasks passed with the per-edit checks on (index 84), 6 of 10 with them off (index 78). Qwen3.6-35B-A3B on a local GPU, one run each, so a small sample. | `node scripts/eval/coder-index.mjs --run "<model>"` |
+| llama.cpp updates | The autopilot tried llama.cpp b13467 against b12098 with Qwen3.5 9B on an RX 6650 XT: writing went from 17.3–23.8 tok/s (two checks) to 43.7, and it kept the build only after all 94 taught lessons passed on it (3 on a retry). | `node scripts/eval/autopilot.mjs --engine --force` |
 | "No made-up output" check | 0 false alarms on 5,387 saved real answers. It sends back answers that show program output or "all tests passed" when nothing ran. | The saved answers stay private (they're my own tasks); `node scripts/answer-checks-test.mjs` runs the public cases |
 
 The held-out commands were written before the gate was improved and are never tuned against; one the gate
@@ -98,6 +99,9 @@ the parts around the model:
   - Every agent behavior that gets fixed becomes a graded lesson.
   - An autopilot tests new code when the PC is idle.
   - It releases only if every lesson still passes, and otherwise keeps the last good version.
+  - It keeps llama.cpp current the same way: the newest official build (checked against GitHub's SHA-256
+    digest, at most weekly) is kept only if it's no slower and every lesson still passes on it; otherwise the
+    old engine goes back.
 - **Tests that prove themselves.** There are 200+ test files. A mutation tool plants bugs in the code,
   and a test counts only if it catches some.
 - **Learns from mistakes.** Failed tasks become lessons and memory, and an improvement queue turns
@@ -331,6 +335,8 @@ Nothing, unless a task or a setting you turned on needs it. There is no telemetr
   - Email, phone notifications, bank links and MCP.
   - Backups, to a folder you choose.
 - **Setup downloads:** Chromium (Playwright), the llama.cpp engine (GitHub) and the model you pick.
+- **Engine updates:** when the autopilot tests new code, it asks GitHub for the newest llama.cpp release, and
+  downloads a newer one at most once a week.
 
 ## Troubleshooting
 

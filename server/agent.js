@@ -29,7 +29,7 @@ import { creditsAdded, describeClaims, shownArithmetic, unsourcedInputs, unsuppo
 import { SEARCH_NUDGE } from './search.js';
 import { slowGpuNote } from './gpumem.js';
 import { editedAfterLastRun, outputWithoutRun, testsSkipTarget, truncationExcuse, listedAndExcluded, selfDisqualified, DISQUALIFIED_NOTE } from './answerchecks.js';
-import { UNCONFIRMED_MARK, unconfirmedNote, CALC_REQUEST, bareWaitingReply, signInDropsPrices, fewItemLinks, unnamedSources, missingDraft, missingLinks, jobsMissingLinks, claimsDone, DONE_NOTE, userOnlyFindings, cutBasedFindings, honestUnknownFindings, noBetterFindings, memoryFindings, phantomActFindings, readPriceFindings, isErrand, ratingsOutOfOrder, sortByRating, fitForm, dropUnreadYears, missingBudgetTotal, missingTotal, missedCheaper, newerModel, announcesNextStep, asksInWords, clickAskedFor, handsStepBack, wantsSignIn, asksChosen, unlistedPhones, countClash, durationClash, missingDay, wrongLineCount, fixedEnding, offForm, asksForFile, actsOnSite, inventedHotels, realLinks, onlyInFile, cleanAnswer } from './answerchecks.js';
+import { UNCONFIRMED_MARK, unconfirmedNote, CALC_REQUEST, bareWaitingReply, asksBeforeSearching, jobsLeftOut, unconfirmedStorePrices, storePricesWithoutCompare, signInDropsPrices, fewItemLinks, unnamedSources, missingDraft, missingLinks, jobsMissingLinks, claimsDone, DONE_NOTE, userOnlyFindings, cutBasedFindings, honestUnknownFindings, noBetterFindings, memoryFindings, phantomActFindings, readPriceFindings, isErrand, ratingsOutOfOrder, sortByRating, fitForm, dropUnreadYears, missingBudgetTotal, missingTotal, missedCheaper, newerModel, announcesNextStep, asksInWords, clickAskedFor, handsStepBack, wantsSignIn, asksChosen, unlistedPhones, countClash, durationClash, missingDay, wrongLineCount, fixedEnding, offForm, asksForFile, actsOnSite, inventedHotels, realLinks, onlyInFile, cleanAnswer } from './answerchecks.js';
 export { offForm, missingDraft, missingLinks, claimsDone, userOnlyFindings, cutBasedFindings, honestUnknownFindings, isErrand, ratingsOutOfOrder, missingBudgetTotal, missedCheaper, announcesNextStep, inventedHotels, onlyInFile, cleanAnswer } from './answerchecks.js';
 import { isOnline, outageKind, waitOnline } from './netcheck.js';
 import { expand, GIVEN_FIGURES_SKIP, givenFigures, hintFor, namedTools, shortlist } from './toolpicker.js';
@@ -586,6 +586,21 @@ export class Agent {
     return {
       note: `[Ruvo] The user asked for the newest, but the pages you read show ${newer.map((n) => `${n.newer}, newer than the ${n.said} in your answer`).join('; ')}. Your memory of the newest model is out of date: give the answer for the newest model the pages show, with its price and link from its own page (if you couldn't read its price, say so).`,
       notice: `The answer named an older model than pages it read (${newer.map((n) => `${n.said} → ${n.newer}`).join(', ')}); asked the agent to use the newest.`,
+    };
+  }
+  // Store prices deal_search's product comparison couldn't confirm, filled in from other pages (see
+  // unconfirmedStorePrices). Returns { note, notice } or null.
+  unconfirmedStorePricesIn(content, from = 0) {
+    const texts = [...(this.evidence || []), ...this.messages.slice(from).filter((m) => m.role === 'tool').map((m) => String(m.content))];
+    const deals = texts.filter((t) => /each read from the store's own product page/.test(t)).join('\n');
+    if (!deals) return null;
+    const bad = unconfirmedStorePrices(this.currentRequest(), content, deals);
+    if (!bad.length) return null;
+    const list = bad.map((b) => `${b.store} $${b.price}`).join(', ');
+    const why = bad.map((b) => (b.listed.length ? `${b.store}: deal_search read $${b.listed.join(' / $')}, not $${b.price}` : `${b.store}: deal_search found no confirmed price`)).join('; ');
+    return {
+      note: `[Ruvo] Your answer gives store prices deal_search didn't read for this item (${why}). A price from a search result, an article, a page listing other items, another seller or a bundle isn't the store's price for this item. Give the answer again with only deal_search's prices: a store it had no price for has no confirmed price (say so, with the link it gave), and the cheapest is chosen only among its prices.`,
+      notice: `The answer gave store prices deal_search didn't read (${list}); asked the agent to quote only deal_search's prices.`,
     };
   }
   missedCheaperIn(content, from = 0, told = new Set()) {
@@ -1694,6 +1709,8 @@ export class Agent {
     let statementNudged = false;
     let draftNudged = false;
     let linksNudged = false, jobLinksNudged = false; // asked once to add the links the user wanted (missingLinks)
+    let jobsLeftNudged = false; // asked once to list the jobs found instead of only counting them (jobsLeftOut)
+    let storePricesNudged = false; // asked once to drop store prices deal_search couldn't confirm (unconfirmedStorePrices)
     let sourcesNudged = false; // asked once to answer from the sites the user named (unnamedSources)
     let fewLinksNudged = false; // asked once to give every item asked for its own link (fewItemLinks)
     let totalNudged = false; // asked once to say which price is the total the user asked for (missingTotal)
@@ -1720,6 +1737,8 @@ export class Agent {
     let okNudged = false; // asked once to call the final step instead of asking for the OK in words (asksInWords)
     let backNudged = false; // asked once to take the step it handed to the user (handsStepBack)
     let chosenNudged = false; // asked once to pick the cheapest itself instead of asking which (asksChosen)
+    let searchFirstNudged = false; // asked once to search before asking what the request meant (asksBeforeSearching)
+    let compareNudged = false; // asked once to compare store prices with deal_search (storePricesWithoutCompare)
     let phonesNudged = false; // asked once to look up the phone numbers it left out (unlistedPhones)
     let countNudged = false; // asked once to make a count add up (countClash)
     let durationNudged = false; // asked once to fix a duration whose parts disagree (durationClash)
@@ -2105,6 +2124,28 @@ export class Agent {
             this.addEvent({ type: 'notice', content: 'The model returned an empty response; asked it again.' });
             continue;
           }
+          // A lookup that ends on "which one did you mean?" before any search ran (see asksBeforeSearching): one
+          // send-back to search first. Also after ask_user, whose result already says to keep working; not while
+          // a sign-in card is open.
+          const turnTools = this.messages.slice(turnStart()).flatMap((m) => m.tool_calls || []).map((c) => c.function?.name).filter(Boolean);
+          if (!searchFirstNudged && !this.parentId && !abort.signal.aborted && !this.events.find((e) => e.id === this.pendingQuestion)?.signIn
+            && this.activeTools().some(([n]) => n === 'deal_search' || n === 'travel_agent' || n === 'web_search')
+            && asksBeforeSearching(this.currentRequest(), content, turnTools)) {
+            searchFirstNudged = true;
+            thinkNext = true;
+            this.messages.push({ role: 'user', content: '[Ruvo] You haven\'t searched yet, so don\'t stop at a question. Search with what the request says: the search tools take a city or place name as written (a flight search turns a city into its airports), or use the most likely reading. Give the results and say which reading you used, then ask about anything still unclear in one line at the end. Ask without searching only if there is nothing at all to search for.' });
+            this.addEvent({ type: 'notice', content: 'The reply asked what the request meant before searching; asked the agent to search first.' });
+            continue;
+          }
+          // Store prices for an item at stores the user named, without deal_search's comparison (see storePricesWithoutCompare).
+          if (!compareNudged && !abort.signal.aborted && !questionOpen() && this.activeTools().some(([n]) => n === 'deal_search')
+            && storePricesWithoutCompare(this.currentRequest(), content, turnTools)) {
+            compareNudged = true;
+            allowFixes(step);
+            this.messages.push({ role: 'user', content: '[Ruvo] You gave store prices without deal_search. Call deal_search with kind "product", the item, and the stores the user named: it reads each store\'s own product page now. Then give the answer again with only its prices; a store it has no price for has no confirmed price (say so, with its link).' });
+            this.addEvent({ type: 'notice', content: 'The answer gave store prices without the product comparison; asked the agent to run deal_search.' });
+            continue;
+          }
           // A question to the user sent with none of what was found (see bareWaitingReply): one rewrite.
           // A sign-in card counts only when the prices asked about were read and the reply drops them
           // (signInDropsPrices): a-target-checkout read the cart's $50.50 total, then ended on "The user
@@ -2456,6 +2497,17 @@ export class Agent {
               continue;
             }
           }
+          // Jobs the user asked to find, left out of the answer: only counts, the list in an earlier draft (see jobsLeftOut). Once.
+          if (!jobsLeftNudged && content.trim() && !abort.signal.aborted && !questionOpen()) {
+            const left = jobsLeftOut(this.currentRequest(), content, this.messages.slice(turnStart()).filter((m) => m.role === 'tool').map((m) => m.content).join('\n'));
+            if (left.length) {
+              jobsLeftNudged = true;
+              allowFixes(step);
+              this.messages.push({ role: 'user', content: `[Ruvo] Your answer counts the jobs but doesn't list them (none of ${left.join(', ')}, … is in it), and the user reads this answer on its own, not earlier drafts. Give the answer again: each job you found that they can apply to, with its company, title and application link from the job search results, then your summary.` });
+              this.addEvent({ type: 'notice', content: 'The answer counted the jobs without listing them; asked the agent to list them with their links.' });
+              continue;
+            }
+          }
           // A site the user named as the source ("from weather.gov") that the answer never cites (see unnamedSources).
           const unnamed = !sourcesNudged && content.trim() && !abort.signal.aborted && !questionOpen() ? unnamedSources(this.currentRequest(), content) : [];
           if (unnamed.length) {
@@ -2626,6 +2678,17 @@ export class Agent {
               allowFixes(step);
               this.messages.push({ role: 'user', content: older.note });
               this.addEvent({ type: 'notice', content: older.notice });
+              continue;
+            }
+          }
+          // Store prices deal_search couldn't confirm, filled in from other pages (see unconfirmedStorePrices). Once.
+          if (!storePricesNudged && content.trim() && !abort.signal.aborted && !questionOpen()) {
+            const unconfirmed = this.unconfirmedStorePricesIn(content, turnStart());
+            if (unconfirmed) {
+              storePricesNudged = true;
+              allowFixes(step);
+              this.messages.push({ role: 'user', content: unconfirmed.note });
+              this.addEvent({ type: 'notice', content: unconfirmed.notice });
               continue;
             }
           }

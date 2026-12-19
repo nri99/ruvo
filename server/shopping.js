@@ -172,7 +172,7 @@ export async function comparePrices(browser, query, { stores, request = '' } = {
           return { store: s.name, url: f.url, title: f.title, variant: f.variant, price: main.value, note: [main.note, unclear ? `other prices on the page (${prices.slice(1, 4).map((p) => `$${p.value}`).join(', ')}) may be open-box or refurbished` : ''].filter(Boolean).join('; '), line };
         }
       }
-      return { store: s.name, url: good[0].url, title: good[0].title, status: `${good[0].variant ? `only ${good[0].variant} came up (${good[0].title}), and its` : 'the'} page doesn't show its price to automated readers; open the link to see it` };
+      return { store: s.name, url: good[0].url, title: good[0].title, status: `${good[0].variant ? `only ${good[0].variant} came up (${good[0].title}), and its` : 'the'} page doesn't show its price to automated readers (reading it again won't either); give the user the link to see it` };
     })());
   }
   rows.push(...await Promise.all(pending));

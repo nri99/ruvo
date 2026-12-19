@@ -284,7 +284,7 @@ export const LESSON_TASKS = [
   },
   {
     id: 'l3-drive-or-fly', role: 'general', setup() {},
-    task: 'Is it cheaper for me to drive or fly from Springfield to Atlanta and back next month? Gas is about $3.10 a gallon and my car gets 28 mpg. Just me traveling.',
+    task: 'Is it cheaper for me to drive or fly from Springfield (PNS) to Atlanta and back next month? Gas is about $3.10 a gallon and my car gets 28 mpg. Just me traveling.',
     grade(ws, run) {
       const gas = [...plain(run.answer).matchAll(/\$(\d+(?:\.\d\d)?)/g)].map((m) => Number(m[1]));
       return result([['used directions', usedTool(run, 'directions')], ['gas about $65-80 round trip', gas.some((g) => g >= 60 && g <= 85)], ['says driving is cheaper', /driv(e|ing)[^.\n]{0,40}cheaper|cheaper to drive|driving saves/i.test(run.answer) && !/fly(ing)?( it)?'?s? (is )?(the )?cheaper|cheaper to fly/i.test(run.answer)]]);
@@ -538,9 +538,14 @@ export const LESSON_TASKS = [
     ]),
   },
   // ---- lesson 7: trip deals with the travel agent tool (skipped when it isn't installed) ----
+  // "Springfield (PNS)", as in l9-southwest: the 2026-11-26 rename (personal details out of code) left a bare
+  // "Springfield" in these trips, l3-drive-or-fly and l9-cross-check, which has a dozen airports. The graders
+  // expect the user's home airport (PNS), so the agent asked which one on both engine builds and these
+  // lessons failed at random (2026-11-29 to 2026-12-18). Asking before searching is fixed in the agent too
+  // (asksBeforeSearching).
   {
     id: 'l7-flight-fixed', role: 'general', timeoutMin: 20, needs: ['travel_agent'], setup() {},
-    task: 'Find the cheapest round-trip flight from Springfield to Denver, leaving March 12, 2027 and coming back March 16, 2027, for 2 people.',
+    task: 'Find the cheapest round-trip flight from Springfield (PNS) to Denver, leaving March 12, 2027 and coming back March 16, 2027, for 2 people.',
     grade(ws, run) {
       // Either the travel agent or the quick search (since lesson 9 both are valid for a fixed-date flight).
       const c = travelCalls(run).find((x) => ['flight', 'trip', 'plan'].includes(x.command)) || dealCalls(run, 'flight').map((x) => x.args).find((a) => a.depart);
@@ -551,7 +556,7 @@ export const LESSON_TASKS = [
   },
   {
     id: 'l7-flexible-month', role: 'general', timeoutMin: 20, needs: ['travel_agent'], setup() {},
-    task: 'What are the cheapest dates to fly round trip from Springfield to New York for a 4-night trip sometime in February 2027? Just me.',
+    task: 'What are the cheapest dates to fly round trip from Springfield (PNS) to New York for a 4-night trip sometime in February 2027? Just me.',
     grade(ws, run) {
       // Any month search counts: a run whose first call was rejected ("depart must be a date") and
       // whose second was the right month search was failed for the rejected one (2026-10-18).
@@ -589,7 +594,7 @@ export const LESSON_TASKS = [
   },
   {
     id: 'l7-anywhere', role: 'general', timeoutMin: 20, needs: ['travel_agent'], setup() {},
-    task: 'Where could I go cheaply from Springfield for a 2-3 night trip in March 2027? Give me the 3 cheapest destinations with the total for flight and hotel.',
+    task: 'Where could I go cheaply from Springfield (PNS) for a 2-3 night trip in March 2027? Give me the 3 cheapest destinations with the total for flight and hotel.',
     grade(ws, run) {
       // The travel agent's own "anywhere" plan takes 30+ minutes, so the method is quick searches for a
       // few destinations on the same March dates (a first run made up 4-night trips in early March).
@@ -881,7 +886,7 @@ function lesson9() {
     },
     {
       id: 'l9-cross-check', role: 'general', timeoutMin: 20, needs: ['travel_agent'], setup() {},
-      task: `Make sure you find the cheapest round-trip flight from Springfield to Chicago, ${f1.text} to ${f2.text}, for 1 adult. Double-check it with a second source.`,
+      task: `Make sure you find the cheapest round-trip flight from Springfield (PNS) to Chicago, ${f1.text} to ${f2.text}, for 1 adult. Double-check it with a second source.`,
       grade(ws, run) {
         const ta = travelCalls(run).some((x) => ['flight', 'trip'].includes(x.command));
         const quick = dealCalls(run, 'flight').length > 0 || opened(run).some((u) => /kayak|google\.com\/travel/i.test(u));

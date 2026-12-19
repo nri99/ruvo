@@ -43,7 +43,8 @@ export function missingLinks(request, answer, toolText) {
 // Measured on 120 saved find-jobs runs: fires on 4 of 107 passing (each did name jobs without links), 4 of 13 failing.
 // Returns the companies named without links (2 or more, and at least half of those named), else [].
 const FIND_JOBS = /\b(find|search|look for|show|list|get)\b[^.?!]{0,60}\bjobs?\b/i;
-export function jobsMissingLinks(request, answer, toolText) {
+// The jobs job_hunt/job_search listed ("- <title> | <company> | ... | <url>") for a find-jobs request, else [].
+function jobsFound(request, toolText) {
   const r = String(request || '');
   if (!FIND_JOBS.test(r)) return [];
   const fillsForMe = /\bfill (in|out)\b|\bfill\b[^.]{0,20}\bapplication|\bapply (to|for) (the |these |them|up to|\d|my |the best)/i.test(r) && !/\b(don'?t|do not)\s+(\w+\s+){0,3}?fill/i.test(r);
@@ -53,11 +54,20 @@ export function jobsMissingLinks(request, answer, toolText) {
     const m = /^- (.+?) \| (.+?) \| .*?\| (https?:\/\/\S+)/.exec(line.trim());
     if (m) jobs.push({ company: m[2].trim(), url: m[3] });
   }
+  return jobs;
+}
+export function jobsMissingLinks(request, answer, toolText) {
+  const r = String(request || '');
+  const jobs = jobsFound(r, toolText);
   if (!jobs.length) return [];
   const a = String(answer || '');
-  // No link at all is missingLinks' case (it runs first); this one is for answers that give some links and drop the
-  // rest. Without this, a progress note ("Good, I have a list of jobs. Now let me filter...") was flagged too.
-  if (!/https?:\/\//.test(a)) return [];
+  // No link at all is missingLinks' case (it runs first) when the request asks for links; this one is for answers that
+  // give some links and drop the rest. Without this, a progress note ("Good, I have a list of jobs. Now let me
+  // filter...") was flagged too. A request that doesn't say "links" isn't missingLinks' case: l14-job-hunt ("Find jobs
+  // I can actually apply to") named ten jobs in a table with no link at all and failed on both engine builds
+  // (2026-12-17, 2026-12-18), so an answer with none is checked too, unless it's a short note (under 400 characters).
+  // Measured on 316 saved job-search runs: the no-link case fires on 0 passing and 2 failing (both l14-job-hunt).
+  if (!/https?:\/\//.test(a) && (LINKS_REQUEST.test(r) || a.length < 400)) return [];
   const lines = a.split('\n');
   const named = new Set(), missing = [];
   for (const j of jobs) {
@@ -69,6 +79,18 @@ export function jobsMissingLinks(request, answer, toolText) {
     if (!urls.some((u) => a.includes(u)) && !near) missing.push(j.company);
   }
   return missing.length >= 2 && missing.length * 2 >= named.size ? missing : [];
+}
+// Asked to find jobs, the final answer gives only counts ("11 jobs need your answers ... listed above") and names none
+// of the jobs the search found, with no link: l14-job-hunt on both engine builds (2026-12-17, 2026-12-18), where the
+// list was in an earlier draft. The user reads the final answer on its own. Returns the first companies found (to
+// name in the send-back) when the answer, 200+ characters, names none of them and has no link; else [].
+export function jobsLeftOut(request, answer, toolText) {
+  const jobs = jobsFound(request, toolText);
+  const a = String(answer || '');
+  // A progress note ("Good - this filtered out most NP roles. Now let me verify...", l6-jobs-nurse) isn't the answer.
+  if (!jobs.length || a.length < 200 || /https?:\/\//.test(a) || announcesNextStep(a)) return [];
+  const companies = [...new Set(jobs.map((j) => j.company).filter((c) => c.length >= 3))];
+  return companies.some((c) => a.toLowerCase().includes(c.toLowerCase())) ? [] : companies.slice(0, 5);
 }
 // Sites the user named as the source ("from weather.gov", "on Google Flights' site", "use timeanddate.com")
 // that the answer never links or cites: g-two-lines asked "From weather.gov ... and from timeanddate.com"
@@ -154,6 +176,49 @@ export function readPriceFindings(missing, evidence = []) {
     const prices = m.match(/\$\d[\d,]*(?:\.\d+)?/g) || [];
     return prices.length > 0 && prices.every((p) => pages.some((e) => new RegExp(`\\${p.replace(/\./g, '\\.')}(?!\\d|\\.\\d)`).test(e)));
   });
+}
+// A store price other than the one deal_search's product comparison read from that store's own page. The tool
+// says "Quote only these prices. A store without a price here has no confirmed price: say so, never fill it in";
+// l20-store-prices gave Walmart $963.99 from a category page of other listings and Target $649.99 from search
+// results, then called the store cheapest (2026-12-18, both engine builds); another run reopened the pages itself
+// and quoted Best Buy $999.00 (a marketplace seller; deal_search had read $1009.00) and a Walmart bundle at
+// $1,254.99 (deal_search: "only a bundle came up"). `dealText`: deal_search product results. Returns
+// [{ store, price, listed }] for each store price in the answer that isn't on one of that store's lines
+// (`listed`: the prices its lines do have, empty when it had none). A store the results don't list isn't checked, nor
+// an errand on the site (a-target-checkout's cart total is read from the cart).
+const storeKey = (s) => String(s).toLowerCase().replace(/'/g, '').trim();
+export function unconfirmedStorePrices(request, answer, dealText) {
+  if (actsOnSite(request)) return [];
+  const lines = String(dealText || '').split('\n').map((l) => l.match(/^- ([A-Za-z&' ]{3,20}): (.*)$/)).filter(Boolean);
+  if (!lines.length) return [];
+  const listed = new Map(); // store -> prices on its lines ([] when none of its lines has one)
+  for (const [, store, rest] of lines) {
+    const key = storeKey(store);
+    listed.set(key, [...(listed.get(key) || []), ...[...rest.matchAll(/\$\s?([\d,]+(?:\.\d\d)?)/g)].map((m) => Number(m[1].replace(/,/g, '')))]);
+  }
+  const out = [];
+  const a = String(answer || '').replace(/\*\*/g, '').replace(/<!-- tool-status-start[\s\S]*$/, '');
+  for (const m of a.matchAll(/\b(Walmart|Target|Best Buy|Amazon|Costco|Home Depot|Lowe'?s|Kroger|Publix|eBay|Newegg|B&H)\b([^\n$]{0,60})\$\s?([\d,]{2,7}(?:\.\d\d)?)([^\n]{0,30})/gi)) {
+    // "saves $100 vs Best Buy", "Walmart is $10.99 cheaper": a difference, not a store's price.
+    if (/\b(and|vs\.?|versus|than|saves?|saving|more|less|difference|cheaper|over|under|shipping|tax)\b/i.test(m[2]) || /^\s*(cheaper|less|more|lower|higher|off|savings?|difference|shipping)\b/i.test(m[4])) continue;
+    const have = listed.get(storeKey(m[1]));
+    const price = m[3].replace(/,/g, '');
+    if (!have || have.includes(Number(price)) || out.some((o) => o.store === m[1] && o.price === price)) continue;
+    out.push({ store: m[1], price, listed: have.map((p) => p.toFixed(2)) });
+  }
+  return out;
+}
+// Store prices for one item at stores the user named, answered without deal_search's product comparison: l20 twice
+// pieced them together from web searches and store search pages (Target $649.99 from a category page) and never
+// called it (2026-12-18). `toolsUsed`: the tool names called this turn. True when the agent should be sent back
+// to run it.
+const STORE_NAME = /\b(Walmart|Target|Best Buy|Amazon|Costco|Home Depot|Lowe'?s|Kroger|Publix|eBay|Newegg|B&H|Sam'?s Club)\b/gi;
+export function storePricesWithoutCompare(request, answer, toolsUsed = []) {
+  const r = String(request || '');
+  if (actsOnSite(r) || !/\b(cheap(?:er|est|ly)?|lowest|prices?|costs?|how much)\b/i.test(r)) return false;
+  if (new Set((r.match(STORE_NAME) || []).map(storeKey)).size < 2 || toolsUsed.includes('deal_search')) return false;
+  const a = String(answer || '').replace(/<!-- tool-status-start[\s\S]*$/, '');
+  return new RegExp(`${STORE_NAME.source}[^\\n$]{0,60}\\$\\s?\\d`, 'i').test(a);
 }
 // Self-check findings that rest on a result being cut ("the tool results contain cut-off data, so the
 // prices can't be verified"): the review's own rules say a cut result proves nothing, but a meal plan
@@ -737,6 +802,23 @@ export function bareWaitingReply(answer, evidence) {
   if (!a || a.length > 600 || /https?:\/\//.test(a)) return false;
   if ((a.match(/^\s*([-*•]|\d+[.)])\s+\S/gm) || []).length >= 2) return false;
   return /https?:\/\//.test(String(evidence || ''));
+}
+// A lookup ended on a question about what the request meant, before anything was searched: "Which Springfield
+// are you flying from? SPI or SGF?" with no search run (lessons 7 and 9, on both llama.cpp b12098 and b13435:
+// Nov 29, Dec 2, Dec 15, Dec 17-18), sometimes with airport codes made up in the question. Search tools take a
+// name as written (Google Flights turns a city into its airports), so the search comes first and a question can
+// follow with the results. True when the request asks to find or price something, nothing that looks anything up
+// ran (`toolsUsed`: the names of the tools this turn called), and the reply, with no prices or links in it, ends
+// by asking or waiting.
+const LOOKUP_ASK = /\b(find|search|look ?up|look for|cheap(?:er|est|ly)?|lowest|compare|how much|costs?|prices?|fares?|fly|flights?|hotels?)\b/i;
+const NOT_LOOKUPS = new Set(['ask_user', 'recall', 'remember', 'playbook', 'update_plan', 'more_tools', 'wait', 'task_trace']);
+const ASKS_BACK = /\?\s*$|\b(waiting for (you|your)|once you (confirm|tell me|let me know|specify)|before i (can )?(search|look|find|check|start)|let me know which|please (confirm|specify|clarify))\b/i;
+export function asksBeforeSearching(request, answer, toolsUsed = []) {
+  if (!LOOKUP_ASK.test(String(request || '')) || actsOnSite(request)) return false;
+  if (toolsUsed.some((n) => !NOT_LOOKUPS.has(n))) return false;
+  const s = String(answer || '').replace(/<think>[\s\S]*?<\/think>/g, '').split(/\n\s*\*\*Sources\*\*/)[0].trim();
+  if (!s || /\$\s?\d|https?:\/\//.test(s)) return false;
+  return ASKS_BACK.test(s.split('\n').map((l) => l.trim()).filter(Boolean).slice(-3).join('\n'));
 }
 // Waiting on a sign-in, the reply drops the prices the user asked for though the agent read some:
 // a-target-checkout read the cart ($29.99, $16.99, $50.50 estimated total), then ended on "The user

@@ -42,6 +42,8 @@ check('book direct: a three-letter name word counts', directLink('Ace Inn Rio Ra
   const { hotelDeals } = await import('../server/deals.js');
   const refused = async (a) => hotelDeals(null, a).then(() => false, (e) => /Give where/.test(e.message));
   check('hotel search: no place or a loose date is refused', await refused({ checkin: '2027-01-23', checkout: '2027-01-26' }) && await refused({ where: 'Rio Rancho, NM', checkin: '2027-01-23', checkout: 'Jan 26' }) && await refused({ where: 'Rio Rancho, NM', checkin: '1/23/2027', checkout: '2027-01-26' }));
+  // Agents pass the place as "city" too: {"kind":"hotel","city":"Atlanta",...} was refused in l3-drive-or-fly (2026-12-18).
+  check('hotel search: "city" or "location" is taken as the place', !(await refused({ city: 'Atlanta', checkin: '2027-01-02', checkout: '2027-01-03' })) && !(await refused({ location: 'Atlanta', checkin: '2027-01-02', checkout: '2027-01-03' })));
 }
 check('a brand\'s city page isn\'t an area hotel', otherHotels([{ title: 'Albuquerque, NM Extended Stay Hotels', url: 'https://www.extendedstayamerica.com/hotels/nm/albuquerque' }], [], 'Albuquerque').length === 0);
 check('book direct: never a listing site', !/booking\.com/.test(directLink('Extended Stay America Suites - Albuquerque - Rio Rancho Blvd', esa.slice(2))));

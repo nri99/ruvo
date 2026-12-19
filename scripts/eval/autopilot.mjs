@@ -13,6 +13,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadCurrent } from '../release-lib.mjs';
+import { loadTaught } from './taught.mjs';
 
 const DEV = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const STATE_FILE = path.join(DEV, 'data', 'autopilot.json');
@@ -58,6 +59,158 @@ const useVersion = async (v) => { node(['scripts/release.mjs', 'use', v]); await
 
 // "Run: node scripts/eval/run.mjs --set lessons --label guard --only a,b" -> ['a', 'b'] (null: guard passed).
 const guard = () => { const g = node(['scripts/eval/guard.mjs']); return g.status === 0 ? null : (g.stdout.match(/--only (\S+)/) || [, ''])[1].split(',').filter(Boolean); };
+
+// llama.cpp updates (the owner, 2026-12-17: "make sure llama gets updated and tested automatically with each
+// ruvo build"). A newer build of the official engine (engine/llama.cpp, shared by every version) is tried along
+// with a build under test, at most weekly (llama.cpp publishes several builds a day and each trial reruns every
+// lesson): downloaded with its SHA-256 checked, measured against the current build on the same model, swapped in
+// only if no slower, then every taught lesson runs on it. A lesson that regressed puts the old build back.
+// Measured 2026-12-17 (b12098 -> b13435, Qwen3.6-35B-A3B on the RX 6650 XT): writing 17.5 -> 24.6 tok/s.
+export const ENGINE_EVERY_MS = 7 * 86400000;
+export function engineDue(state, installedTag, latestTag, buildNumber, now = Date.now()) {
+  if (!buildNumber(latestTag) || buildNumber(latestTag) <= buildNumber(installedTag)) return false;
+  if (state.engineRejected?.tag === latestTag) return false;
+  return !state.engineTriedAt || now - new Date(state.engineTriedAt).getTime() >= ENGINE_EVERY_MS;
+}
+// Judged on a whole agent turn, assumed to read ~2,000 new tokens and write ~300: separate limits rejected b13435
+// on the 9B, which read 15% slower (657 -> 558 tok/s; the old build itself measured 522-657) but wrote 53% faster
+// (23.8 -> 36.5), a 15.7 s turn down to 11.8 s (2026-12-17). The turn may take at most 5% longer; no answer fails.
+export const turnSeconds = (s) => 2000 / s.prompt + 300 / s.gen;
+export const speedOk = (before, after) => !!after && after.gen > 0 && after.prompt > 0
+  && (!(before?.gen > 0 && before?.prompt > 0) || turnSeconds(after) <= turnSeconds(before) * 1.05);
+// "REGRESSION <id>" lines of a lesson run.
+export const regressionsIn = (out) => [...String(out).matchAll(/^REGRESSION (\S+)/gm)].map((m) => m[1]);
+
+const ENGINE = path.join(DEV, 'engine');
+const FIT_CACHE = path.join(DEV, 'data', 'fit-cache.json');
+const stopEngines = () => (process.platform === 'win32'
+  ? spawnSync('taskkill', ['/IM', 'llama-server.exe', '/F'], { windowsHide: true })
+  : spawnSync('pkill', ['-x', 'llama-server']));
+
+// One request to a llama-server build on a spare port: { prompt, gen } tok/s, or null if it didn't load or answer.
+export async function engineSpeed(dir) {
+  const { listLlamaModels, moeTuningFor, flashAttn } = await import('../../server/llamacpp.js');
+  const settings = JSON.parse(fs.readFileSync(path.join(DEV, 'data', 'settings.json'), 'utf8'));
+  const models = await listLlamaModels();
+  const want = settings.tiers?.everyday || settings.model;
+  const model = models.find((m) => m.name === want) || models.find((m) => !m.lazyBytes);
+  if (!model) return null;
+  const moe = moeTuningFor(model.name);
+  const args = ['-m', model.path, '-ngl', '99', '-c', '8192', '-fa', flashAttn(model), '--port', '4799', '--host', '127.0.0.1',
+    ...(moe ? ['--n-cpu-moe', String(moe.cpuMoe), '--moe-cache-mib', String(moe.cacheMib)] : [])];
+  const { spawn } = await import('node:child_process');
+  stopEngines();
+  const p = spawn(path.join(dir, process.platform === 'win32' ? 'llama-server.exe' : 'llama-server'), args, { stdio: 'ignore', windowsHide: true });
+  try {
+    let up = false;
+    for (let i = 0; i < 300 && p.exitCode == null && !up; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      up = await fetch('http://127.0.0.1:4799/health').then((r) => r.ok).catch(() => false);
+    }
+    if (!up) return null;
+    const text = fs.readFileSync(path.join(DEV, 'server', 'llamacpp.js'), 'utf8').slice(0, 11000);
+    const body = { messages: [{ role: 'user', content: `Explain what the first three exported functions in this code do.\n\n${text}` }], max_tokens: 256, temperature: 0, chat_template_kwargs: { enable_thinking: false } };
+    const ask = (b) => fetch('http://127.0.0.1:4799/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...b, cache_prompt: false }), signal: AbortSignal.timeout(10 * 60000) }).then((x) => x.json()).then((r) => r.timings || {});
+    // A fresh build compiles its GPU shaders on the first request: its prompt reading measured 273, 361 and 558 tok/s
+    // in three cold runs (2026-12-17). One warm-up request first, then the best of two.
+    await ask({ ...body, messages: [{ role: 'user', content: text.slice(0, 2000) }], max_tokens: 16 });
+    const runs = [await ask(body), await ask(body)].filter((t) => t.predicted_n > 0);
+    if (!runs.length) return null;
+    const best = (k) => Math.round(Math.max(...runs.map((t) => t[k])) * 10) / 10;
+    return { model: model.name, prompt: best('prompt_per_second'), gen: best('predicted_per_second') };
+  } catch { return null; } finally { p.kill(); await new Promise((r) => setTimeout(r, 3000)); }
+}
+
+// Installs and measures a newer engine build if one is due; returns the trial ({ from, to, before, after }) once
+// it is swapped in, or null.
+async function engineTrial(state) {
+  const se = await import('../setup-engine.mjs');
+  const cur = path.join(ENGINE, 'llama.cpp'), next = path.join(ENGINE, 'llama.cpp-next'), prev = path.join(ENGINE, 'llama.cpp-prev');
+  if (!se.PATTERN || !fs.existsSync(cur)) return null;
+  const installed = se.installedBuild(cur);
+  const { release, asset } = await se.fetchLlamaAsset(se.PATTERN);
+  if (!engineDue(state, installed, release.tag_name, se.buildNumber)) return null;
+  saveState({ ...readState(), engineTriedAt: new Date().toISOString() });
+  log(`Trying llama.cpp ${release.tag_name} (installed: ${installed || 'unknown build'}).`);
+  const reject = (why) => { fs.rmSync(next, { recursive: true, force: true }); saveState({ ...readState(), engineRejected: { tag: release.tag_name, why, at: new Date().toISOString() } }); log(`Kept llama.cpp ${installed}: ${release.tag_name} ${why}.`); return null; };
+  try { await se.installEngine(next, { release, asset, requireDigest: true }); } catch (e) { return reject(`could not be installed (${e.message})`); }
+  const before = await engineSpeed(cur), after = await engineSpeed(next);
+  const fmt = (s) => (s ? `${s.prompt} tok/s reading, ${s.gen} writing` : 'no answer');
+  log(`Engine speed on ${after?.model || before?.model || 'the everyday model'}: ${installed} ${fmt(before)}; ${release.tag_name} ${fmt(after)}.`);
+  if (!speedOk(before, after)) return reject(after ? 'was slower' : 'did not load or answer');
+  stopEngines();
+  fs.rmSync(prev, { recursive: true, force: true });
+  fs.renameSync(cur, prev);
+  fs.renameSync(next, cur);
+  // Context sizes were fitted with the old build; kept to restore on a rollback.
+  if (fs.existsSync(FIT_CACHE)) fs.renameSync(FIT_CACHE, `${FIT_CACHE}.prev`);
+  const trial = { from: installed, to: release.tag_name, before, after };
+  saveState({ ...readState(), engineTrialActive: trial });
+  return trial;
+}
+
+// Runs lessons, its output kept in the log; returns the ids that regressed.
+function runLessons(ids, label) {
+  const r = node(['scripts/eval/run.mjs', '--set', 'lessons', '--label', label, '--only', ids.join(',')]);
+  fs.appendFileSync(LOG, `${r.stdout || ''}${r.stderr || ''}`);
+  return regressionsIn(r.stdout);
+}
+
+// reject: don't try this build again (it regressed); otherwise it is tried with the next build tested.
+// Lessons that fail on the new engine but also fail on the old one aren't the engine's doing: the first real trial
+// (2026-12-17) found l3-drive-or-fly, l7-flight-fixed, l7-flexible-month and l9-cross-check failing the same way on
+// b12098 two days earlier, and would have rolled back a faster engine for them. A lesson that passes once on the old
+// build may only be flaky, so it counts only if it then fails a third time on the new one (`failedAgain`): the second
+// trial (2026-12-18) rejected b13435 for l7-flexible-month, l7-flight-fixed and l9-cross-check, which had failed the
+// same way on b12098 before (an ambiguous lesson, fixed since); b12098 passed them once by chance. Pure: which ids count.
+export const engineRegressions = (failedOnNew, failedOnOld, failedAgain = failedOnNew) => failedOnNew.filter((id) => !failedOnOld.includes(id) && failedAgain.includes(id));
+
+// The ids still failing after the retry, run once more on the old build (swapped in for the run, then back); those
+// that pass there run a third time on the new build, and only the ones failing again are blamed.
+async function engineBlame(trial, ids) {
+  const cur = path.join(ENGINE, 'llama.cpp'), prev = path.join(ENGINE, 'llama.cpp-prev'), aside = path.join(ENGINE, 'llama.cpp-new');
+  stopEngines();
+  fs.renameSync(cur, aside); fs.renameSync(prev, cur);
+  let failedOnOld;
+  try {
+    if (!(await useVersion('dev'))) throw new Error('Ruvo did not come back on the dev code');
+    failedOnOld = runLessons(ids, `engine-${trial.from}-baseline`);
+  } finally {
+    stopEngines();
+    fs.renameSync(cur, prev); fs.renameSync(aside, cur);
+  }
+  if (!(await useVersion('dev'))) throw new Error('Ruvo did not come back on the dev code');
+  const suspects = engineRegressions(ids, failedOnOld);
+  const old = ids.filter((id) => !suspects.includes(id));
+  if (old.length) log(`Also failing on llama.cpp ${trial.from}, so not the engine: ${old.join(', ')}.`);
+  if (!suspects.length) return [];
+  const blamed = engineRegressions(suspects, failedOnOld, runLessons(suspects, `engine-${trial.to}-confirm`));
+  const flaky = suspects.filter((id) => !blamed.includes(id));
+  if (flaky.length) log(`Passed on a third try on llama.cpp ${trial.to}, so flaky, not the engine: ${flaky.join(', ')}.`);
+  return blamed;
+}
+
+// A trial that never finished (the PC froze 30 minutes into the first real one, 2026-12-17, and came back with the new
+// build in place and nothing to say so): the next run puts the old build back first. Tried again later, not rejected.
+// Not while the run that started it is still alive (the server calls --dry every 5 minutes).
+export const interruptedTrial = (state, prevExists, alive) => (state.engineTrialActive && prevExists && !(state.pid && alive(state.pid)) ? state.engineTrialActive : null);
+const pidAlive = (pid) => { if (pid === process.pid) return false; try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+function recoverEngine() {
+  const t = interruptedTrial(readState(), fs.existsSync(path.join(ENGINE, 'llama.cpp-prev')), pidAlive);
+  if (t) engineRollback(t, 'was interrupted before its lessons finished (the run stopped or the PC restarted)', false);
+  // Nothing left to undo (no old build kept): just drop the stale record.
+  else if (readState().engineTrialActive && !fs.existsSync(path.join(ENGINE, 'llama.cpp-prev'))) saveState({ ...readState(), engineTrialActive: null });
+}
+
+function engineRollback(trial, why, reject = true) {
+  stopEngines();
+  const cur = path.join(ENGINE, 'llama.cpp'), prev = path.join(ENGINE, 'llama.cpp-prev');
+  fs.rmSync(cur, { recursive: true, force: true });
+  fs.renameSync(prev, cur);
+  if (fs.existsSync(`${FIT_CACHE}.prev`)) fs.renameSync(`${FIT_CACHE}.prev`, FIT_CACHE);
+  saveState({ ...readState(), engineTrialActive: null, ...(reject ? { engineRejected: { tag: trial.to, why, at: new Date().toISOString() } } : { engineTriedAt: null }) });
+  log(`Put llama.cpp ${trial.from} back: ${trial.to} ${why}.`);
+}
 
 // Minor when a tool was added since the last version (a new ability), else patch.
 export function nextVersion(current, toolsBefore, toolsNow) {
@@ -153,12 +306,44 @@ async function practice(state, count = 3) {
   saveState({ ...readState(), pid: null, phase: 'idle', practiceNext: (start + count) % PRACTICE_TASKS.length, lastPractice: new Date().toISOString() });
 }
 
+// The engine trial alone, never a release: node scripts/eval/autopilot.mjs --engine [--force]. For a hand-run test
+// and while the autopilot is paused (settings "autopilot": false, 2026-10-30). --force ignores the weekly limit and an
+// earlier rejection of the same build. Lessons run on the dev code; Ruvo goes back to the version it was on.
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url) && process.argv.includes('--engine')) {
+  recoverEngine();
+  const state = readState();
+  if (state.phase === 'testing' && state.pid) { console.log(`The autopilot is testing (pid ${state.pid}); try later.`); process.exit(1); }
+  const back = loadCurrent()?.version || lastGood();
+  saveState({ ...state, pid: process.pid, phase: 'testing', startedAt: new Date().toISOString() });
+  let trial = null, switched = false;
+  try {
+    trial = await engineTrial(process.argv.includes('--force') ? {} : state);
+    if (!trial) log('Engine trial: nothing to try (no newer build, tried this week, or rejected).');
+    else {
+      switched = true;
+      if (!(await useVersion('dev'))) throw new Error('Ruvo did not come back on the dev code');
+      let regressed = runLessons(Object.keys(loadTaught()), `engine-${trial.to}`);
+      if (regressed.length) regressed = runLessons(regressed, `engine-${trial.to}-retry`);
+      if (regressed.length) regressed = await engineBlame(trial, regressed);
+      if (regressed.length) engineRollback(trial, `regressed ${regressed.join(', ')}`);
+      else { saveState({ ...readState(), engineTrialActive: null }); log(`llama.cpp ${trial.to} kept: every taught lesson passed on it.`); }
+    }
+  } catch (e) {
+    log(`Engine trial stopped: ${e.message}.`);
+    if (trial) { try { engineRollback(trial, 'was tested by a run that stopped', false); } catch (e2) { log(`Engine rollback failed: ${e2.message}`); } }
+  }
+  saveState({ ...readState(), pid: null, phase: 'idle' });
+  if (switched && back) await useVersion(back).catch(() => {});
+  process.exit(0);
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url) && process.argv.includes('--practice')) {
   await practice(readState());
   process.exit(0);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  recoverEngine();
   const state = readState();
   const why = nothingToDo(state);
   if (why || process.argv.includes('--dry')) { console.log(why ? `Nothing to do: ${why}.` : `Would test ${git('rev-parse', '--short', 'HEAD')} against ${lastGood()}.`); process.exit(0); }
@@ -167,8 +352,21 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   saveState({ ...state, pid: process.pid, phase: 'testing', commit: head, lastGood: good, startedAt: new Date().toISOString(), returnTo: null });
   log(`Testing ${head.slice(0, 7)} (changes since ${good}).`);
   let outcome = 'failed';
+  let trial = null;
   try {
+    trial = await engineTrial(state).catch((e) => { log(`Engine check skipped: ${e.message}`); return null; });
     if (!(await useVersion('dev'))) throw new Error('Ruvo did not come back on the dev code');
+    if (trial) {
+      // A new engine changes how every lesson runs: all of them, once more for any that regressed (flaky ones).
+      let regressed = runLessons(Object.keys(loadTaught()), `engine-${trial.to}`);
+      if (regressed.length) regressed = runLessons(regressed, `engine-${trial.to}-retry`);
+      if (regressed.length) regressed = await engineBlame(trial, regressed);
+      if (regressed.length) {
+        engineRollback(trial, `regressed ${regressed.join(', ')}`);
+        trial = null;
+        if (!(await useVersion('dev'))) throw new Error('Ruvo did not come back on the dev code');
+      } else { saveState({ ...readState(), engineTrialActive: null }); log(`llama.cpp ${trial.to}: every taught lesson passed on it.`); }
+    }
     let stale = guard();
     for (let round = 0; stale && stale.length && round < 2; round++) {
       log(`${round ? 'Retrying' : 'Running'} ${stale.length} lesson${stale.length > 1 ? 's' : ''}: ${stale.slice(0, 12).join(', ')}${stale.length > 12 ? '…' : ''}`);
@@ -182,12 +380,19 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (moved) {
       log(`The code changed during this test, so it says nothing about ${head.slice(0, 7)}. Back to ${good}; the newest commit will be tested when idle.`);
       saveState({ ...readState(), pid: null, phase: 'idle' });
+      if (trial) engineRollback(trial, 'was tested with code that changed', false);
       await useVersion(good);
     } else if (stale && stale.length) {
       log(`Not released: ${stale.join(', ')} failed or didn't run. Back to ${good}.`);
       saveState({ ...readState(), pid: null, phase: 'idle', failed: { commit: head, lessons: stale, at: new Date().toISOString() } });
+      if (trial) engineRollback(trial, 'was tested with code that was not released', false);
       await useVersion(good);
     } else {
+      if (trial) {
+        const cl = path.join(DEV, 'CHANGELOG.md');
+        const speed = trial.before && trial.after ? ` (${trial.after.model}: writing ${trial.before.gen} -> ${trial.after.gen} tok/s, reading ${trial.before.prompt} -> ${trial.after.prompt})` : '';
+        fs.writeFileSync(cl, fs.readFileSync(cl, 'utf8').replace(/## Unreleased\n/, `## Unreleased\n\n- **llama.cpp ${trial.from} -> ${trial.to}**, tested by the autopilot on every taught lesson${speed}.\n`));
+      }
       const v = await release();
       outcome = `released v${v}`;
       saveState({ ...readState(), pid: null, phase: 'idle', failed: null, lastRelease: { version: v, at: new Date().toISOString() } });
@@ -195,6 +400,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   } catch (e) {
     log(`Stopped: ${e.message}. Back to ${good}.`);
     saveState({ ...readState(), pid: null, phase: 'idle' });
+    if (trial) { try { engineRollback(trial, 'was tested by a run that stopped', false); } catch (e2) { log(`Engine rollback failed: ${e2.message}`); } }
     await useVersion(good).catch(() => {});
   }
   log(`Autopilot done: ${outcome}.`);

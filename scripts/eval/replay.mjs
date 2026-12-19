@@ -15,7 +15,7 @@ import * as fact from '../../server/factcheck.js';
 // Exports this signature exercises. describeClaims and phoneBelongs only feed the fact-check log and
 // unsupportedClaims; the rest are called below.
 export const COVERED = {
-  answerchecks: ['CALC_REQUEST', 'missingDraft', 'missingLinks', 'jobsMissingLinks', 'claimsDone', 'DONE_NOTE', 'userOnlyFindings', 'cutBasedFindings', 'honestUnknownFindings', 'noBetterFindings', 'memoryFindings', 'phantomActFindings', 'readPriceFindings', 'isErrand', 'ratingsOutOfOrder', 'sortByRating', 'fitForm', 'dropUnreadYears', 'missingBudgetTotal', 'missingTotal', 'missedCheaper', 'newerModel', 'announcesNextStep', 'bareWaitingReply', 'signInDropsPrices', 'fewItemLinks', 'unnamedSources', 'asksInWords', 'clickAskedFor', 'handsStepBack', 'wantsSignIn', 'asksChosen', 'unlistedPhones', 'countClash', 'durationClash', 'missingDay', 'wrongLineCount', 'fixedEnding', 'offForm', 'asksForFile', 'actsOnSite', 'inventedHotels', 'realLinks', 'onlyInFile', 'cleanAnswer', 'unconfirmedNote', 'UNCONFIRMED_MARK', 'editedAfterLastRun', 'outputWithoutRun', 'testsSkipTarget', 'truncationExcuse', 'listedAndExcluded', 'selfDisqualified', 'DISQUALIFIED_NOTE'],
+  answerchecks: ['CALC_REQUEST', 'missingDraft', 'missingLinks', 'jobsMissingLinks', 'jobsLeftOut', 'claimsDone', 'DONE_NOTE', 'userOnlyFindings', 'cutBasedFindings', 'honestUnknownFindings', 'noBetterFindings', 'memoryFindings', 'phantomActFindings', 'readPriceFindings', 'unconfirmedStorePrices', 'storePricesWithoutCompare', 'isErrand', 'ratingsOutOfOrder', 'sortByRating', 'fitForm', 'dropUnreadYears', 'missingBudgetTotal', 'missingTotal', 'missedCheaper', 'newerModel', 'announcesNextStep', 'asksBeforeSearching', 'bareWaitingReply', 'signInDropsPrices', 'fewItemLinks', 'unnamedSources', 'asksInWords', 'clickAskedFor', 'handsStepBack', 'wantsSignIn', 'asksChosen', 'unlistedPhones', 'countClash', 'durationClash', 'missingDay', 'wrongLineCount', 'fixedEnding', 'offForm', 'asksForFile', 'actsOnSite', 'inventedHotels', 'realLinks', 'onlyInFile', 'cleanAnswer', 'unconfirmedNote', 'UNCONFIRMED_MARK', 'editedAfterLastRun', 'outputWithoutRun', 'testsSkipTarget', 'truncationExcuse', 'listedAndExcluded', 'selfDisqualified', 'DISQUALIFIED_NOTE'],
   factcheck: ['unsupportedClaims', 'worthChecking', 'workedOutValues', 'shownArithmetic', 'creditsAdded', 'unsourcedInputs', 'describeClaims', 'phoneBelongs', 'wrongDateSpans', 'backwardsVerdicts', 'totalsMismatch', 'scheduleOutOfOrder', 'couponProof', 'wrongWeekdays', 'hoursContradiction', 'computerContradictions', 'endsTodayClaims'],
 };
 
@@ -61,6 +61,10 @@ export function checkSignature(run, now = new Date()) {
       links: safe(() => checks.missingLinks(request, text, evidence)),
       // Only when it sends the agent back, so runs it doesn't touch keep their saved signatures.
       ...((safe(() => checks.jobsMissingLinks(request, text, evidence)) || []).length ? { jobLinks: true } : {}),
+      ...((safe(() => checks.jobsLeftOut(request, text, evidence)) || []).length ? { jobsLeft: true } : {}),
+      ...(safe(() => checks.storePricesWithoutCompare(request, text, seen.map((c) => c.name))) === true ? { noCompare: true } : {}),
+      // Only when it sends the agent back: store prices deal_search couldn't confirm (see unconfirmedStorePrices).
+      ...((safe(() => checks.unconfirmedStorePrices(request, text, seen.filter((c) => c.name === 'deal_search').map((c) => String(c.result || '')).filter((t) => /each read from the store's own product page/.test(t)).join('\n'))) || []).length ? { storePrices: true } : {}),
       done: safe(() => checks.claimsDone(text)),
       order: safe(() => checks.ratingsOutOfOrder(request, text)),
       budget: safe(() => checks.missingBudgetTotal(request, text)),
@@ -108,6 +112,8 @@ export function checkSignature(run, now = new Date()) {
       ...(safe(() => checks.ratingsOutOfOrder(request, text) && checks.sortByRating(text)) ? { sorted: true } : {}),
       // Only with a question to the user out (an ask_user call before this draft), as in the agent.
       ...(seen.some((c) => c.name === 'ask_user') && safe(() => checks.bareWaitingReply(text, evidence)) === true ? { wait: true } : {}),
+      // Only when it sends the agent back: a lookup asked about before any search (see asksBeforeSearching).
+      ...(safe(() => checks.asksBeforeSearching(request, text, seen.map((c) => c.name))) === true ? { searchFirst: true } : {}),
     }));
   }
   // Python scripts: money back added to a cost, and prices typed in from memory (they stay flagged).

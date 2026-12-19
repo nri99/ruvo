@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { githubHeaders, psQuote, fetchLlamaAsset, downloadArchive, downloadModel, modelArg, modelChoice, modelMenu, starterTiers, STARTER_MODELS, zipExtractCommand } from './setup-engine.mjs';
+import { buildNumber, installedBuild, installEngine, versionText, githubHeaders, psQuote, fetchLlamaAsset, downloadArchive, downloadModel, modelArg, modelChoice, modelMenu, starterTiers, STARTER_MODELS, zipExtractCommand } from './setup-engine.mjs';
 
 let failed = 0;
 const check = (name, fn) => {
@@ -198,6 +198,109 @@ check('STARTER_MODELS: Qwen3.5/3.6 GGUFs from Hugging Face whose file name match
   // Sizes as listed on Hugging Face, 2026-12-17 (bytes / 1e9, one decimal): 5.17, 13.68, 2.74, 2.01.
   assert.deepEqual(Object.values(STARTER_MODELS).map((m) => m.size), ['5.2 GB', '13.7 GB', '2.7 GB', '2.0 GB']);
 });
+
+// Engine updates (2026-12-17): the build installed, the digest check, and when the autopilot tries a build.
+check('buildNumber: b-tags only', () => {
+  assert.equal(buildNumber('b13435'), 13435);
+  assert.equal(buildNumber('b12098'), 12098);
+  for (const t of ['v1.2.0', '', null, 'b12x', 'xb1']) assert.equal(buildNumber(t), 0, String(t));
+});
+check('installedBuild: the stamp first, then llama-server --version, null without an engine', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eng-'));
+  assert.equal(installedBuild(dir, () => 'unused'), null);
+  const bin = path.join(dir, process.platform === 'win32' ? 'llama-server.exe' : 'llama-server');
+  fs.writeFileSync(bin, '');
+  // The real text of build 12098 (engine/llama.cpp, 2026-12-17).
+  assert.equal(installedBuild(dir, () => 'version: 0.8.0-dev (build 12098, commit 149f5641b)\n'), 'b12098');
+  assert.equal(installedBuild(dir, () => 'something else'), null);
+  fs.writeFileSync(path.join(dir, 'ruvo-build.json'), JSON.stringify({ tag: 'b13435' }));
+  assert.equal(installedBuild(dir, () => 'version: 0.8.0-dev (build 12098, commit 149f5641b)'), 'b13435');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+// The real engine, when installed: the default reader must find its build (it prints the version on stderr).
+{
+  const real = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'engine', 'llama.cpp');
+  if (fs.existsSync(path.join(real, process.platform === 'win32' ? 'llama-server.exe' : 'llama-server'))) {
+    check('installedBuild: reads the installed engine\'s build from llama-server --version', () => {
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'eng-'));
+      const exe = process.platform === 'win32' ? 'llama-server.exe' : 'llama-server';
+      // A copy without the stamp, so the --version path is the one tested.
+      for (const f of fs.readdirSync(real)) if (f !== 'ruvo-build.json' && fs.statSync(path.join(real, f)).isFile()) fs.copyFileSync(path.join(real, f), path.join(tmp, f));
+      assert.match(String(installedBuild(tmp)), /^b\d+$/, `--version said: ${versionText(path.join(tmp, exe)).slice(0, 200)}`);
+      fs.rmSync(tmp, { recursive: true, force: true });
+    });
+  }
+}
+await checkAsync('installEngine: a download that does not match the digest is deleted, the engine left alone', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'eng-'));
+  const dest = path.join(root, 'llama.cpp');
+  fs.mkdirSync(dest); fs.writeFileSync(path.join(dest, 'keep.txt'), 'old engine');
+  const bytes = Buffer.from('not the real archive');
+  const fetchImpl = async () => new Response(bytes, { status: 200 });
+  // sha256 of the empty string, so it can't match these bytes.
+  const asset = { name: 'llama-b2-bin-win-vulkan-x64.zip', browser_download_url: 'https://example.invalid/a.zip', digest: 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' };
+  await assert.rejects(installEngine(dest, { release: { tag_name: 'b2' }, asset, fetchImpl, env: {} }), /does not match GitHub's SHA-256 digest/);
+  assert.equal(fs.readFileSync(path.join(dest, 'keep.txt'), 'utf8'), 'old engine');
+  assert.ok(!fs.existsSync(path.join(root, asset.name)), 'archive removed');
+  await assert.rejects(installEngine(dest, { release: { tag_name: 'b2' }, asset: { ...asset, digest: undefined }, fetchImpl, env: {}, requireDigest: true }), /no SHA-256 digest/);
+  assert.equal(fs.readFileSync(path.join(dest, 'keep.txt'), 'utf8'), 'old engine');
+  fs.rmSync(root, { recursive: true, force: true });
+});
+{
+  const { engineDue, speedOk, regressionsIn, engineRegressions, interruptedTrial, ENGINE_EVERY_MS } = await import('./eval/autopilot.mjs');
+  const now = Date.parse('2026-12-17T12:00:00Z');
+  check('engineDue: a newer build, not rejected, at most weekly', () => {
+    assert.equal(engineDue({}, 'b12098', 'b13435', buildNumber, now), true);
+    assert.equal(engineDue({}, 'b13435', 'b13435', buildNumber, now), false);
+    assert.equal(engineDue({}, 'b13500', 'b13435', buildNumber, now), false);
+    assert.equal(engineDue({}, null, 'b13435', buildNumber, now), true);
+    assert.equal(engineDue({}, 'b12098', 'v1.2.0', buildNumber, now), false);
+    assert.equal(engineDue({ engineRejected: { tag: 'b13435' } }, 'b12098', 'b13435', buildNumber, now), false);
+    assert.equal(engineDue({ engineRejected: { tag: 'b13400' } }, 'b12098', 'b13435', buildNumber, now), true);
+    assert.equal(ENGINE_EVERY_MS, 7 * 86400000);
+    assert.equal(engineDue({ engineTriedAt: '2026-12-12T12:00:00Z' }, 'b12098', 'b13435', buildNumber, now), false); // 5 days ago
+    assert.equal(engineDue({ engineTriedAt: '2026-12-10T12:00:00Z' }, 'b12098', 'b13435', buildNumber, now), true); // 7 days ago
+  });
+  check('speedOk: a 2,000-read + 300-written turn at most 5% slower, an answer required', () => {
+    // before: 2000/200 + 300/20 = 10 + 15 = 25 s; the limit is 26.25 s.
+    const before = { prompt: 200, gen: 20 };
+    assert.equal(speedOk(before, { prompt: 200, gen: 19 }), true); // 10 + 15.79 = 25.79
+    assert.equal(speedOk(before, { prompt: 200, gen: 18 }), false); // 10 + 16.67 = 26.67
+    assert.equal(speedOk(before, { prompt: 160, gen: 20 }), false); // 12.5 + 15 = 27.5
+    assert.equal(speedOk(before, { prompt: 150, gen: 30 }), true); // reads slower, 13.33 + 10 = 23.33 overall faster
+    // The measured case: b12098 657/23.8 (3.05 + 12.61 = 15.65 s) vs b13435 558/36.5 (3.58 + 8.22 = 11.80 s).
+    assert.equal(speedOk({ prompt: 656.6, gen: 23.8 }, { prompt: 558.3, gen: 36.5 }), true);
+    assert.equal(speedOk(before, null), false);
+    assert.equal(speedOk(before, { prompt: 300, gen: 0 }), false);
+    assert.equal(speedOk(before, { prompt: 0, gen: 30 }), false);
+    assert.equal(speedOk(null, { prompt: 50, gen: 5 }), true); // the old build didn't answer: any working build is better
+  });
+  check('regressionsIn: the REGRESSION lines of a lesson run', () => {
+    assert.deepEqual(regressionsIn('PASS a  1s\nREGRESSION web-qa-3\nFAIL x\nREGRESSION calendar-1\n  REGRESSION not-at-start\n'), ['web-qa-3', 'calendar-1']);
+    assert.deepEqual(regressionsIn('No taught lesson regressed.'), []);
+  });
+  check('engineRegressions: only lessons that fail on the new build and not on the old one', () => {
+    // The first real trial: four travel lessons failed on both builds, the job hunt only on the new one (say).
+    assert.deepEqual(engineRegressions(['l3-drive-or-fly', 'l7-flight-fixed', 'l14-job-hunt'], ['l3-drive-or-fly', 'l7-flight-fixed']), ['l14-job-hunt']);
+    assert.deepEqual(engineRegressions(['a', 'b'], ['a', 'b']), []);
+    assert.deepEqual(engineRegressions(['a', 'b'], []), ['a', 'b']);
+    assert.deepEqual(engineRegressions([], ['a']), []);
+    // Passed on the old build once, then on a third try on the new one: flaky, not the engine (2026-12-18).
+    assert.deepEqual(engineRegressions(['l7-flexible-month', 'l9-cross-check', 'l20-store-prices'], [], ['l20-store-prices']), ['l20-store-prices']);
+    assert.deepEqual(engineRegressions(['a', 'b'], ['a'], ['a', 'b']), ['b']);
+    assert.deepEqual(engineRegressions(['a', 'b'], [], []), []);
+  });
+  check('interruptedTrial: undone only when recorded, the old build kept, and its run gone', () => {
+    const t = { from: 'b12098', to: 'b13435' };
+    const dead = () => false, live = () => true;
+    // The 2026-12-17 crash: the record and llama.cpp-prev were left behind, pid 7220 gone after the restart.
+    assert.deepEqual(interruptedTrial({ engineTrialActive: t, pid: 7220 }, true, dead), t);
+    assert.equal(interruptedTrial({ engineTrialActive: t, pid: 7220 }, true, live), null); // still running
+    assert.deepEqual(interruptedTrial({ engineTrialActive: t, pid: null }, true, live), t); // no run recorded
+    assert.equal(interruptedTrial({ engineTrialActive: t, pid: 7220 }, false, dead), null); // nothing to put back
+    assert.equal(interruptedTrial({ pid: 7220 }, true, dead), null); // no trial recorded
+  });
+}
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exitCode = failed ? 1 : 0;

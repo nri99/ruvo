@@ -4,6 +4,36 @@ Versions follow `MAJOR.MINOR.PATCH`: a new minor version for new abilities, a pa
 release is tagged in git (`git tag -l`); the running version shows at the bottom of the sidebar.
 
 ## Unreleased
+- **Searches before asking "which one?"** Asked for the cheapest flight "from Springfield", the 9B listed
+  Springfields (with made-up airport codes) and ended on "Which one are you flying from?" without searching, on
+  both llama.cpp builds (27 saved runs, 2026-11-29 to 12-18). A lookup that ends on a question before any search
+  ran now goes back once to search with what the request says (a flight search takes a city name) and ask after
+  the results (`asksBeforeSearching`; 33 of 685 saved traces, 30 of them these failures). The lessons' trips say
+  "Springfield (PNS)" again, the user's home airport their graders expect (the Nov 26 rename had dropped it).
+- **Job lists and store prices hold up.** A find-jobs answer with no links at all, or with only counts ("the 11
+  jobs are listed above"), now goes back once to list each job with its link (`jobsMissingLinks`, `jobsLeftOut`;
+  0 of 316 saved passing job runs affected). A store price other than the one deal_search read from that
+  store's own product page (filled in from a category page or search results, or a marketplace seller or bundle
+  on a page the agent reopened) goes back once to quote only deal_search's prices (`unconfirmedStorePrices`; 0 of
+  144 saved product comparisons that passed, 5 l20 failures). deal_search now says re-reading a page that hides
+  its price won't show it and the link is for the user: one run reopened 9 pages after it. Store prices for
+  stores the user named, answered without deal_search at all, go back once to run it (`storePricesWithoutCompare`;
+  2 of 585 saved traces, both these failures; no saved passing run). These were
+  l14-job-hunt and l20-store-prices, failing on both engine builds.
+- **The hotel search takes `city`** (or `location`) as the place, like the car search; agents pass it.
+- **The llama.cpp b13435 rejection was a false alarm.** Its three "regressions" (l7-flexible-month,
+  l7-flight-fixed, l9-cross-check) failed the same way on b12098 before (Nov 29, Dec 2, Dec 15); the old build
+  passed them once in the blame check by chance. Prompts render byte-for-byte the same on both builds, sampling
+  defaults are the same, and replaying the first step (streamed and not) called tools 7 of 8 times on each.
+  A lesson that passes on the old build now runs a third time on the new one before it counts against it, so a
+  flaky lesson can't roll back a faster engine.
+- **llama.cpp updates itself, tested.** When the autopilot tests a new build of Ruvo, it also tries the newest
+  official llama.cpp (at most weekly): checked against GitHub's SHA-256 digest, measured against the current
+  engine on the everyday model (a typical turn may not get more than 5% slower), then every taught lesson runs
+  on it. A regression puts the old engine back (`engine/llama.cpp-prev`) and that build isn't tried again.
+  Measured on the RX 6650 XT, b12098 → b13435: Qwen3.5 9B writes 23.8 → 36.5 tok/s, Qwen3.6 35B-A3B 17.5 → 24.6.
+  The first full trial kept b13467 (2026-12-18): the 9B writes 17.3 → 43.7 tok/s, and all 94 taught lessons
+  passed on it (3 on a retry).
 - **Ruvo Guard is a Codex plugin too.** `codex plugin marketplace add nri99/ruvo`, then
   `codex plugin add ruvo-guard@ruvo` (`.codex-plugin/`, `.agents/plugins/marketplace.json`): the command gate
   blocks destructive shell commands in Codex with the reason. Codex 0.172 runs plugin hooks only with

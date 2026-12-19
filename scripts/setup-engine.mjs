@@ -1,7 +1,8 @@
 // Downloads the latest llama.cpp Vulkan build into ./engine/llama.cpp: the Windows zip, or on Linux
 // (2026-12-04) the Ubuntu tarball for x64 or arm64. Vulkan runs on AMD, NVIDIA and Intel GPUs.
 // Usage: npm run setup-engine
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEST = path.join(ROOT, 'engine', 'llama.cpp');
 const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
-const PATTERN = process.platform === 'win32' ? new RegExp(`bin-win-vulkan-${arch}\\.zip$`)
+export const PATTERN = process.platform === 'win32' ? new RegExp(`bin-win-vulkan-${arch}\\.zip$`)
   : process.platform === 'linux' ? new RegExp(`bin-ubuntu-vulkan-${arch}\\.tar\\.gz$`) : null;
 
 export function githubHeaders(env = process.env) {
@@ -44,6 +45,69 @@ export async function downloadArchive(url, dest, { fetchImpl = fetch, env = proc
   if (!res.ok) throw new Error(`Failed to download ${url} (HTTP ${res.status}).`);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.writeFileSync(dest, Buffer.from(await res.arrayBuffer()));
+}
+
+export const sha256File = (file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+
+// "b13435" -> 13435 (0 for anything else).
+export const buildNumber = (tag) => Number(String(tag || '').match(/^b(\d+)$/)?.[1] || 0);
+
+// The llama.cpp build in an engine folder: "b13435", from the stamp installEngine writes, or from llama-server
+// --version ("version: ... (build 12098, ...)") for an engine installed before the stamp existed. null: none.
+// llama-server prints the version on stderr: reading only stdout gave null on the first real trial (2026-12-17).
+export const versionText = (bin) => { const r = spawnSync(bin, ['--version'], { encoding: 'utf8', timeout: 30000, windowsHide: true }); return `${r.stdout || ''}${r.stderr || ''}`; };
+export function installedBuild(dir = DEST, run = versionText) {
+  try { const s = JSON.parse(fs.readFileSync(path.join(dir, 'ruvo-build.json'), 'utf8')); if (buildNumber(s.tag)) return s.tag; } catch { /* no stamp */ }
+  const bin = path.join(dir, process.platform === 'win32' ? 'llama-server.exe' : 'llama-server');
+  if (!fs.existsSync(bin)) return null;
+  let out = '';
+  try { out = run(bin); } catch (e) { out = `${e.stdout || ''}${e.stderr || ''}`; }
+  const n = String(out).match(/\(build (\d+)/)?.[1];
+  return n ? `b${n}` : null;
+}
+
+// Downloads a release asset and unpacks llama-server into dest (replacing it). The archive must match the SHA-256
+// digest GitHub publishes for the asset (the autopilot installs builds unattended, 2026-12-17); `requireDigest`
+// refuses an asset without one. Writes dest/ruvo-build.json with the build's tag.
+export async function installEngine(dest, { release, asset, fetchImpl = fetch, env = process.env, requireDigest = false } = {}) {
+  const want = String(asset.digest || '').match(/^sha256:([0-9a-f]{64})$/i)?.[1]?.toLowerCase();
+  if (!want && requireDigest) throw new Error(`GitHub lists no SHA-256 digest for ${asset.name}; not installing it unattended.`);
+  const engineDir = path.dirname(dest);
+  const archive = path.join(engineDir, asset.name);
+  await downloadArchive(asset.browser_download_url, archive, { fetchImpl, env });
+  if (want) {
+    const got = sha256File(archive);
+    if (got !== want) { fs.rmSync(archive, { force: true }); throw new Error(`${asset.name} does not match GitHub's SHA-256 digest (got ${got.slice(0, 12)}…, expected ${want.slice(0, 12)}…).`); }
+  }
+  fs.rmSync(dest, { recursive: true, force: true });
+  if (asset.name.endsWith('.zip')) {
+    fs.mkdirSync(dest, { recursive: true });
+    const cmd = zipExtractCommand(archive, dest, env);
+    execFileSync(cmd.file, cmd.args, { stdio: 'inherit', env: cmd.env });
+    if (!fs.existsSync(path.join(dest, 'llama-server.exe'))) throw new Error(`llama-server.exe is missing after unpacking ${asset.name} into ${dest}. Run npm run setup-engine again.`);
+  } else {
+    // The tarball keeps llama-server and its shared libraries in a subfolder: move that folder into place.
+    const tmp = path.join(engineDir, '.unpack');
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.mkdirSync(tmp, { recursive: true });
+    execFileSync('tar', ['-xzf', archive, '-C', tmp], { stdio: 'inherit' });
+    const find = (dir) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name);
+        if (e.isFile() && e.name === 'llama-server') return dir;
+        if (e.isDirectory()) { const hit = find(p); if (hit) return hit; }
+      }
+      return null;
+    };
+    const bin = find(tmp);
+    if (!bin) throw new Error('llama-server not found in the download.');
+    fs.renameSync(bin, dest);
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.chmodSync(path.join(dest, 'llama-server'), 0o755);
+  }
+  fs.rmSync(archive, { force: true });
+  fs.writeFileSync(path.join(dest, 'ruvo-build.json'), `${JSON.stringify({ tag: release.tag_name, asset: asset.name, sha256: want || null, installedAt: new Date().toISOString() }, null, 1)}\n`);
+  return dest;
 }
 
 // Unzipping on Windows (2026-12-07, found testing the one-line installer). Expand-Archive in powershell.exe failed
@@ -160,35 +224,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   const { release, asset } = await fetchLlamaAsset(PATTERN);
   console.log(`Downloading ${asset.name} (${(asset.size / 1e6).toFixed(0)} MB)…`);
 
-  const archive = path.join(ROOT, 'engine', asset.name);
-  await downloadArchive(asset.browser_download_url, archive);
-  fs.rmSync(DEST, { recursive: true, force: true });
-  if (process.platform === 'win32') {
-    fs.mkdirSync(DEST, { recursive: true });
-    const cmd = zipExtractCommand(archive, DEST);
-    execFileSync(cmd.file, cmd.args, { stdio: 'inherit', env: cmd.env });
-    if (!fs.existsSync(path.join(DEST, 'llama-server.exe'))) throw new Error(`llama-server.exe is missing after unpacking ${asset.name} into ${DEST}. Run npm run setup-engine again.`);
-  } else {
-    // The tarball keeps llama-server and its shared libraries in a subfolder: move that folder into place.
-    const tmp = path.join(ROOT, 'engine', '.unpack');
-    fs.rmSync(tmp, { recursive: true, force: true });
-    fs.mkdirSync(tmp, { recursive: true });
-    execFileSync('tar', ['-xzf', archive, '-C', tmp], { stdio: 'inherit' });
-    const find = (dir) => {
-      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-        const p = path.join(dir, e.name);
-        if (e.isFile() && e.name === 'llama-server') return dir;
-        if (e.isDirectory()) { const hit = find(p); if (hit) return hit; }
-      }
-      return null;
-    };
-    const bin = find(tmp);
-    if (!bin) throw new Error('llama-server not found in the download.');
-    fs.renameSync(bin, DEST);
-    fs.rmSync(tmp, { recursive: true, force: true });
-    fs.chmodSync(path.join(DEST, 'llama-server'), 0o755);
-  }
-  fs.rmSync(archive);
+  await installEngine(DEST, { release, asset });
   // Context sizes were fitted with the old build; re-measure with the new one.
   fs.rmSync(path.join(ROOT, 'data', 'fit-cache.json'), { force: true });
   console.log(`Installed llama.cpp ${release.tag_name} to ${DEST}`);

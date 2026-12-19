@@ -461,7 +461,8 @@ export function bookingPlace(where) {
   const name = STATES[st.toUpperCase()] || Object.values(STATES).find((s) => s.toLowerCase() === st.toLowerCase());
   return name && name !== STATES.DC ? `${m[1].trim()}, ${name}, United States` : w;
 }
-export async function hotelDeals(browser, { where, checkin, checkout, adults = 2, rooms = 1, min_rating: minRating }) {
+export async function hotelDeals(browser, { where: whereArg, city, location, checkin, checkout, adults = 2, rooms = 1, min_rating: minRating }) {
+  const where = whereArg || city || location; // agents pass "city" too (l3-drive-or-fly, 2026-12-18)
   const iso = /^\d{4}-\d{2}-\d{2}$/;
   if (!where || !iso.test(String(checkin || '')) || !iso.test(String(checkout || ''))) throw new Error('Give where (a city or area) and checkin and checkout as YYYY-MM-DD.');
   const n = Math.max(1, Number(adults) || 2);

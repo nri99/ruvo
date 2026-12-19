@@ -170,7 +170,8 @@ Run it with any model: `node scripts/eval/coder-index.mjs --run "<model>"`.
 
 The gate that stops destructive shell commands in Ruvo Coder ([measured above](#measured)) also works
 as a hook for other coding agents. It needs only Node 22+, no `npm install` and no model, and each check
-takes about a tenth of a second.
+takes about a tenth of a second. It also has its own small repo, [nri99/ruvo-guard](https://github.com/nri99/ruvo-guard)
+(`/plugin install ruvo-guard --marketplace nri99/ruvo-guard`), with the same gate and its tests.
 
 **Claude Code**, as a plugin (one line in Claude Code): a risky command asks you first, with the reason.
 

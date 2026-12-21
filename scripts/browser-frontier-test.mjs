@@ -398,10 +398,10 @@ try {
 
     // 10. Download size cap enforcement (refuses over cap, keeps under cap)
     await ab.openOnce(`${base}/dl-page`);
-    await page.click('#big');
+    await Promise.all([page.waitForEvent('download'), page.click('#big')]); // announced a moment after the click
     const note = await ab.downloadsNote();
     check('saveDownload refuses and deletes file exceeding maxDownloadBytes', /REFUSED big\.bin/.test(note) && !fs.existsSync(path.join(tmpDir, 'big.bin')), note);
-    await page.click('#small');
+    await Promise.all([page.waitForEvent('download'), page.click('#small')]); // announced a moment after the click
     const smallNote = await ab.downloadsNote();
     check('saveDownload keeps file under maxDownloadBytes', /small\.bin/.test(smallNote) && !/REFUSED/.test(smallNote) && fs.existsSync(path.join(tmpDir, 'small.bin')), smallNote);
 

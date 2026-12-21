@@ -26,7 +26,7 @@ export const GROUPS = [
   ['gas', /\b(gas (prices?|stations?)|(cheap|cheapest|regular|premium|unleaded) gas|diesel|fuel prices?|petrol)\b/i, ['deal_search', 'places']],
   // One item's price at stores ("which store has the PS5 cheapest"): deal_search kind product.
   ['shopping', /\b(cheapest|lowest price|best price|price (of|for|at|on)|how much (is|are|does|do)|in stock|which store|best buy|amazon|walmart|target|costco|home depot|lowe'?s|on sale)\b/i, ['deal_search']],
-  ['browser', /\b(website|site|web ?page|https?:\/\/|www\.|\.com\b|browser|sign ?in|log ?in|account|book(ing)?|reserve|order|buy|checkout|cart|form|fill out|apply|portal|click)\b/i, ['browser_open', 'browser_read', 'browser_data', 'browser_click', 'browser_type', 'browser_scroll', 'browser_back', 'browser_look', 'request_sign_in']],
+  ['browser', /\b(website|site|web ?page|https?:\/\/|www\.|\.com\b|browser|sign ?in|log ?in|account|book(ing)?|reserve|order|buy|checkout|cart|form|fill out|apply|portal|click|tabs?|switch tab|new tab|infinite scroll|product grid)\b/i, ['browser_open', 'browser_read', 'browser_data', 'browser_click', 'browser_type', 'browser_scroll', 'browser_back', 'browser_look', 'request_sign_in']],
   ['timing', /\b(wait\s+\d+|wait for|pause\s+\d+|sleep|seconds?|video|trailer|playback|watch\w*)\b/i, ['wait']],
   // Forms and uploads only for tasks that fill something in: an eBay search got fill_form, browser_upload
   // and download_file (~620 tokens a step) for its ".com".

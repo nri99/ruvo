@@ -4,6 +4,14 @@ Versions follow `MAJOR.MINOR.PATCH`: a new minor version for new abilities, a pa
 release is tagged in git (`git tag -l`); the running version shows at the bottom of the sidebar.
 
 ## Unreleased
+- **Stronger browser tools.** Agents can fill up to 15 form fields in one step (text, dropdowns, dates,
+  checkboxes, read back after; password and card fields refused, submit still asks), wait for a selector or
+  text instead of a fixed delay, collect repeating cards across infinite scroll and safe "Next" pages
+  (`browser_data` items, capped and de-duplicated), open/list/switch/close their own tabs, click by text,
+  label or role when a ref goes stale (one retry after a re-read), see same-origin iframes and a short
+  page-regions summary. Repeat plain fetches within 45 s come from memory; downloads cap at 50 MB.
+- **Browser tools read per-size stock** (Shopify variants, hidden size swatches), name bot walls plainly
+  instead of reporting an empty page, and return what loaded when a page times out.
 - **Fewer false fact-check flags.** Numbers the agent worked out itself (arithmetic on given values, elapsed
   times, arrival times, output of read-only Python it ran) no longer count as "not found in any source"; on
   saved answers, false flags on passing runs fell 49 → 40 with no real problem missed.

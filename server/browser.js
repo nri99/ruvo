@@ -221,9 +221,9 @@ export async function warmUp(tab, url) {
   const host = new URL(url).hostname;
   if (warmedUp.has(host)) return false;
   warmedUp.add(host);
-  await tab.goto(new URL(url).origin, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
+  await tab.goto(new URL(url).origin, { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
   await humanize(tab);
-  await tab.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await tab.goto(url, { waitUntil: 'domcontentloaded', timeout: 15000 });
   await humanize(tab);
   return true;
 }
@@ -604,19 +604,48 @@ function snapshotScript({ maxElements, maxText, find = '' }) {
   };
   deepAll(document, '[data-agent-ref]').forEach((e) => e.removeAttribute('data-agent-ref'));
   const sel = [
-    'a[href]', 'button', 'input:not([type=hidden])', 'textarea', 'select', 'summary',
+    'a[href]', 'button', 'input:not([type=hidden])', 'textarea', 'select', 'summary', 'label',
     '[role=button]', '[role=link]', '[role=tab]', '[role=menuitem]', '[role=checkbox]',
     '[role=option]', '[role=switch]', '[role=combobox]', '[role=searchbox]', '[contenteditable=""]', '[contenteditable=true]',
   ].join(',');
   // Raised cents ("$ 237 . 97" on Home Depot) join up so the agent reads and quotes $237.97.
   const clean = (s) => (s || '').replace(/\s+/g, ' ').replace(/\$ ?(\d[\d,]*) \. (\d\d)(?!\d)/g, '$$$1.$2').trim();
+  const hiddenRadioLabel = (el) => {
+    if (el.tagName !== 'LABEL') return null;
+    const ctrl = el.control || (el.htmlFor ? document.getElementById(el.htmlFor) : null);
+    if (!ctrl || ctrl.tagName !== 'INPUT' || !/^(radio|checkbox)$/i.test(ctrl.type || '')) return null;
+    const cr = ctrl.getBoundingClientRect();
+    const ccs = getComputedStyle(ctrl);
+    const hidden = cr.width < 2 || cr.height < 2 || ccs.visibility === 'hidden' || ccs.display === 'none' || ccs.opacity === '0';
+    return hidden ? ctrl : null;
+  };
   const candidates = [];
-  for (const el of deepAll(document, sel)) {
-    const r = el.getBoundingClientRect();
-    if (r.width < 2 || r.height < 2 || el.disabled) continue;
-    const cs = getComputedStyle(el);
-    if (cs.visibility === 'hidden' || cs.display === 'none') continue;
-    candidates.push({ el, inView: r.bottom > 0 && r.top < innerHeight });
+  const collectFromRoot = (root, inIframe = false) => {
+    for (const el of deepAll(root, sel)) {
+      const ctrl = el.tagName === 'LABEL' ? hiddenRadioLabel(el) : null;
+      if (el.tagName === 'LABEL' && !ctrl) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2 || el.disabled) continue;
+      const cs = getComputedStyle(el);
+      if (cs.visibility === 'hidden' || cs.display === 'none') continue;
+      candidates.push({ el, ctrl, inView: inIframe ? true : (r.bottom > 0 && r.top < innerHeight), inIframe });
+    }
+  };
+  collectFromRoot(document, false);
+  // Accessible same-origin iframes (skip ad/CAPTCHA frames), up to 4 frames.
+  const SKIP_IFRAME = /recaptcha|hcaptcha|turnstile|challenges\.cloudflare|doubleclick|googlesyndication|adservice|amazon-adsystem|criteo/i;
+  let iframeCount = 0;
+  for (const ifr of document.querySelectorAll('iframe')) {
+    if (iframeCount >= 4) break;
+    const src = String(ifr.getAttribute('src') || '');
+    if (SKIP_IFRAME.test(src)) continue;
+    try {
+      const doc = ifr.contentDocument;
+      if (!doc?.body) continue;
+      doc.querySelectorAll('[data-agent-ref]').forEach((e) => e.removeAttribute('data-agent-ref'));
+      collectFromRoot(doc, true);
+      iframeCount++;
+    } catch { /* cross-origin iframe cannot be accessed */ }
   }
   // find: every element on the whole page whose text, label, placeholder, value or link has one of its words,
   // instead of the first 60 from the top. Sort menus, "add a location" controls, Next buttons and results
@@ -735,11 +764,11 @@ function snapshotScript({ maxElements, maxText, find = '' }) {
   const signInPage = deepAll(document, 'input[type=password]').length > 0
     || deepAll(document, 'input').some((el) => el.offsetParent && (/username/i.test(el.autocomplete || '')
       || /user.?(name|id)|login|logon|online.?id/i.test(`${el.name} ${el.id}`)));
-  const lines = chosen.map(({ el, inView }, i) => {
+  const lines = chosen.map(({ el, ctrl, inView, inIframe }, i) => {
     const ref = i + 1;
     el.setAttribute('data-agent-ref', String(ref));
     const tag = el.tagName.toLowerCase();
-    let kind = el.getAttribute('role') || tag;
+    let kind = ctrl ? 'option' : (el.getAttribute('role') || tag);
     if (tag === 'input') kind = `input[${el.type}]`;
     let label = clean(el.getAttribute('aria-label') || (['input', 'textarea', 'select'].includes(tag) ? labelText(el) : el.innerText) || el.getAttribute('title') || el.getAttribute('alt') || '');
     if (!label && tag === 'input' && ['submit', 'button'].includes(el.type)) label = clean(el.value);
@@ -756,6 +785,14 @@ function snapshotScript({ maxElements, maxText, find = '' }) {
       if (el.value) line += secret ? ' (filled; value hidden)' : ` value="${clean(el.value).slice(0, 40)}"`;
     }
     if (el.type === 'checkbox' || el.type === 'radio') line += el.checked ? ' (checked)' : ' (unchecked)';
+    if (ctrl) {
+      if (ctrl.checked) line += ' (selected)';
+      const cls = `${el.className || ''} ${ctrl.className || ''}`;
+      if (ctrl.disabled || el.getAttribute('aria-disabled') === 'true' || /\b(sold[- ]?out|unavailable|out[- ]?of[- ]?stock)\b/i.test(cls)) line += ' (unavailable)';
+    } else if (tag === 'button' || /^(button|tab|option|radio|checkbox|switch)$/.test(el.getAttribute('role') || '')) {
+      if (el.getAttribute('aria-pressed') === 'true' || el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-checked') === 'true') line += ' (selected)';
+      if (el.getAttribute('aria-disabled') === 'true') line += ' (disabled)';
+    }
     if (tag === 'select') line += ` selected="${clean(el.selectedOptions[0]?.text).slice(0, 40)}"`;
     if (forms.length > 1 && el.form) line += ` (form ${forms.indexOf(el.form) + 1})`;
     // Where every link goes, as a full address it can be quoted as: with only the link's text listed,
@@ -772,6 +809,7 @@ function snapshotScript({ maxElements, maxText, find = '' }) {
         } catch { /* not a link */ }
       }
     }
+    if (inIframe) line += ' (iframe)';
     if (!inView) line += ' (offscreen)';
     return line;
   });
@@ -863,12 +901,24 @@ function snapshotScript({ maxElements, maxText, find = '' }) {
   };
   const main = document.querySelector('main, [role=main], article, #content') || document.body;
   const text = clean(main?.innerText || '').slice(0, maxText);
+  // Compact page-region summary: visible landmarks + top headings (for small-model orientation).
+  const isShown = (el) => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(el).visibility !== 'hidden' && getComputedStyle(el).display !== 'none'; };
+  const regionNames = [];
+  for (const [selR, nameR] of [['nav, [role=navigation]', 'nav'], ['main, [role=main]', 'main'], ['aside, [role=complementary]', 'aside'], ['footer, [role=contentinfo]', 'footer'], ['dialog[open], [role=dialog]', 'dialog']]) {
+    if ([...document.querySelectorAll(selR)].some(isShown)) regionNames.push(nameR);
+  }
+  const headings = [...document.querySelectorAll('h1, h2')].filter(isShown).map((h) => clean(h.innerText || '').slice(0, 35)).filter(Boolean);
+  const uniqHeadings = [...new Set(headings)].slice(0, 4);
+  const regionParts = [];
+  if (regionNames.length) regionParts.push(regionNames.join(', '));
+  if (uniqHeadings.length) regionParts.push(`headings: ${uniqHeadings.map((h) => `"${h}"`).join(' | ')}`);
+  const regions = regionParts.join(' · ').slice(0, 180);
   const total = document.documentElement.scrollHeight;
   const pct = total > innerHeight ? Math.round((scrollY / (total - innerHeight)) * 100) : 100;
   const position = `scrolled ${pct}% (page is ${Math.max(1, Math.round(total / innerHeight))} screens tall)`;
   let results = [];
   try { results = signInPage ? [] : pageResults(); } catch { /* a page that breaks the walk lists no results */ }
-  return { title: document.title, url: location.href, elements: lines.join('\n'), text, position, scrollY, scrollHeight: total, viewport: innerHeight, signIn: signInPage, results };
+  return { title: document.title, url: location.href, elements: lines.join('\n'), text, regions, position, scrollY, scrollHeight: total, viewport: innerHeight, signIn: signInPage, results };
 }
 
 // The result cards snapshotScript found, as lines the agent can quote: name, price, rating, link.
@@ -876,6 +926,101 @@ export function resultsText(results) {
   if (!results?.length) return '';
   const rows = results.map((r, i) => `${i + 1}. ${r.name}${r.price ? ` | ${r.price}` : ''}${r.rating ? ` | ${r.rating} stars` : ''} | ${r.link}`);
   return `Results on this page, in its order (${results.length}; names, prices and links as the page shows them):\n${rows.join('\n')}\n`;
+}
+
+// Match a semantic target ({ text, label, role }) against a parsed element listing (Map<ref, { kind, label, nth }>).
+// Prefers exact case-insensitive match, then unique prefix/word match, then unique substring match.
+const ROLE_KIND_RE = {
+  button: /^(button|input\[(submit|button|reset)\])$/i,
+  link: /^(a|link)$/i,
+  input: /^(input\[|textarea|textbox|searchbox|combobox)/i,
+  textbox: /^(input\[(text|email|search|tel|url|number)\]|textarea|textbox)$/i,
+  searchbox: /^(input\[search\]|searchbox|input\[text\])$/i,
+  select: /^(select|combobox)$/i,
+  combobox: /^(select|combobox)$/i,
+  checkbox: /^(input\[checkbox\]|checkbox|switch)$/i,
+  radio: /^(input\[radio\]|radio|option)$/i,
+  tab: /^tab$/i,
+  option: /^(option|menuitem)$/i,
+};
+export function matchListingTarget(listing, { text = '', label = '', role = '' } = {}) {
+  if (!listing || typeof listing.entries !== 'function') return null;
+  const raw = String(text || label || '').replace(/\s+/g, ' ').trim();
+  const want = raw.toLowerCase();
+  const roleKey = String(role || '').toLowerCase().trim();
+  const roleRe = ROLE_KIND_RE[roleKey] || (roleKey ? new RegExp(`^${roleKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') : null);
+  const all = [...listing.entries()].map(([ref, entry]) => ({ ref, entry }));
+  const pool = roleRe ? all.filter(({ entry }) => roleRe.test(String(entry.kind || ''))) : all;
+  if (!pool.length) return null;
+  if (!want) {
+    return pool.length === 1 ? pool[0] : { ambiguous: pool.slice(0, 5) };
+  }
+  const cleanLabel = (entry) => String(entry.label || '').replace(/^placeholder:\s*/i, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const exact = pool.filter(({ entry }) => cleanLabel(entry) === want);
+  if (exact.length === 1) return exact[0];
+  if (exact.length > 1) return exact[0];
+  const prefix = pool.filter(({ entry }) => cleanLabel(entry).startsWith(want));
+  if (prefix.length === 1) return prefix[0];
+  const words = want.split(/\s+/).filter((w) => w.length >= 2);
+  if (words.length) {
+    const allWords = pool.filter(({ entry }) => {
+      const l = cleanLabel(entry);
+      return words.every((w) => l.includes(w));
+    });
+    if (allWords.length === 1) return allWords[0];
+  }
+  const sub = pool.filter(({ entry }) => cleanLabel(entry).includes(want));
+  if (sub.length === 1) return sub[0];
+  const closest = (prefix.length ? prefix : sub).slice(0, 5);
+  return closest.length > 1 ? { ambiguous: closest } : null;
+}
+
+// True when a wait_for string looks like a CSS selector rather than plain visible text.
+export function isCssSelector(s) {
+  const t = String(s || '').trim();
+  if (!t || t.length > 200) return false;
+  if (/^[#.]\S+/.test(t)) return true;
+  if (/^\[[^\]\n]+\]/.test(t)) return true;
+  if (/^[a-z][a-z0-9-]*([#.\[]|:)/i.test(t) && !/\s{2,}/.test(t)) return true;
+  if (/^(?:main|article|section|table|form|dialog|input|button|select|textarea|ul|ol|h[1-6])\s*(?:[>+~]|\s+(?:[#.[]|[a-z]+))/i.test(t)) return true;
+  return false;
+}
+
+// Dedupe extracted item cards by normalized URL (stripping hash/tracking params) or name|price key.
+export function dedupeItems(items = []) {
+  const out = [];
+  const seen = new Set();
+  let removed = 0;
+  for (const item of items || []) {
+    if (!item || typeof item !== 'object') continue;
+    let key = '';
+    if (item.link) {
+      try {
+        const u = new URL(String(item.link));
+        u.hash = '';
+        for (const k of [...u.searchParams.keys()]) {
+          if (/^(utm_|pf_rd_|ref_?$|lnk$|prehydrateclick$|_encoding$|psc$|qid$|sr$|spm$|trk|tracking|clickid|gclid$|fbclid$|cmp$|cid$)/i.test(k)) u.searchParams.delete(k);
+        }
+        key = `url:${u.origin}${u.pathname}${u.search}`.toLowerCase();
+      } catch { /* invalid URL: fall back to name+price */ }
+    }
+    if (!key) key = `np:${String(item.name || '').trim().toLowerCase()}|${String(item.price || '').trim().toLowerCase()}`;
+    if (seen.has(key)) { removed++; continue; }
+    seen.add(key);
+    out.push(item);
+  }
+  return { items: out, removed };
+}
+
+export function formatExtractedItems({ items = [], pages = [], scrolls = 0, complete = false, reason = '', removed = 0 } = {}) {
+  const status = complete ? 'COMPLETE' : 'PARTIAL';
+  const rows = items.map((r, i) => `${i + 1}. ${r.name}${r.price ? ` | ${r.price}` : ''}${r.rating ? ` | ${r.rating} stars` : ''}${r.link ? ` | ${r.link}` : ''}`);
+  const header = [
+    `${status} item extraction: ${items.length} unique item(s) across ${pages.length || 1} page(s)${scrolls ? `, ${scrolls} scroll(s)` : ''}${removed ? ` (${removed} duplicate(s) removed)` : ''}.`,
+    reason ? `Stopped: ${reason}` : '',
+    ...pages.map((u, i) => `Page ${i + 1}: ${u}`),
+  ].filter(Boolean);
+  return `${header.join('\n')}${rows.length ? `\n\n${rows.join('\n')}` : '\n\n(No repeating item cards found on this page.)'}`;
 }
 
 // ---- data pages load in the background (browser_data) --------------------------------------------------
@@ -983,7 +1128,7 @@ export function parseListing(text) {
 // ---- bot walls, consent banners, fallbacks --------------------------------------------
 // Travel, banking and shopping sites often block automated browsers. Recognizing that quickly lets
 // the agent move on instead of retrying (one session retried usaa.com 49 times).
-const BLOCK_PATTERNS = /verify (that )?you are (a )?human|are you a robot|captcha|unusual traffic|access denied|pardon our interruption|enable cookies|just a moment\.\.\.|attention required|request blocked|bot detection|please enable (javascript|js) and cookies|automated (access|queries)|security check|press (&|and) hold|blocked by network security|log in to use old reddit|something went wrong on our end|request unsuccessful|incapsula|perimeterx|confirm (that )?(you are|this \w+ was made by) a human|complete the following challenge/i;
+const BLOCK_PATTERNS = /verify (that )?you are (a )?human|are you a robot|captcha|unusual traffic|access denied|you don'?t have permission to access|sorry, you have been blocked|this request was blocked|pardon our interruption|enable cookies|just a moment\.\.\.|attention required|request blocked|bot detection|please enable (javascript|js) and cookies|enable javascript and cookies to continue|automated (access|queries)|security check|human verification|datadome|kasada|reference #\d+\.[0-9a-f]+|press (&|and) hold|blocked by network security|log in to use old reddit|something went wrong on our end|request unsuccessful|incapsula|perimeterx|confirm (that )?(you are|this \w+ was made by) a human|complete the following challenge/i;
 
 // A page that is one pick in a row of picks, not the end: after the outbound flight, Google Flights shows
 // "Choose return to Springfield", and a-flight-booking-page stopped there asking "Would you like me to book
@@ -1062,10 +1207,19 @@ export function isExplicitBlock(title = '', text = '') {
   return Boolean(blockBannerMatch(title, text));
 }
 
-export function detectBlock(title = '', text = '') {
+export function isTimeoutError(err) {
+  return /Timeout \d+ms exceeded|timed out/i.test(String(err?.message || err || ''));
+}
+
+export function detectBlock(title = '', text = '', status = 0) {
+  const code = Number(status) || 0;
   const m = blockBannerMatch(title, text);
-  if (m) return `the site shows a bot check ("${m[0]}")`;
-  if (String(text).replace(/\s+/g, ' ').trim().length < 120) return 'the page is nearly empty (likely a bot check or a page that needs a real browser)';
+  if (m) return `the site shows a bot check ("${m[0]}")${code ? ` (HTTP ${code})` : ''}`;
+  const cleanLen = String(text).replace(/\s+/g, ' ').trim().length;
+  if ((code === 403 || code === 429 || code === 503) && cleanLen < 600) {
+    return `HTTP ${code} (access blocked by site)`;
+  }
+  if (cleanLen < 120) return 'the page is nearly empty (likely a bot check or a page that needs a real browser)';
   return null;
 }
 
@@ -1077,7 +1231,7 @@ export function detectBlock(title = '', text = '') {
 export function pageFacts(blocks) {
   const items = [];
   const walk = (x) => {
-    if (!x || typeof x !== 'object' || items.length > 40) return;
+    if (!x || typeof x !== 'object' || items.length > 60) return;
     if (Array.isArray(x)) { x.forEach(walk); return; }
     if (x['@graph']) walk(x['@graph']);
     if (x['@type']) items.push(x);
@@ -1102,12 +1256,67 @@ export function pageFacts(blocks) {
     return /New/i.test(c) ? 'new' : /Refurb/i.test(c) ? 'refurbished' : /Used/i.test(c) ? 'used' : /Damaged/i.test(c) ? 'damaged' : c ? c.toLowerCase() : '';
   };
   const offersText = (list) => {
-    const offers = [].concat(list || []);
-    const text = offers.slice(0, 4).map(offerText).filter(Boolean).join('; ');
-    const prices = new Set(offers.map((o) => (o && typeof o === 'object' ? String(o.price ?? '') : '')).filter(Boolean));
-    return text && prices.size > 1 && offers.some((o) => o && typeof o === 'object' && !o.itemCondition) ? `${text} (several prices and the page doesn't say which is new: check before quoting the lowest)` : text;
+    const offers = [].concat(list || []).filter((o) => o && typeof o === 'object');
+    if (!offers.length) return '';
+    const text = offers.length <= 4
+      ? offers.map((o) => offerText(o, offers.length > 1)).filter(Boolean).join('; ')
+      : summarizeManyOffers(offers);
+    const prices = new Set(offers.map((o) => String(o.price ?? '')).filter(Boolean));
+    return text && prices.size > 1 && offers.some((o) => !o.itemCondition) ? `${text} (several prices and the page doesn't say which is new: check before quoting the lowest)` : text;
   };
-  const offerText = (o) => (!o || typeof o !== 'object' ? '' : [money(o), condition(o), str(o.name), /InStock/i.test(o.availability) ? 'in stock' : /OutOfStock|SoldOut/i.test(o.availability) ? 'out of stock' : /PreOrder/i.test(o.availability) ? 'pre-order' : '', o.seller ? `sold by ${str(o.seller)}` : '', o.priceValidUntil ? `until ${str(o.priceValidUntil).slice(0, 10)}` : '', o.isAccessibleForFree === true ? 'free' : ''].filter(Boolean).join(', '));
+  const summarizeManyOffers = (offers) => {
+    const inStock = offers.filter((o) => /InStock/i.test(o.availability || ''));
+    const outStock = offers.filter((o) => /OutOfStock|SoldOut/i.test(o.availability || ''));
+    const labelOf = (o) => [str(o.name), str(o.size), str(o.color), !o.name && !o.size && o.sku ? `sku ${str(o.sku)}` : ''].filter(Boolean).join(' ');
+    if (inStock.length || outStock.length) {
+      const parts = [];
+      if (inStock.length) {
+        const shown = inStock.slice(0, 8).map((o) => [labelOf(o), money(o)].filter(Boolean).join(' ')).filter(Boolean);
+        parts.push(`${inStock.length} in stock${shown.length ? ` (${shown.join(', ')}${inStock.length > 8 ? ', ...' : ''})` : ''}`);
+      }
+      if (outStock.length) parts.push(`${outStock.length} out of stock`);
+      const other = offers.length - inStock.length - outStock.length;
+      if (other > 0) parts.push(`${other} other`);
+      return parts.join('; ');
+    }
+    return offers.slice(0, 4).map((o) => offerText(o, true)).filter(Boolean).join('; ') + (offers.length > 4 ? `; +${offers.length - 4} more` : '');
+  };
+  const offerText = (o, multi = false) => {
+    if (!o || typeof o !== 'object') return '';
+    const seller = str(o.seller);
+    const name = str(o.name) || (multi && o.sku ? `sku ${str(o.sku)}` : '');
+    return [
+      money(o),
+      condition(o),
+      name,
+      /InStock/i.test(o.availability) ? 'in stock' : /OutOfStock|SoldOut/i.test(o.availability) ? 'out of stock' : /PreOrder/i.test(o.availability) ? 'pre-order' : '',
+      seller ? `sold by ${seller}` : '',
+      o.priceValidUntil ? `until ${str(o.priceValidUntil).slice(0, 10)}` : '',
+      o.isAccessibleForFree === true ? 'free' : '',
+    ].filter(Boolean).join(', ');
+  };
+  const variantGroupSummary = (variants) => {
+    const list = [].concat(variants || []).filter((v) => v && typeof v === 'object');
+    if (!list.length) return '';
+    const inStock = [];
+    const outStock = [];
+    const unknown = [];
+    for (const v of list) {
+      const offer = Array.isArray(v.offers) ? v.offers[0] : v.offers;
+      const avail = String(offer?.availability || v.availability || '');
+      const label = [str(v.color), str(v.size), str(v.name)].filter(Boolean).filter((x, i, a) => i === 0 || !a[i - 1].includes(x)).join(' / ') || str(v.sku);
+      const price = offer ? money(offer) : '';
+      const item = [label, price].filter(Boolean).join(' ');
+      if (/InStock/i.test(avail)) inStock.push(item);
+      else if (/OutOfStock|SoldOut/i.test(avail)) outStock.push(label || item);
+      else unknown.push(item);
+    }
+    const parts = [];
+    if (inStock.length) parts.push(`${inStock.length} in stock (${inStock.slice(0, 8).join(', ')}${inStock.length > 8 ? ', ...' : ''})`);
+    if (outStock.length) parts.push(`${outStock.length} out of stock${outStock.length <= 6 ? ` (${outStock.join(', ')})` : ''}`);
+    if (!inStock.length && !outStock.length && unknown.length) parts.push(`${unknown.length} variants`);
+    return parts.join('; ');
+  };
   const address = (a) => (typeof a === 'string' ? a : a && typeof a === 'object' ? [a.streetAddress, a.addressLocality, a.addressRegion, a.postalCode].map(str).filter(Boolean).join(', ') : '');
   const rating = (r) => (r && r.ratingValue != null ? `rated ${r.ratingValue}${r.bestRating ? `/${r.bestRating}` : ''}${r.reviewCount || r.ratingCount ? ` (${r.reviewCount || r.ratingCount} reviews)` : ''}` : '');
   const hours = (x) => {
@@ -1132,7 +1341,8 @@ export function pageFacts(blocks) {
     // The site's own organization (Visit Springfield's office on an event page) isn't the page's subject.
     if (/^(Organization|Corporation|WebSite|WebPage|NewsMediaOrganization|TouristInformationCenter|BreadcrumbList|SiteNavigationElement|ImageObject|Person)$/.test(t) && items.length > 1) continue;
     let line = '';
-    if (/Product|Vehicle|Book|SoftwareApplication/.test(t)) line = [name, x.brand ? `by ${str(x.brand)}` : '', offersText(x.offers), rating(x.aggregateRating)].filter(Boolean).join(' · ');
+    if (/ProductGroup/.test(t) && x.hasVariant) line = [name, x.brand ? `by ${str(x.brand)}` : '', variantGroupSummary(x.hasVariant), offersText(x.offers), rating(x.aggregateRating)].filter(Boolean).join(' · ');
+    else if (/Product|Vehicle|Book|SoftwareApplication/.test(t)) line = [name, x.brand ? `by ${str(x.brand)}` : '', offersText(x.offers), rating(x.aggregateRating)].filter(Boolean).join(' · ');
     else if (/Event/.test(t)) line = [name, future(x.startDate) ? `starts ${future(x.startDate)}` : '', future(x.startDate) && future(x.endDate) ? `ends ${future(x.endDate)}` : '', x.location && [str(x.location.name), address(x.location.address)].some(Boolean) ? `at ${[str(x.location.name), address(x.location.address)].filter(Boolean).join(', ')}` : '', /Cancelled|Postponed/i.test(x.eventStatus || '') ? str(x.eventStatus).replace(/^https?:\/\/schema\.org\//, '') : '', offersText(x.offers), x.isAccessibleForFree === true ? 'free' : ''].filter(Boolean).join(' · ');
     else if (/JobPosting/.test(t)) line = [name, x.hiringOrganization ? `at ${str(x.hiringOrganization)}` : '', /TELECOMMUTE/i.test(x.jobLocationType || '') ? 'remote' : address(x.jobLocation?.address || [].concat(x.jobLocation || [])[0]?.address), pay(x.baseSalary), x.employmentType ? str([].concat(x.employmentType).join('/')).toLowerCase() : '', x.datePosted ? `posted ${str(x.datePosted).slice(0, 10)}` : '', x.validThrough ? `closes ${str(x.validThrough).slice(0, 10)}` : ''].filter(Boolean).join(' · ');
     else if (x.address || x.telephone || x.openingHours || x.openingHoursSpecification) line = [name, address(x.address), x.telephone ? str(x.telephone) : '', hours(x) ? `hours ${hours(x)}` : '', x.priceRange ? `price range ${str(x.priceRange)}` : '', x.checkinTime ? `check-in ${str(x.checkinTime)}` : '', x.checkoutTime ? `check-out ${str(x.checkoutTime)}` : '', rating(x.aggregateRating), offersText(x.makesOffer || x.offers)].filter(Boolean).join(' · ');
@@ -1295,6 +1505,9 @@ function decodeEntitiesSimple(s) {
   return String(s || '')
     .replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
     .replace(/&quot;/gi, '"').replace(/&#39;|&#x27;|&apos;/gi, "'")
+    .replace(/&ndash;/gi, '\u2013').replace(/&mdash;/gi, '\u2014')
+    .replace(/&lsquo;|&rsquo;/gi, "'").replace(/&ldquo;|&rdquo;/gi, '"')
+    .replace(/&hellip;/gi, '\u2026')
     .replace(/&#(\d+);/g, (_, d) => { try { return String.fromCodePoint(Number(d)); } catch { /* invalid codepoint */ return _; } })
     .replace(/&#x([0-9a-f]+);/gi, (_, h) => { try { return String.fromCodePoint(parseInt(h, 16)); } catch { /* invalid hex codepoint */ return _; } });
 }
@@ -1569,6 +1782,187 @@ export function extractEmbeddedState(html, baseUrl = '') {
   return { lists, summary: lists.length ? appendCapturedJson('', lists, { minDomChars: Infinity }) : '' };
 }
 
+// Extracts per-variant availability from structured HTML/JSON on product pages (Shopify embedded
+// product JSON, WooCommerce variation attributes, JSON-LD ProductGroup/Product offers).
+export function extractProductVariants(html, _baseUrl = '') {
+  const src = String(html || '').slice(0, 2000000);
+  if (!src) return [];
+  const out = [];
+  const seen = new Set();
+  const push = (v) => {
+    const label = String(v?.label || '').replace(/\s+/g, ' ').trim();
+    if (!label || typeof v?.available !== 'boolean') return;
+    const key = `${label.toLowerCase()}|${v.sku || ''}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const price = Number(v.price);
+    const compareAt = Number(v.compareAt);
+    out.push({
+      label: label.slice(0, 80),
+      price: Number.isFinite(price) && price > 0 ? price : null,
+      compareAt: Number.isFinite(compareAt) && compareAt > 0 ? compareAt : null,
+      available: v.available,
+      sku: String(v.sku || '').trim().slice(0, 40),
+    });
+  };
+
+  const normShopifyPrice = (p) => {
+    if (p == null || p === '') return null;
+    if (typeof p === 'number') return Number.isInteger(p) && p >= 100 ? p / 100 : p;
+    const s = String(p).replace(/[$,\s]/g, '');
+    const n = Number(s);
+    if (!Number.isFinite(n)) return null;
+    return !s.includes('.') && n >= 100 ? n / 100 : n;
+  };
+
+  const walkVariants = (node, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > 5 || out.length >= 200) return;
+    if (Array.isArray(node)) {
+      for (const el of node) walkVariants(el, depth + 1);
+      return;
+    }
+    if (Array.isArray(node.variants) && node.variants.length) {
+      for (const v of node.variants) {
+        if (!v || typeof v !== 'object' || typeof v.available !== 'boolean') continue;
+        const opts = [v.option1, v.option2, v.option3].filter((x) => x != null && String(x).trim() !== '' && String(x).toLowerCase() !== 'default title');
+        const label = opts.length ? opts.join(' / ') : (v.title || v.name || '');
+        if (!label || String(label).toLowerCase() === 'default title') continue;
+        push({
+          label,
+          price: normShopifyPrice(v.price),
+          compareAt: normShopifyPrice(v.compare_at_price),
+          available: v.available,
+          sku: v.sku || '',
+        });
+      }
+    }
+    for (const k of ['product', 'initialProduct', 'productData', 'data', 'props', 'pageProps']) {
+      if (node[k] && typeof node[k] === 'object') walkVariants(node[k], depth + 1);
+    }
+  };
+
+  // 1. Embedded <script type="application/json"> blobs (Shopify themes, Next.js, etc.)
+  for (const m of src.matchAll(/<script\b[^>]*type=["']application\/json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    const raw = m[1].trim();
+    if (raw.length < 30 || raw.length > 600000 || !/"variants"\s*:/i.test(raw)) continue;
+    try { walkVariants(JSON.parse(raw)); } catch { /* ignore malformed JSON */ }
+  }
+
+  // 2. Inline JS assignments holding product/variant JSON (e.g. `var meta = {"product":...}` or `product: {...}`)
+  for (const m of src.matchAll(/\b(?:var\s+\w+\s*=\s*|window\.\w+\s*=\s*|"product"\s*:\s*)(?=\{[^{}]{0,2000}"variants"\s*:)/gi)) {
+    const start = m.index + m[0].length;
+    const raw = sliceBalancedJson(src, start, 400000);
+    if (!raw || !/"available"\s*:\s*(?:true|false)/i.test(raw)) continue;
+    try { walkVariants(JSON.parse(raw)); } catch { /* ignore non-JSON literal */ }
+  }
+
+  // 3. WooCommerce `data-product_variations="[...]"` HTML attribute
+  for (const m of src.matchAll(/data-product_variations=(?:"([^"]{20,500000})"|'([^']{20,500000})')/gi)) {
+    const raw = decodeEntitiesSimple(m[1] || m[2] || '');
+    try {
+      const list = JSON.parse(raw);
+      if (!Array.isArray(list)) continue;
+      for (const v of list) {
+        if (!v || typeof v !== 'object' || typeof v.is_in_stock !== 'boolean') continue;
+        const attrs = v.attributes && typeof v.attributes === 'object' ? Object.values(v.attributes).filter(Boolean).join(' / ') : '';
+        push({
+          label: attrs || v.sku || '',
+          price: v.display_price ?? v.display_regular_price ?? null,
+          compareAt: v.display_regular_price && Number(v.display_regular_price) > Number(v.display_price) ? v.display_regular_price : null,
+          available: v.is_in_stock,
+          sku: v.sku || '',
+        });
+      }
+    } catch { /* ignore malformed variation JSON */ }
+  }
+
+  // 4. Schema.org JSON-LD ProductGroup.hasVariant / Product.offers with per-variant labels
+  const ldBlocks = parseLd([...src.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)].slice(0, 20).map((m) => m[1]));
+  const walkLd = (x) => {
+    if (!x || typeof x !== 'object' || out.length >= 200) return;
+    if (Array.isArray(x)) { x.forEach(walkLd); return; }
+    if (x['@graph']) walkLd(x['@graph']);
+    const t = [].concat(x['@type'] || []).join(' ');
+    if (/ProductGroup/.test(t) && Array.isArray(x.hasVariant)) {
+      for (const v of x.hasVariant) {
+        const offer = Array.isArray(v?.offers) ? v.offers[0] : v?.offers;
+        const availStr = String(offer?.availability || v?.availability || '');
+        if (!/InStock|OutOfStock|SoldOut/i.test(availStr)) continue;
+        const label = [v.color, v.size, v.name].filter((s) => s && typeof s === 'string').filter((s, i, a) => i === 0 || !a[i - 1].includes(s)).join(' / ') || v.sku || '';
+        push({ label, price: offer?.price ?? null, compareAt: null, available: /InStock/i.test(availStr), sku: v.sku || '' });
+      }
+    } else if (/Product/.test(t) && Array.isArray(x.offers) && x.offers.length > 1) {
+      for (const o of x.offers) {
+        const availStr = String(o?.availability || '');
+        if (!/InStock|OutOfStock|SoldOut/i.test(availStr)) continue;
+        const label = [o.name, o.size, o.sku ? `sku ${o.sku}` : ''].filter((s) => s && typeof s === 'string').join(' / ');
+        if (!label) continue;
+        push({ label, price: o?.price ?? null, compareAt: null, available: /InStock/i.test(availStr), sku: o.sku || '' });
+      }
+    }
+  };
+  ldBlocks.forEach(walkLd);
+  return out;
+}
+
+export function formatVariantSummary(variants, { maxChars = 1200 } = {}) {
+  const list = (Array.isArray(variants) ? variants : []).filter((v) => v && v.label && typeof v.available === 'boolean');
+  if (!list.length) return '';
+  const inStock = list.filter((v) => v.available);
+  const outStock = list.filter((v) => !v.available);
+  const fmtIn = (v) => {
+    const p = v.price != null ? ` ($${v.price.toFixed(2)}${v.compareAt && v.compareAt > v.price ? `, was $${v.compareAt.toFixed(2)}` : ''})` : '';
+    return `${v.label}${p}`;
+  };
+  const lines = [`Product variants / availability (${inStock.length} in stock, ${outStock.length} out of stock):`];
+  if (inStock.length) {
+    const shown = inStock.slice(0, 25).map(fmtIn).join(', ');
+    lines.push(`- In stock: ${shown}${inStock.length > 25 ? `, +${inStock.length - 25} more` : ''}`);
+  } else {
+    lines.push('- In stock: none');
+  }
+  if (outStock.length) {
+    const shown = outStock.slice(0, 25).map((v) => v.label).join(', ');
+    lines.push(`- Out of stock: ${shown}${outStock.length > 25 ? `, +${outStock.length - 25} more` : ''}`);
+  }
+  const text = lines.join('\n');
+  return `${text.length > maxChars ? `${text.slice(0, maxChars - 3)}...` : text}\n\n`;
+}
+
+// Fetches Shopify's public `/products/<handle>.js` endpoint when a product page didn't embed
+// per-variant stock in its HTML directly. General Shopify platform support, not site-specific.
+async function fetchShopifyVariants(url, html, opts = {}) {
+  if (opts.noVariantProbe) return '';
+  const isLocal = /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::|\/|$)/i.test(String(url || ''));
+  if (isLocal && !opts.allowLocalVariantProbe) return '';
+  let u;
+  try { u = new URL(url); } catch { /* invalid URL: no variant probe */ return ''; }
+  const m = u.pathname.match(/\/products\/([^/?#]+)\/?$/i);
+  if (!m) return '';
+  if (!/cdn\.shopify\.com|Shopify\.shop|shopify-section/i.test(String(html || ''))) return '';
+  try {
+    const r = await fetch(`${u.origin}/products/${m[1]}.js`, {
+      headers: { accept: 'application/json', 'user-agent': UA_FALLBACK },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!r.ok) return '';
+    const data = await r.json();
+    if (!Array.isArray(data?.variants) || !data.variants.length) return '';
+    const variants = data.variants.map((v) => {
+      const optsList = [v.option1, v.option2, v.option3].filter((x) => x != null && String(x).trim() !== '' && String(x).toLowerCase() !== 'default title');
+      const label = optsList.length ? optsList.join(' / ') : String(v.title || '').trim();
+      return {
+        label,
+        price: Number.isFinite(Number(v.price)) ? Number(v.price) / 100 : null,
+        compareAt: Number.isFinite(Number(v.compare_at_price)) && Number(v.compare_at_price) > 0 ? Number(v.compare_at_price) / 100 : null,
+        available: Boolean(v.available),
+        sku: String(v.sku || ''),
+      };
+    }).filter((v) => v.label && v.label.toLowerCase() !== 'default title');
+    return formatVariantSummary(variants);
+  } catch { /* variant endpoint unavailable or blocked */ return ''; }
+}
+
 // Extracts OpenGraph/price metadata, RSS/Atom feeds, <link rel="next">, and publication/modified dates from HTML.
 export function extractHtmlMetadata(html, baseUrl = '') {
   const head = String(html || '').slice(0, 120000);
@@ -1643,7 +2037,7 @@ export function readabilityExtract(html, baseUrl = '') {
     if (textLen < 400) return '';
     const md = htmlToMarkdown(parsed.content || '', baseUrl);
     return md.length >= 250 ? md : '';
-  } catch { return ''; }
+  } catch { /* variant endpoint unavailable or blocked */ return ''; }
 }
 
 // Plain HTTP request + clean Markdown/text, for fast HTTP-first reads or pages the browser can't load.
@@ -1827,7 +2221,7 @@ function metaRefreshTarget(html, finalUrl) {
     const resolved = new URL(m[2].trim(), finalUrl);
     if (!/^https?:$/i.test(resolved.protocol) || resolved.href === finalUrl) return '';
     return resolved.href;
-  } catch { return ''; }
+  } catch { /* variant endpoint unavailable or blocked */ return ''; }
 }
 
 async function fetchWithImpitFallback(url, headers, opts = {}) {
@@ -1884,8 +2278,21 @@ async function fetchWithImpitFallback(url, headers, opts = {}) {
   throw fetchErr || new Error(`Fetch failed for ${url}`);
 }
 
+// Brief in-memory TTL cache for plain HTTP reads so repeated fetches in the same session are instant.
+const PLAIN_FETCH_TTL_MS = 45000;
+const PLAIN_FETCH_CACHE_MAX = 32;
+const plainFetchCache = new Map();
+export function clearPlainFetchCache() { plainFetchCache.clear(); }
+
 export async function plainFetch(url, opts = {}) {
   const isLocal = /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::|\/|$)/i.test(String(url || ''));
+  const useTtlCache = !opts.fresh && opts.ttlCache !== false && (opts.ttlCache === 'always' || !isLocal);
+  const ttlKey = String(url || '');
+  if (useTtlCache && plainFetchCache.has(ttlKey)) {
+    const hit = plainFetchCache.get(ttlKey);
+    if (Date.now() - hit.at < PLAIN_FETCH_TTL_MS) return { ...hit.value, fromTtlCache: true };
+    plainFetchCache.delete(ttlKey);
+  }
   const shouldCache = opts.conditionalCache !== false
     && /^https?:\/\//i.test(String(url || ''))
     && (opts.conditionalCache === 'always' || !isLocal);
@@ -1906,6 +2313,10 @@ export async function plainFetch(url, opts = {}) {
   const finalUrl = res.url || url;
   const finish = async (out) => {
     const withMeta = { via, spaShell: false, ...out };
+    if (useTtlCache && withMeta.status === 200 && !withMeta.spaShell && withMeta.text && withMeta.text.length <= 500000 && !detectBlock(withMeta.title, withMeta.text)) {
+      plainFetchCache.set(ttlKey, { at: Date.now(), value: withMeta });
+      if (plainFetchCache.size > PLAIN_FETCH_CACHE_MAX) plainFetchCache.delete(plainFetchCache.keys().next().value);
+    }
     if (shouldCache && withMeta.status >= 200 && withMeta.status < 300 && !withMeta.spaShell && (etag || lastModified) && withMeta.text && withMeta.text.length >= 120 && !detectBlock(withMeta.title, withMeta.text)) {
       await cachePut(url, { title: withMeta.title, text: withMeta.text, etag, lastModified }).catch(() => {});
     }
@@ -1977,7 +2388,11 @@ export async function plainFetch(url, opts = {}) {
   const body = readerMd && (!hasSemanticRoot ? readerMd.length >= Math.min(250, htmlMd.length * 0.45) : readerMd.length >= htmlMd.length * 0.85)
     ? readerMd
     : (htmlMd || readerMd);
-  let text = pageFacts(withShownPrice(parseLd(ld), meta.shown)) + body;
+  const extractedVariants = extractProductVariants(html, finalUrl);
+  const onlySkus = extractedVariants.length > 0 && extractedVariants.every((v) => /^sku\s+/i.test(v.label));
+  let variantBlock = (!extractedVariants.length || onlySkus) ? await fetchShopifyVariants(finalUrl, html, opts) : '';
+  if (!variantBlock) variantBlock = formatVariantSummary(extractedVariants);
+  let text = pageFacts(withShownPrice(parseLd(ld), meta.shown)) + variantBlock + body;
   if (meta.published || meta.modified) {
     const dateLine = `Dates: ${[meta.published ? `published ${meta.published}` : '', meta.modified ? `updated ${meta.modified}` : ''].filter(Boolean).join(' · ')}`;
     if (!text.slice(0, 350).includes(meta.published || meta.modified)) text = `${dateLine}\n\n${text}`;
@@ -2459,9 +2874,16 @@ export class AgentBrowser {
       let file = path.join(dir, name);
       for (let i = 2; fs.existsSync(file); i++) file = path.join(dir, name.replace(/(\.\w+)?$/, ` (${i})$1`));
       await d.saveAs(file);
+      const size = fs.statSync(file).size;
+      const maxBytes = this.maxDownloadBytes || 50 * 1024 * 1024;
+      if (size > maxBytes) {
+        fs.rmSync(file, { force: true });
+        this.newDownloads.push(`REFUSED ${name} (${Math.max(1, Math.round(size / 1024))} KB exceeds limit of ${Math.max(1, Math.round(maxBytes / 1024))} KB)`);
+        return;
+      }
       let extra = '';
       try { extra = (await this.onDownload?.(file, d.page()?.url() || '')) || ''; } catch { /* optional */ }
-      this.newDownloads.push(`${file} (${Math.max(1, Math.round(fs.statSync(file).size / 1024))} KB)${extra ? `. ${extra}` : ''}`);
+      this.newDownloads.push(`${file} (${Math.max(1, Math.round(size / 1024))} KB)${extra ? `. ${extra}` : ''}`);
     })().catch(() => {}).finally(() => this.downloading.delete(job));
     this.downloading.add(job);
   }
@@ -2510,10 +2932,46 @@ export class AgentBrowser {
     return (await this.page.screenshot({ type: 'jpeg', quality: 70 })).toString('base64');
   }
 
-  async snapshot({ maxElements = 48, maxText = 1500, find = '', full = false, internal = false } = {}) {
+  // Bounded smart wait for a CSS selector or visible text phrase (never throws on timeout).
+  async waitForCondition(waitFor, waitMs = 5000) {
+    const target = String(waitFor || '').trim();
+    if (!target) return { matched: true, waitedMs: 0 };
+    const page = await this.getPage();
+    const budget = Math.min(10000, Math.max(500, Math.round(Number(waitMs) || 5000)));
+    const t0 = Date.now();
+    if (isCssSelector(target)) {
+      const matched = await page.locator(target).first().waitFor({ state: 'visible', timeout: budget }).then(() => true, () => false);
+      return { matched, waitedMs: Date.now() - t0 };
+    }
+    const needle = target.toLowerCase();
+    while (Date.now() - t0 < budget) {
+      if (this.callSignal?.aborted) break;
+      const found = await page.evaluate((want) => {
+        const hasText = (doc) => String(doc?.body?.innerText || '').toLowerCase().includes(want);
+        if (hasText(document)) return true;
+        for (const el of document.querySelectorAll('*')) {
+          if (el.shadowRoot && String(el.shadowRoot.textContent || '').toLowerCase().includes(want)) return true;
+        }
+        for (const ifr of document.querySelectorAll('iframe')) {
+          try { if (ifr.contentDocument && hasText(ifr.contentDocument)) return true; } catch { /* cross-origin iframe */ }
+        }
+        return false;
+      }, needle).catch(() => { /* page navigating during poll */ return false; });
+      if (found) return { matched: true, waitedMs: Date.now() - t0 };
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    return { matched: false, waitedMs: Date.now() - t0 };
+  }
+
+  async snapshot({ maxElements = 48, maxText = 1500, find = '', full = false, internal = false, waitFor = '', waitMs = 5000 } = {}) {
     await this.waitForUser();
     const page = await this.getPage();
     this.trackData(page);
+    let waitNote = '';
+    if (String(waitFor || '').trim()) {
+      const w = await this.waitForCondition(waitFor, waitMs);
+      if (!w.matched) waitNote = `Wait timed out after ${w.waitedMs}ms: "${String(waitFor).trim()}" did not appear.\n`;
+    }
     await this.screenshot();
     const args = { maxElements, maxText, find: String(find || '').slice(0, 100) };
     // A page still navigating (weather.gov's forecast box goes to the forecast a moment after Enter) is
@@ -2530,10 +2988,11 @@ export class AgentBrowser {
     this.listing = parseListing(s.elements);
     this.aliases = new Map();
     const records = (this.pageData || []).reduce((n, l) => n + l.rows.length, 0);
-    const note = (await this.downloadsNote()) + (s.signIn ? 'Sign-in page: never type a username, password or code yourself. If the task needs the user\'s account, call request_sign_in so they sign in here with "Take control".\n' : '')
+    const note = waitNote + (await this.downloadsNote()) + (s.signIn ? 'Sign-in page: never type a username, password or code yourself. If the task needs the user\'s account, call request_sign_in so they sign in here with "Take control".\n' : '')
       + (records && !s.signIn ? `This page also loaded ${records} records in the background (products, results, listings...): browser_data shows them as clean fields (names, prices, links).\n` : '')
       + choiceStepNote(s.text);
-    const head = `URL: ${s.url}\nTitle: ${s.title}\nPosition: ${s.position}\nScroll: y=${s.scrollY} height=${s.scrollHeight} viewport=${s.viewport}\n${note}${resultsText(s.results)}`;
+    const regionsLine = s.regions ? `Regions: ${s.regions}\n` : '';
+    const head = `URL: ${s.url}\nTitle: ${s.title}\n${regionsLine}Position: ${s.position}\nScroll: y=${s.scrollY} height=${s.scrollHeight} viewport=${s.viewport}\n${note}${resultsText(s.results)}`;
     // The baseline is the last listing the model was shown: an internal refresh (resolveRef) neither compacts
     // nor moves it, or controls that refresh saw would never be shown (Codex's review, 2026-11-08).
     const compact = full || find || internal ? null : compactListing(this.lastListing, s);
@@ -2553,14 +3012,76 @@ export class AgentBrowser {
     }
   }
 
+  // Multi-tab helpers belonging strictly to this agent.
+  agentPages() {
+    if (this.wantsShared) {
+      const list = [...(this.ownPages || [])].filter((p) => p && !p.isClosed());
+      if (this.page && !this.page.isClosed() && !list.includes(this.page)) list.push(this.page);
+      return list;
+    }
+    return (this.context?.pages?.() || (this.page && !this.page.isClosed() ? [this.page] : [])).filter((p) => p && !p.isClosed());
+  }
+
+  async listTabs() {
+    const pages = this.agentPages();
+    if (!pages.length) return 'No tabs are open. Use browser_open to open a URL.';
+    const lines = [];
+    for (let i = 0; i < pages.length; i++) {
+      const p = pages[i];
+      const title = await p.title().catch(() => { /* tab may be navigating */ return ''; });
+      const active = p === this.page ? ' [active]' : '';
+      lines.push(`${i + 1}.${active} ${title || '(untitled)'} — ${p.url() || 'about:blank'}`);
+    }
+    return `Open tabs (${pages.length}):\n${lines.join('\n')}`;
+  }
+
+  async switchTab(index) {
+    await this.waitForUser();
+    const pages = this.agentPages();
+    const i = Math.floor(Number(index)) - 1;
+    if (!Number.isInteger(i) || i < 0 || i >= pages.length) {
+      throw new Error(`Invalid tab index ${index}. There are ${pages.length} open tab(s); use browser_read with tabs="list" to see them.`);
+    }
+    this.page = pages[i];
+    await this.page.bringToFront?.().catch(() => { /* focus optional */ });
+    return `Switched to tab ${i + 1} of ${pages.length}.\n${await this.snapshot({ full: true })}`;
+  }
+
+  async closeTab(index) {
+    await this.waitForUser();
+    const pages = this.agentPages();
+    if (!pages.length) return 'No tabs are open.';
+    const idx = index == null ? pages.indexOf(this.page) : Math.floor(Number(index)) - 1;
+    if (!Number.isInteger(idx) || idx < 0 || idx >= pages.length) {
+      throw new Error(`Invalid tab index ${index}. There are ${pages.length} open tab(s).`);
+    }
+    const target = pages[idx];
+    const closedUrl = target.url?.() || '';
+    await target.close().catch(() => { /* already closed */ });
+    const left = this.agentPages();
+    this.page = left.length ? left.at(-1) : null;
+    if (!left.length) return `Closed tab ${idx + 1} (${closedUrl}). No tabs remain open.`;
+    return `Closed tab ${idx + 1} (${closedUrl}).\n${await this.listTabs()}`;
+  }
+
   // Opens a URL in the agent's visible browser. On a bot wall it tries the other kinds of browser;
   // the Chrome window comes last, so a page that stays blocked is left in a real browser window for
   // the user to take over.
-  async open(url) {
+  async open(url, { newTab = false, waitFor = '', waitMs = 5000 } = {}) {
     await this.waitForUser();
     this.formFilledAt = 0; this.formUrl = ''; // leaving the filled form (if any): nothing left to keep open
     if (!/^[a-z]+:/i.test(url)) url = `https://${url}`;
-    if (this.wantsShared) return this.openOnce(url); // the Agent profile is the one browser
+    if (newTab) {
+      const previous = await this.getPage();
+      this.checkAction();
+      if (!this.ownPages.has(previous)) this.watchPage(previous);
+      const next = await previous.context().newPage();
+      try { this.checkAction(); } catch (e) { await next.close().catch(() => { /* aborted before open */ }); throw e; }
+      this.watchPage(next);
+      this.page = next;
+      return this.openOnce(url, { waitFor, waitMs });
+    }
+    if (this.wantsShared) return this.openOnce(url, { waitFor, waitMs }); // the Agent profile is the one browser
     const order = kindsFor(url, this.mode);
     const kinds = [...order.filter((k) => k !== 'headed'), ...order.filter((k) => k === 'headed')];
     let lastErr;
@@ -2568,7 +3089,7 @@ export class AgentBrowser {
       this.checkAction();
       if (!(await this.switchTo(kind))) continue;
       try {
-        const snap = await this.openOnce(url);
+        const snap = await this.openOnce(url, { waitFor, waitMs });
         siteKind.set(hostKey(url), kind);
         return snap;
       } catch (e) {
@@ -2624,28 +3145,40 @@ export class AgentBrowser {
     return { snap, signIn: !!this.onSignInPage || looksLikeSignIn };
   }
 
-  async openOnce(url) {
+  async openOnce(url, { timeoutMs = 20000, waitFor = '', waitMs = 5000 } = {}) {
     const page = await this.getPage();
     this.trackData(page);
     this.pageData = [];
+    let partialNote = '';
     try {
       // One retry when a load is aborted (a new profile's first start once aborted the first load).
       this.checkAction();
-      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(async (e) => {
+      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: timeoutMs }).catch(async (e) => {
         if (!/ERR_ABORTED/.test(e.message)) throw e;
         await page.waitForTimeout(1000);
         this.checkAction();
-        await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await page.goto(url, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
       });
     } catch (e) {
-      throw new Error(`${e.message.split('\n')[0]}. The site may block automated browsers; try fetch_url (it falls back to a plain request and an archived copy) or another source.`);
+      // Slow pages (e.g. heavy search results with trackers/ads) often render usable content before
+      // domcontentloaded fires. Return a partial snapshot instead of throwing a bare timeout.
+      const landed = page.url?.() || '';
+      if (isTimeoutError(e) && /^https?:/i.test(landed)) {
+        const partialSnap = await this.snapshot({ full: true, waitFor, waitMs }).catch(() => { /* partial read best-effort */ return ''; });
+        const partialMain = partialSnap.split('Main text')[1] || '';
+        if (partialMain.replace(/\s+/g, ' ').trim().length >= 120 && !detectBlock(await page.title().catch(() => { /* title optional */ return ''; }), partialMain)) {
+          return `Note: page load timed out before finishing; showing partial content loaded so far.\n${partialSnap}`;
+        }
+        partialNote = ' (partial content was still empty)';
+      }
+      throw new Error(`${e.message.split('\n')[0]}${partialNote}. The site may block automated browsers; try fetch_url (it falls back to a plain request and an archived copy) or another source.`);
     }
     await this.settle(page);
     await this.waitOutCheck(page);
     await waitForHydration(page, 2500);
     this.checkAction();
     await dismissConsent(page);
-    let snap = await this.snapshot({ full: true }); // a page just opened is a full look (and the bot check reads its text)
+    let snap = await this.snapshot({ full: true, waitFor, waitMs }); // a page just opened is a full look (and the bot check reads its text)
     let mainText = snap.split('Main text')[1] || '';
     let blocked = detectBlock(await page.title().catch(() => { /* title optional */ return ''; }), mainText);
     // A page its scripts build after loading (MDN's search or SPA skeletons) is empty/loading at first: one more look.
@@ -2718,6 +3251,24 @@ export class AgentBrowser {
     return `Data the page loaded in the background (from the site's own requests; the records behind what it shows):\n\n${best.map((l) => formatRecords(l, l.source)).join('\n\n')}\n\nThe values are the site's own. Links may be relative to the site; prices may be in cents if the field name says so.`;
   }
 
+  // Locates [data-agent-ref="N"] in the main page or in an accessible same-origin child frame.
+  async findRefLocator(ref) {
+    const sel = `[data-agent-ref="${Number(ref)}"]`;
+    const mainLoc = this.page.locator(sel).first();
+    if (await mainLoc.count().catch(() => { /* frame may be navigating */ return 0; })) return mainLoc;
+    if (typeof this.page.frames === 'function') {
+      const mainFrame = this.page.mainFrame?.();
+      for (const f of this.page.frames()) {
+        if (f === mainFrame) continue;
+        try {
+          const fLoc = f.locator(sel).first();
+          if (await fLoc.count().catch(() => { /* detached frame */ return 0; })) return fLoc;
+        } catch { /* cross-origin or detached frame */ }
+      }
+    }
+    return mainLoc;
+  }
+
   // A ref from the latest listing, as an element now: { loc, ref, note } or null. Pages re-render (search
   // suggestions, results filling in, React redraws) and drop the numbers the listing put on them, and the
   // click failed with "No element with ref" (the only browser errors in lesson runs, 2026-10-30). Then the
@@ -2728,10 +3279,10 @@ export class AgentBrowser {
     if (!this.page) return null;
     const n = Number(ref);
     const alias = this.aliases?.get(n);
-    const loc = this.locator(alias ?? n);
+    const loc = await this.findRefLocator(alias ?? n);
     const there = await loc.count().catch(() => 0);
-    if (alias !== undefined) return there ? { loc, ref: alias, note: this.aliasNote } : null; // gone again: re-read
-    if (there) return { loc, ref: n, note: '' };
+    if (alias !== undefined) return there ? { loc, ref: alias, note: this.aliasNote, entry: this.listing?.get(alias) } : null; // gone again: re-read
+    if (there) return { loc, ref: n, note: '', entry: this.listing?.get(n) };
     const was = this.listing?.get(n);
     if (!was?.label) return null;
     await this.snapshot({ internal: true }); // a refresh the model doesn't see keeps the listing it last saw as the baseline
@@ -2741,11 +3292,39 @@ export class AgentBrowser {
     if (!found) return null;
     this.aliases.set(n, found);
     this.aliasNote = `The page had changed since its last listing: ${was.kind} "${was.label}" (was [${n}]) is now [${found}].`;
-    return { loc: this.locator(found), ref: found, note: this.aliasNote };
+    return { loc: await this.findRefLocator(found), ref: found, note: this.aliasNote, entry: this.listing?.get(found) };
   }
 
-  // The element a ref stands for now (resolveRef), or its old locator when it's gone (checks on it then fail).
+  // Resolves a numeric ref OR a semantic target ({ ref, text, label, role }) to { loc, ref, note, entry } or null.
+  async resolveTarget(target) {
+    if (!this.page) return null;
+    if (typeof target === 'number' || (typeof target === 'string' && /^\d+$/.test(target.trim()))) {
+      return this.resolveRef(Number(target));
+    }
+    if (target && typeof target === 'object') {
+      if (target.ref != null && target.ref !== '') return this.resolveRef(Number(target.ref));
+      const want = String(target.text || target.label || '').trim();
+      const role = String(target.role || '').trim();
+      if (!want && !role) return null;
+      let hit = matchListingTarget(this.listing, { text: want, role });
+      if (!hit || hit.ambiguous) {
+        await this.snapshot({ find: want || role, internal: true }).catch(() => { /* internal refresh optional */ });
+        hit = matchListingTarget(this.listing, { text: want, role });
+      }
+      if (!hit || hit.ambiguous) return null;
+      const loc = await this.findRefLocator(hit.ref);
+      const there = await loc.count().catch(() => { /* element check optional */ return 0; });
+      if (!there) return null;
+      return { loc, ref: hit.ref, note: `Matched ${hit.entry.kind} "${hit.entry.label}" as [${hit.ref}].`, entry: hit.entry };
+    }
+    return null;
+  }
+
+  // The element a ref or semantic target stands for now, or its old locator when it's gone (checks on it then fail).
   async at(ref) {
+    if (ref && typeof ref === 'object') {
+      return (await this.resolveTarget(ref))?.loc ?? this.locator(ref.ref ?? 0);
+    }
     return (await this.resolveRef(ref))?.loc ?? this.locator(ref);
   }
 
@@ -2819,56 +3398,90 @@ export class AgentBrowser {
       .catch(() => true);
   }
 
-  async click(ref) {
+  async click(target) {
     await this.waitForUser();
     const page = await this.getPage();
-    const found = await this.resolveRef(ref);
-    if (!found) throw new Error(`No element with ref ${ref}, and nothing with its label is on the page now. Call browser_read to refresh the element list.`);
-    const { loc } = found;
-    // Overlays (cookie banners, sticky headers, popups) often intercept clicks on travel and shopping
-    // sites (15 click timeouts in one session): dismiss banners, then force the click, then click via script.
-    let how = '';
-    try {
-      this.checkAction();
-      await loc.click({ timeout: 5000 });
-    } catch {
-      this.checkAction();
-      await dismissConsent(this.page || page);
+    const targetDesc = typeof target === 'object' && target
+      ? (target.ref != null ? `ref ${target.ref}` : `${target.role ? `${target.role} ` : ''}"${target.text || target.label || ''}"`)
+      : `ref ${target}`;
+    let found = await this.resolveTarget(target);
+    if (!found) {
+      const hintWords = typeof target === 'object' && target ? String(target.text || target.label || '').toLowerCase() : '';
+      const close = hintWords && this.listing
+        ? [...this.listing.entries()]
+          .filter(([, e]) => e.label && e.label.toLowerCase().includes(hintWords.split(/\s+/)[0] || ''))
+          .slice(0, 3)
+          .map(([r, e]) => `[${r}] ${e.kind} "${e.label}"`)
+        : [];
+      const closeNote = close.length ? ` Closest elements: ${close.join(', ')}.` : '';
+      throw new Error(`No element matching ${targetDesc}, and nothing with its label is on the page now.${closeNote} Call browser_read(find="...") to search the whole page and get a fresh ref.`);
+    }
+    const beforeUrl = (this.page || page).url?.() || '';
+    const attemptClick = async (loc) => {
       try {
-        // A forced click lands on whatever is on top at that spot: on Google Flights a "Vacation rentals"
-        // card covered the flight rows, and three clicks on flights opened Google's hotel search
-        // (a-flight-booking-page, act-i1, 2026-11-06). When another element is on top, the element itself
-        // gets the click (pointer, mouse and click events), not the cover.
         this.checkAction();
-        await loc.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => {});
-        this.checkAction();
-        const covered = await loc.evaluate((el) => {
-          const r = el.getBoundingClientRect();
-          const x = r.left + r.width / 2;
-          const y = r.top + r.height / 2;
-          const top = document.elementFromPoint(x, y);
-          if (!top || top === el || el.contains(top) || top.contains(el)) return false;
-          for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
-            const Ev = type.startsWith('pointer') && window.PointerEvent ? PointerEvent : MouseEvent;
-            el.dispatchEvent(new Ev(type, { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, button: 0 }));
-          }
-          return true;
-        }, null, { timeout: 3000 });
-        if (covered) how = 'something covered it, so the element itself was clicked';
-        else {
-          this.checkAction();
-          await loc.click({ timeout: 3000, force: true });
-          how = 'clicked through an overlay';
-        }
+        await loc.click({ timeout: 5000 });
+        return '';
       } catch {
         this.checkAction();
-        await loc.evaluate((el) => el.click(), null, { timeout: 3000 });
-        how = 'clicked via script because the element was covered or hidden';
+        await dismissConsent(this.page || page);
+        try {
+          // A forced click lands on whatever is on top at that spot: on Google Flights a "Vacation rentals"
+          // card covered the flight rows, and three clicks on flights opened Google's hotel search
+          // (a-flight-booking-page, act-i1, 2026-11-06). When another element is on top, the element itself
+          // gets the click (pointer, mouse and click events), not the cover.
+          this.checkAction();
+          await loc.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => {});
+          this.checkAction();
+          const covered = await loc.evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            const x = r.left + r.width / 2;
+            const y = r.top + r.height / 2;
+            const top = document.elementFromPoint(x, y);
+            if (!top || top === el || el.contains(top) || top.contains(el)) return false;
+            for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+              const Ev = type.startsWith('pointer') && window.PointerEvent ? PointerEvent : MouseEvent;
+              el.dispatchEvent(new Ev(type, { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, button: 0 }));
+            }
+            return true;
+          }, null, { timeout: 3000 });
+          if (covered) return 'something covered it, so the element itself was clicked';
+          this.checkAction();
+          await loc.click({ timeout: 3000, force: true });
+          return 'clicked through an overlay';
+        } catch {
+          this.checkAction();
+          await loc.evaluate((el) => el.click(), null, { timeout: 3000 });
+          return 'clicked via script because the element was covered or hidden';
+        }
       }
+    };
+    let how = '';
+    try {
+      how = await attemptClick(found.loc);
+    } catch (firstErr) {
+      if (this.callSignal?.aborted || /This browser step was stopped|The user is using/.test(firstErr.message)) throw firstErr;
+      // One-time retry after re-snapshot for detached / re-rendered elements.
+      const prevEntry = found.entry;
+      await this.snapshot({ internal: true }).catch(() => { /* re-snapshot best effort */ });
+      const retryTarget = typeof target === 'object' && target && target.ref == null
+        ? target
+        : (prevEntry?.label ? { text: prevEntry.label, role: prevEntry.kind?.split('[')[0] } : target);
+      const refound = await this.resolveTarget(retryTarget);
+      if (!refound) throw new Error(`Click failed on ${targetDesc} after the page changed (${firstErr.message.split('\n')[0]}). Call browser_read to inspect the updated page.`);
+      found = refound;
+      how = await attemptClick(found.loc);
+      how = `retried click after page re-rendered${how ? ` (${how})` : ''}`;
     }
     await this.settle(this.page || page);
+    let afterUrl = (this.page || page).url?.() || '';
+    if (afterUrl === beforeUrl) {
+      await (this.page || page).waitForTimeout(300).catch(() => { /* optional SPA wait */ });
+      afterUrl = (this.page || page).url?.() || '';
+    }
+    const navNote = afterUrl && beforeUrl && afterUrl !== beforeUrl ? `Navigated: ${beforeUrl} -> ${afterUrl}\n` : '';
     const snap = await this.snapshot();
-    return `${found.note ? `Note: ${found.note}\n` : ''}${how ? `Note: ${how}.\n` : ''}${snap}`;
+    return `${found.note ? `Note: ${found.note}\n` : ''}${how ? `Note: ${how}.\n` : ''}${navNote}${snap}`;
   }
 
   // Opens the calendar of a date field and clicks the day: by its label ("Saturday, January 23, 2027",
@@ -2960,11 +3573,224 @@ export class AgentBrowser {
     return '';
   }
 
+  // Batch multi-field fill in one call with read-back verification. Refuses sign-in / secret fields.
+  async fillFields(fields, submit = false) {
+    await this.waitForUser();
+    const page = await this.getPage();
+    if (this.onSignInPage) {
+      throw new Error('This is a sign-in page: never type credentials yourself. Call request_sign_in so the user signs in with "Take control".');
+    }
+    const list = (Array.isArray(fields) ? fields : []).slice(0, 15);
+    if (!list.length) throw new Error('fields must be a non-empty array of { ref or label, text or check }.');
+    const report = [];
+    let okCount = 0;
+    let lastLoc = null;
+    for (const f of list) {
+      const desc = f?.ref != null ? `[${f.ref}]` : `"${f?.label || ''}"`;
+      const found = await this.resolveTarget({ ref: f?.ref, label: f?.label });
+      if (!found) {
+        report.push(`- ${desc}: NOT FOUND (call browser_read(find="...") to refresh refs)`);
+        continue;
+      }
+      const { loc, entry } = found;
+      const meta = await loc.evaluate((el) => ({
+        tag: el.tagName,
+        type: String(el.getAttribute('type') || '').toLowerCase(),
+        secret: el.type === 'password'
+          || /password|one-time-code|cc-(number|csc|exp)/i.test(el.autocomplete || '')
+          || /pass|pin\b|otp|cvv|cvc|ssn|card.?num|secret|token|security.?code/i.test(`${el.name} ${el.id}`),
+        label: (el.getAttribute('aria-label') || el.name || el.placeholder || el.id || '').trim().slice(0, 50),
+      })).catch(() => { /* element gone */ return null; });
+      if (!meta) { report.push(`- ${desc}: element disappeared`); continue; }
+      if (meta.secret) { report.push(`- ${meta.label || desc}: REFUSED (secret/password field)`); continue; }
+      const name = entry?.label || meta.label || desc;
+      try {
+        this.checkAction();
+        await loc.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => { /* scroll optional */ });
+        if (typeof f.check === 'boolean') {
+          await loc.setChecked(f.check, { timeout: 4000 }).catch(async () => {
+            await loc.click({ timeout: 3000, force: true });
+          });
+          const actual = await loc.isChecked().catch(() => { /* read-back fallback */ return null; });
+          report.push(`- ${name}: ${actual === null ? (f.check ? 'checked' : 'unchecked') : (actual ? 'checked' : 'unchecked')}`);
+          okCount++;
+          lastLoc = loc;
+          continue;
+        }
+        const val = String(f.text ?? '');
+        if (meta.tag === 'SELECT') {
+          const index = await optionIndex(loc, val);
+          await loc.selectOption({ index }, { timeout: 5000 });
+          const actual = await loc.evaluate((el) => el.selectedOptions?.[0]?.text?.trim() || el.value).catch(() => { /* read-back fallback */ return val; });
+          report.push(`- ${name}: "${actual}"`);
+          okCount++;
+          lastLoc = loc;
+          continue;
+        }
+        const date = parseDateText(val);
+        if (date && meta.type !== 'date') {
+          const picked = await this.pickDate(loc, date).catch(() => { /* date picker fallback */ return ''; });
+          if (picked) { report.push(`- ${name}: ${picked}`); okCount++; lastLoc = loc; continue; }
+        }
+        if (/^\d{1,2}$/.test(val.trim()) && !/^(INPUT|TEXTAREA)$/.test(meta.tag)) {
+          const set = await this.setStepper(loc, Number(val)).catch(() => { /* stepper fallback */ return ''; });
+          if (set) { report.push(`- ${name}: ${set}`); okCount++; lastLoc = loc; continue; }
+        }
+        try {
+          await loc.fill(val, { timeout: 5000 });
+        } catch {
+          await loc.click({ timeout: 3000, force: true });
+          await (this.page || page).keyboard.press('Control+A');
+          await (this.page || page).keyboard.type(val, { delay: 15 });
+        }
+        const actual = await loc.inputValue({ timeout: 2000 }).catch(() => { /* read-back fallback */ return val; });
+        report.push(`- ${name}: "${actual}"`);
+        okCount++;
+        lastLoc = loc;
+      } catch (e) {
+        report.push(`- ${name}: FAILED (${e.message.split('\n')[0]})`);
+      }
+    }
+    if (submit && lastLoc) {
+      this.checkAction();
+      await lastLoc.press('Enter').catch(() => { /* enter fallback */ });
+      await this.settle(this.page || page);
+    } else if (okCount > 0) {
+      this.formFilledAt = Date.now();
+    }
+    return `Filled ${okCount}/${list.length} fields:\n${report.join('\n')}\n\n${await this.snapshot()}`;
+  }
+
+  // Structured item extraction across infinite scroll + safe same-origin Next links (with dedupe & caps).
+  async collectItems({ max_pages = 3, max_scrolls = 3, max_items = 40 } = {}) {
+    await this.waitForUser();
+    const pageCap = Math.min(5, Math.max(1, Math.floor(Number(max_pages) || 3)));
+    const scrollCap = Math.min(6, Math.max(0, Math.floor(Number(max_scrolls) ?? 3)));
+    const itemCap = Math.min(80, Math.max(1, Math.floor(Number(max_items) || 40)));
+    const extractCards = () => {
+      const clean = (s) => (s || '').replace(/\s+/g, ' ').replace(/\$ ?(\d[\d,]*) \. (\d\d)(?!\d)/g, '$$$1.$2').trim();
+      const PRICE = /(?:[$€£]\s?\d[\d,]*(?:\.\d\d)?|\d[\d,]*(?:\.\d\d)?\s?(?:USD|EUR|GBP)\b)/;
+      const SKIP = 'header, nav, footer, aside, [role=navigation], [role=banner], [role=contentinfo], [role=dialog], [role=listbox], [role=menu]';
+      const sig = (el) => `${el.tagName}.${[...el.classList].filter((c) => !/\d{3,}|active|selected|hover|focus/i.test(c)).sort().slice(0, 3).join('.')}`;
+      const linkText = (a) => clean(a.innerText || a.getAttribute('aria-label') || a.querySelector('img')?.getAttribute('alt') || a.getAttribute('title') || '');
+      const usable = (a) => !/^(javascript:|mailto:|tel:|#)/i.test(a.getAttribute('href') || '');
+      const groups = new Map();
+      for (const a of document.querySelectorAll('a[href]')) {
+        if (!usable(a) || a.closest(SKIP)) continue;
+        const r = a.getBoundingClientRect();
+        if (r.width < 2 || r.height < 2 || linkText(a).length < 2) continue;
+        for (let el = a, i = 0; el.parentElement && el.parentElement !== document.body && i < 8; el = el.parentElement, i++) {
+          const p = el.parentElement;
+          if (!groups.has(p)) groups.set(p, new Map());
+          const bySig = groups.get(p);
+          const s = sig(el);
+          if (!bySig.has(s)) bySig.set(s, new Set());
+          bySig.get(s).add(el);
+        }
+      }
+      let best = null;
+      let bestScore = 0;
+      for (const bySig of groups.values()) {
+        for (const cards of bySig.values()) {
+          if (cards.size < 2) continue;
+          const list = [...cards].filter((c) => { const n = (c.innerText || '').trim().length; return n >= 10 && n <= 2500; });
+          if (list.length < 2) continue;
+          const priced = list.filter((c) => PRICE.test(c.innerText || '')).length;
+          const words = list.reduce((n, c) => n + Math.min(60, (c.innerText || '').split(/\s+/).length), 0) / list.length;
+          const score = list.length * (priced >= list.length / 2 ? 3 : 1) * Math.min(1, words / 4);
+          if (score > bestScore) { bestScore = score; best = list; }
+        }
+      }
+      if (!best) return [];
+      const out = [];
+      for (const card of best) {
+        const heading = card.querySelector('h1, h2, h3, h4, [role=heading], [class*="title" i], [class*="name" i]');
+        const linkEl = heading?.closest('a[href]') || heading?.querySelector('a[href]') || [...card.querySelectorAll('a[href]')].find((a) => usable(a) && linkText(a).length >= 2);
+        const name = clean(heading?.innerText || linkEl?.getAttribute('title') || linkEl?.innerText || '').slice(0, 120);
+        let link = '';
+        if (linkEl) {
+          try { const u = new URL(linkEl.getAttribute('href'), location.href); if (/^https?:$/.test(u.protocol)) link = `${u.origin}${u.pathname}${u.search.length > 80 ? '' : u.search}`; } catch { /* ignore bad href */ }
+        }
+        if (!name) continue;
+        const t = clean(card.innerText || '');
+        const rating = t.match(/\b([0-5](?:\.\d)?) out of 5\b|\b([0-5]\.\d) ?(?:stars?|★)/i);
+        out.push({ name, price: t.match(PRICE)?.[0] || '', rating: rating ? (rating[1] || rating[2]) : '', link });
+        if (out.length >= 60) break;
+      }
+      return out;
+    };
+    const findNextLink = () => {
+      const visible = (e) => e.getClientRects().length > 0;
+      const disabled = (e) => e.disabled || e.closest('.disabled,[aria-disabled="true"]');
+      const label = (e) => (e.getAttribute('aria-label') || e.innerText || '').trim();
+      const pager = (e) => e.closest('[aria-label*="pagin" i],.pagination,.pager');
+      const nextRe = /^(?:next(?: page)?|[›»→>]|next\s*[›»→>])$/i;
+      const anchors = [...document.querySelectorAll('a[href]')].filter((a) => visible(a) && !a.closest('form') && !disabled(a));
+      const hit = anchors.find((a) => (a.rel || '').split(/\s+/).includes('next') || (pager(a) && nextRe.test(label(a))) || nextRe.test(label(a)));
+      return hit?.href || '';
+    };
+    const collected = [];
+    const pages = [];
+    const visited = new Set();
+    let scrolls = 0;
+    let complete = false;
+    let reason = '';
+    let origin = '';
+    for (let p = 0; p < pageCap; p++) {
+      if (this.callSignal?.aborted) { reason = 'stopped'; break; }
+      const page = await this.getPage();
+      let u;
+      try { u = new URL(page.url()); } catch { reason = 'Current page has no HTTP URL.'; break; }
+      origin ||= u.origin;
+      if (u.origin !== origin) { reason = 'Navigation left the original origin.'; break; }
+      u.hash = '';
+      if (visited.has(u.href)) { reason = 'pagination URL repeated'; break; }
+      visited.add(u.href);
+      pages.push(u.href);
+      let cards = await page.evaluate(extractCards).catch(() => { /* eval fallback */ return []; });
+      collected.push(...cards);
+      let prevCount = dedupeItems(collected).items.length;
+      for (let s = 0; s < scrollCap && prevCount < itemCap; s++) {
+        if (this.callSignal?.aborted) break;
+        await page.evaluate(() => window.scrollBy(0, innerHeight * 1.5)).catch(() => { /* scroll optional */ });
+        await page.waitForTimeout(600);
+        scrolls++;
+        cards = await page.evaluate(extractCards).catch(() => { /* eval fallback */ return []; });
+        collected.push(...cards);
+        const nowCount = dedupeItems(collected).items.length;
+        if (nowCount <= prevCount) break;
+        prevCount = nowCount;
+      }
+      const dedupedNow = dedupeItems(collected);
+      if (dedupedNow.items.length >= itemCap) { reason = `reached max_items (${itemCap})`; break; }
+      if (p + 1 >= pageCap) {
+        const nextUrl = await page.evaluate(findNextLink).catch(() => { /* link check optional */ return ''; });
+        if (nextUrl) reason = `reached max_pages (${pageCap}); more pages may remain`;
+        else complete = true;
+        break;
+      }
+      const nextUrl = await page.evaluate(findNextLink).catch(() => { /* link check optional */ return ''; });
+      if (!nextUrl) { complete = true; break; }
+      let target;
+      try { target = new URL(nextUrl, u); } catch { reason = 'Invalid next-page URL.'; break; }
+      target.hash = '';
+      if (target.origin !== origin || !/^https?:$/.test(target.protocol) || target.username || target.password || /\b(?:delete|remove|logout|signout|submit|send|purchase|checkout|pay|confirm|book|reserve|order|buy|cancel|unsubscribe)\b/i.test(`${target.pathname} ${target.search}`)) {
+        reason = 'Next link is not a proven read-only same-origin page.';
+        break;
+      }
+      if (visited.has(target.href)) { reason = 'pagination URL cycle'; break; }
+      this.checkAction();
+      await this.open(target.href);
+    }
+    const { items, removed } = dedupeItems(collected);
+    return formatExtractedItems({ items: items.slice(0, itemCap), pages, scrolls, complete, reason, removed });
+  }
+
   async type(ref, text, submit) {
     await this.waitForUser();
     const page = await this.getPage();
-    const found = await this.resolveRef(ref);
-    if (!found) throw new Error(`No element with ref ${ref}, and nothing with its label is on the page now. Call browser_read to refresh the element list.`);
+    const found = await this.resolveTarget(ref);
+    if (!found) throw new Error(`No element matching ${typeof ref === 'object' && ref ? JSON.stringify(ref) : `ref ${ref}`} is on the page now. Call browser_read(find="...") to refresh the element list.`);
     const { loc } = found;
     const moved = found.note ? `Note: ${found.note}\n` : '';
     const isSelect = await loc.evaluate((el) => el.tagName === 'SELECT');
@@ -3297,11 +4123,13 @@ export class AgentBrowser {
       }
     }
     let lastErr;
+    const deadline = Date.now() + 50000;
     for (const kind of kindsFor(url, this.mode)) {
+      if (lastErr && deadline - Date.now() < 8000) break;
       try {
         let page;
         const tBrowser = Date.now();
-        const out = await this.readOnce(url, offset, maxChars, kind, find, (p) => { page = p; });
+        const out = await this.readOnce(url, offset, maxChars, kind, find, (p) => { page = p; }, { deadline });
         if (tryHttpFirst && host) recordTransport(host, 'browser', { ms: Date.now() - tBrowser });
         // Remember only a successful completed read, bounded in size and count, never a bot wall.
         if (page && page.text.length <= 200000) {
@@ -3336,7 +4164,8 @@ export class AgentBrowser {
     return this.formatRead(plain.url, plain.title, plain.text, offset, maxChars, '(read with a plain request because the browser could not start)\n', find);
   }
 
-  readOnce(url, offset, maxChars, kind, find = '', remember = null) {
+  readOnce(url, offset, maxChars, kind, find = '', remember = null, { deadline = Date.now() + 45000 } = {}) {
+    const remaining = () => Math.max(0, deadline - Date.now());
     const finish = (url, title, text, note = '') => {
       remember?.({ url, title, text, note });
       return this.formatRead(url, title, text, offset, maxChars, note, find);
@@ -3360,25 +4189,6 @@ export class AgentBrowser {
       };
       tab.on?.('response', onRes);
       try {
-        let navStatus = 0;
-        try {
-          const navRes = await tab.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
-          navStatus = navRes?.status?.() || 0;
-        } catch (e) {
-          // Some sites reject the headless browser outright (e.g. ERR_HTTP2_PROTOCOL_ERROR); a plain request may still work.
-          const plain = await plainFetch(url).catch(() => { /* network failure handled below */ return null; });
-          if (!plain || plain.status >= 400) throw new Error(`${e.message.split('\n')[0]}${plain ? ` (plain request: HTTP ${plain.status})` : ''}`);
-          const blocked = detectBlock(plain.title, plain.text);
-          if (blocked) throw new Error(`${new URL(url).hostname}: ${blocked}. This site blocks automated access; use other sources.`);
-          if (needsJsBrowser(plain.text)) throw new Error(`${new URL(url).hostname}: page requires JavaScript to render and the browser could not load it.`);
-          return finish(plain.url, plain.title, plain.text, '(read with a plain request because the browser could not load this page)\n');
-        }
-        await tab.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => { /* networkidle optional */ });
-        await this.waitOutCheck(tab);
-        await waitForHydration(tab, 2000);
-        await dismissConsent(tab);
-        this.saveState();
-        if (find) await openMatchingSections(tab, find);
         const reader = readability();
         const grab = () => (reader ? tab.evaluate(reader).catch(() => {}) : Promise.resolve()).then(() => tab.evaluate(() => {
           // Prefer the main content region over navigation chrome when the page marks one up. Wikipedia's
@@ -3494,22 +4304,55 @@ export class AgentBrowser {
           }
           const named = document.querySelector('meta[property="og:title"]')?.getAttribute('content') || document.querySelector('h1')?.textContent || document.title;
           const links = [...document.querySelectorAll('a[href]')].slice(0, 600).map((a) => ({ text: (a.innerText || a.getAttribute('aria-label') || a.title || '').trim(), href: a.href }));
-          return { title: document.title, text, tables, ld, links, shown: shown ? { price: shown, name: String(named).trim().slice(0, 160) } : null };
-        })).then(({ title, text, tables, ld, shown, links }) => ({ title, text: pageFacts(withShownPrice(parseLd(ld), shown)) + text.replace(/⁣T(\d+)⁣/g, (_, i) => `\n${tableText(tables[i])}\n`).replace(/\n\s*\n+/g, '\n\n').trim() + usefulLinks(links) }));
+          const variantHtml = [...document.querySelectorAll('script[type="application/json"], [data-product_variations]')].slice(0, 12).map((el) => el.outerHTML).join('\n').slice(0, 300000);
+          return { title: document.title, text, tables, ld, links, variantHtml, shown: shown ? { price: shown, name: String(named).trim().slice(0, 160) } : null };
+        })).then(({ title, text, tables, ld, shown, links, variantHtml }) => {
+          const parsedLd = parseLd(ld);
+          const vBlock = formatVariantSummary(extractProductVariants(`${variantHtml}\n${ld.map((s) => `<script type="application/ld+json">${s}</script>`).join('\n')}`));
+          return { title, text: pageFacts(withShownPrice(parsedLd, shown)) + vBlock + text.replace(/⁣T(\d+)⁣/g, (_, i) => `\n${tableText(tables[i])}\n`).replace(/\n\s*\n+/g, '\n\n').trim() + usefulLinks(links) };
+        });
+
+        let navStatus = 0;
+        let navTimedOut = false;
+        try {
+          const navRes = await tab.goto(url, { waitUntil: 'domcontentloaded', timeout: Math.max(4000, Math.min(20000, remaining())) });
+          navStatus = navRes?.status?.() || 0;
+        } catch (e) {
+          if (isTimeoutError(e) && /^https?:/i.test(tab.url?.() || '')) {
+            const partial = await grab().catch(() => { /* partial read best-effort */ return null; });
+            if (partial && partial.text && partial.text.replace(/\s+/g, ' ').trim().length >= 120 && !detectBlock(partial.title, partial.text)) {
+              navTimedOut = true;
+              return finish(tab.url(), partial.title, partial.text, '(partial read: page load timed out before finishing)\n');
+            }
+          }
+          // Some sites reject the headless browser outright (e.g. ERR_HTTP2_PROTOCOL_ERROR); a plain request may still work.
+          const plain = await plainFetch(url).catch(() => { /* network failure handled below */ return null; });
+          if (!plain || plain.status >= 400) throw new Error(`${e.message.split('\n')[0]}${plain ? ` (plain request: HTTP ${plain.status})` : ''}`);
+          const blocked = detectBlock(plain.title, plain.text, plain.status);
+          if (blocked) throw new Error(`${new URL(url).hostname}: ${blocked}. This site blocks automated access; use other sources.`);
+          if (needsJsBrowser(plain.text)) throw new Error(`${new URL(url).hostname}: page requires JavaScript to render and the browser could not load it.`);
+          return finish(plain.url, plain.title, plain.text, '(read with a plain request because the browser could not load this page)\n');
+        }
+        await tab.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => { /* networkidle optional */ });
+        await this.waitOutCheck(tab);
+        await waitForHydration(tab, 2000);
+        await dismissConsent(tab);
+        this.saveState();
+        if (find) await openMatchingSections(tab, find);
         let { title, text } = await grab();
-        // Fast-fail explicit bot walls or hard 404/410 instead of stalling 15s waiting for page growth;
+        // Fast-fail explicit bot walls or hard 403/404/410/429/503 instead of stalling 15s waiting for page growth;
         // slow SPAs without explicit block banners still wait normally.
-        const skipStabilityWait = isExplicitBlock(title, text) || navStatus === 404 || navStatus === 410;
+        const skipStabilityWait = navTimedOut || isExplicitBlock(title, text) || navStatus === 403 || navStatus === 404 || navStatus === 410 || navStatus === 429 || navStatus === 503;
         // Search-result pages (cars, hotels, shops) often fill in results seconds after loading: a
         // Kayak car search read 679 characters at first. While a short page keeps growing, wait for it.
-        for (let i = 0, stable = 0; !skipStabilityWait && i < 10 && text.length < 4000 && stable < 2; i++) {
+        for (let i = 0, stable = 0; !skipStabilityWait && i < 10 && text.length < 4000 && stable < 2 && remaining() > 4000; i++) {
           await tab.waitForTimeout(1500);
           const next = await grab();
           stable = next.text.length === text.length ? stable + 1 : 0;
           ({ title, text } = next);
         }
-        let blocked = detectBlock(title, text);
-        if (blocked && await warmUp(tab, url).catch(() => false)) {
+        let blocked = detectBlock(title, text, navStatus);
+        if (blocked && remaining() >= 12000 && await warmUp(tab, url).catch(() => false)) {
           ({ title, text } = await grab());
           blocked = detectBlock(title, text);
         }
@@ -3545,17 +4388,29 @@ export class AgentBrowser {
   // Loads a results page in a background tab and runs `fn(arg)` in it until it returns
   // { items: [...] } with items (results pages fill in seconds after loading) or `waitMs` passes.
   // `scroll` loads more results first. Bot walls are retried in the other kinds of browser.
-  async extract(url, fn, arg, { waitMs = 20000, scroll = false } = {}) {
+  async extract(url, fn, arg, { waitMs = 20000, scroll = false, maxTotalMs = 35000 } = {}) {
     let lastErr;
+    const deadline = Date.now() + maxTotalMs;
+    const remaining = () => Math.max(0, deadline - Date.now());
     for (const kind of kindsFor(url, this.mode)) {
+      if (lastErr && remaining() < 8000) break;
       try {
         const out = await this.withTab(async (tab) => {
           await blockHeavyAssets(tab);
-          await tab.goto(url, { waitUntil: 'domcontentloaded', timeout: 40000 });
-          await this.waitOutCheck(tab);
+          let timedOut = false;
+          let navStatus = 0;
+          try {
+            const navRes = await tab.goto(url, { waitUntil: 'domcontentloaded', timeout: Math.max(4000, Math.min(20000, remaining())) });
+            navStatus = navRes?.status?.() || 0;
+          } catch (e) {
+            if (!isTimeoutError(e)) throw e;
+            timedOut = true;
+          }
+          if (!timedOut) await this.waitOutCheck(tab);
           let res = null;
           const poll = async () => {
-            for (const t0 = Date.now(); Date.now() - t0 < waitMs;) {
+            const cap = Math.min(waitMs, Math.max(2000, remaining()));
+            for (const t0 = Date.now(); Date.now() - t0 < cap;) {
               res = await tab.evaluate(fn, arg).catch(() => null);
               if (res?.items?.length) break;
               await tab.waitForTimeout(1500);
@@ -3563,16 +4418,19 @@ export class AgentBrowser {
           };
           await poll();
           // No results behind a bot check: the warm-up try (warmUp), then look again.
-          if (!res?.items?.length && detectBlock(await tab.title().catch(() => ''), await tab.evaluate(() => document.body?.innerText || '').catch(() => ''))
-            && await warmUp(tab, url).catch(() => false)) await poll();
+          if (!res?.items?.length && remaining() >= 12000
+            && detectBlock(await tab.title().catch(() => { /* title optional */ return ''; }), await tab.evaluate(() => document.body?.innerText || '').catch(() => { /* body read optional */ return ''; }), navStatus)
+            && await warmUp(tab, url).catch(() => { /* warm-up best-effort */ return false; })) await poll();
           if (res?.items?.length) {
             // Prices keep arriving for a few seconds after the first results show.
-            if (scroll) for (let i = 0; i < 3; i++) { await tab.mouse.wheel(0, 2500); await tab.waitForTimeout(1200); }
-            await tab.waitForTimeout(2000);
+            if (scroll) for (let i = 0; i < 3 && remaining() > 3000; i++) { await tab.mouse.wheel(0, 2500); await tab.waitForTimeout(1200); }
+            if (remaining() > 2500) await tab.waitForTimeout(2000);
             res = (await tab.evaluate(fn, arg).catch(() => null)) || res;
+            if (timedOut) res = { ...res, partial: true };
           } else {
-            const blocked = detectBlock(await tab.title().catch(() => ''), await tab.evaluate(() => document.body?.innerText || '').catch(() => ''));
+            const blocked = detectBlock(await tab.title().catch(() => ''), await tab.evaluate(() => document.body?.innerText || '').catch(() => ''), navStatus);
             if (blocked) throw new Error(`${new URL(url).hostname}: ${blocked}. This site blocks automated access.`);
+            if (timedOut) return { items: [], partial: true, error: 'page load timed out before results appeared' };
           }
           this.saveState();
           return res || { items: [] };

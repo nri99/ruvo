@@ -22,14 +22,16 @@ export default function browserTools(ctx) {
       schema: fn('browser_open', 'Open a URL in your interactive browser (visible to the user). Returns the page with numbered interactive elements you can click or type into.', {
         url: { type: 'string', description: 'The URL to open' },
         screenshot: { type: 'string', description: 'Optional: also save a picture of the opened page to this workspace file (e.g. "house.jpg"), to show the user' },
+        new_tab: { type: 'boolean', description: 'Optional: open in a new tab instead of replacing the current tab' },
+        wait_for: { type: 'string', description: 'Optional: wait up to 5s for this CSS selector or visible text before reading the page' },
       }, ['url']),
-      run: async ({ url, screenshot }) => {
+      run: async ({ url, screenshot, new_tab, wait_for }) => {
         // OpenTable: party, date and time from the request go in the link (sites.js withBookingDetails).
         const booking = withBookingDetails(fullUrl(String(url || '')), agent.currentRequest());
         if (booking.note) url = booking.url;
         const skip = skipsSiteSearch(fullUrl(String(url || '')), agent.currentRequest(), memo().typedHosts);
         if (skip) throw new Error(skip);
-        const snap = await guardSite(url, () => agent.browser.open(url));
+        const snap = await guardSite(url, () => agent.browser.open(url, { newTab: !!new_tab, waitFor: wait_for || '' }));
         // A refused screenshot (sign-in page, outside the workspace) is a note: the page itself still opened.
         const saved = screenshot ? await savePageShot(screenshot).catch((e) => `Screenshot not saved: ${e.message.replace(/^Screenshot not saved: /, '')}\n\n`) : '';
         return saved + learnSite(notFoundNote(snap) + booking.note + checkSearchUrl(fullUrl(String(url || '')), agent.currentRequest()) + couponSiteNote(fullUrl(String(url || ''))) + searchHint(fullUrl(String(url || ''))) + snap);
@@ -37,73 +39,127 @@ export default function browserTools(ctx) {
     },
 
     browser_read: {
-      schema: fn('browser_read', 'Re-read the current browser page: URL, numbered interactive elements and visible text. To find a control or link anywhere on the page (a sort menu, filters, "Next", a result further down), give find with words: it lists the matching elements from the whole page, numbered, without scrolling.', {
+      schema: fn('browser_read', 'Re-read the current browser page: URL, regions, numbered interactive elements and visible text. Give find to search controls anywhere on the page without scrolling, wait_for to wait for a selector/text, or tabs to list/switch/close open tabs.', {
         find: { type: 'string', description: 'Words to look for in elements anywhere on the page, e.g. "sort", "next page", "price filter", "add location"' },
+        wait_for: { type: 'string', description: 'Optional: wait for this CSS selector or visible text before reading' },
+        wait_ms: { type: 'number', description: 'Optional: max milliseconds to wait for wait_for (500-10000, default 5000)' },
+        tabs: { type: 'string', enum: ['list', 'switch', 'close'], description: 'Optional: manage open tabs (list, switch, close)' },
+        tab_index: { type: 'number', description: '1-based tab number for tabs="switch" or tabs="close"' },
       }),
-      run: ({ find } = {}) => agent.browser.snapshot({ find, full: true }),
+      run: ({ find, wait_for, wait_ms, tabs, tab_index } = {}) => {
+        if (tabs === 'list') return agent.browser.listTabs();
+        if (tabs === 'switch') return agent.browser.switchTab(tab_index);
+        if (tabs === 'close') return agent.browser.closeTab(tab_index);
+        return agent.browser.snapshot({ find, full: true, waitFor: wait_for || '', waitMs: wait_ms });
+      },
     },
 
     // The records behind a page (browser.js recordsIn): what shops, travel sites and listings fetch in the
     // background, as clean fields, where the page text is cluttered or cut off.
     browser_data: {
-      schema: fn('browser_data', 'Read this page’s background records (personal/sign-in data excluded). action tables collects visible tables via same-origin Next links and totals sum_columns; reports COMPLETE/PARTIAL. No clicks/submissions.', {action:{type:'string',enum:['background','tables']},table_index:{type:'number',description:'tables: zero-based visible table index (default 0)'},max_pages:{type:'number',description:'tables: page cap (default 5, max 10)'},sum_columns:{type:'array',items:{type:'string'},description:'tables: exact column header names to total'}}),
-      run: async (args={}) => {
-        if(args.action && !['tables','background'].includes(args.action))throw new Error('browser_data action must be background or tables.');
-        return args.action==='tables' ? formatTablePages(await agent.browser.collectTables(args)) : agent.browser.pageDataText();
+      schema: fn('browser_data', 'Read this page’s background records (personal/sign-in data excluded). action="tables" collects visible tables via same-origin Next links and totals sum_columns; action="items" extracts repeating cards/lists across infinite scroll and Next links with dedupe. No clicks/submissions.', {
+        action: { type: 'string', enum: ['background', 'tables', 'items'] },
+        table_index: { type: 'number', description: 'tables: zero-based visible table index (default 0)' },
+        max_pages: { type: 'number', description: 'tables/items: page cap (tables default 5 max 10; items default 3 max 5)' },
+        max_scrolls: { type: 'number', description: 'items: infinite-scroll cap per page (default 3, max 6)' },
+        max_items: { type: 'number', description: 'items: max unique items to return (default 40, max 80)' },
+        sum_columns: { type: 'array', items: { type: 'string' }, description: 'tables: exact column header names to total' },
+      }),
+      run: async (args = {}) => {
+        if (args.action && !['tables', 'background', 'items'].includes(args.action)) throw new Error('browser_data action must be background, tables or items.');
+        if (args.action === 'tables') return formatTablePages(await agent.browser.collectTables(args));
+        if (args.action === 'items') return agent.browser.collectItems(args);
+        return agent.browser.pageDataText();
       },
     },
 
     browser_click: {
-      schema: fn('browser_click', 'Click an element on the current page by its [number] ref from the latest page listing.', {
+      schema: fn('browser_click', 'Click an element on the current page by its [number] ref from the latest listing, or by visible text/label and optional role.', {
         ref: { type: 'number', description: 'Element ref number' },
-      }, ['ref']),
-      async approval({ ref }) {
+        text: { type: 'string', description: 'Optional: visible text or label to match when ref is omitted' },
+        role: { type: 'string', description: 'Optional: role filter when matching by text (e.g. "button", "link", "tab")' },
+      }),
+      async approval({ ref, text, role }) {
+        const target = ref != null ? ref : { text, role };
         // A click that commits the user (books, orders, pays, signs up) always asks, even with
         // auto-approve: asked to book a table, an agent clicked through OpenTable's booking form on its
         // own, for the wrong time. The user confirms the final step themselves.
-        const label = await agent.browser.labelOf(ref);
+        const label = await agent.browser.labelOf(target);
         if (COMMIT_CLICK.test(label)) return { reason: `This click would commit you: "${label}". Check the details on the page before allowing it.`, critical: true };
         // The user asked to be asked before this step (see askedBeforeStep).
         if (askedBeforeStep(agent.currentRequest?.(), label)) return { reason: `You asked to be asked first: click "${label}" (it leads toward placing the order or signing in).`, critical: true };
         // A search form's button only shows results (see browser.isSearchForm). One that sends personal
         // details ("Send", "Finish", "Request appointment") is always asked, like the labels above.
-        if (!(await agent.browser.isSubmit(ref)) || (await agent.browser.isSearchForm(ref))) return null;
-        if (await agent.browser.isPersonalForm(ref)) return { reason: `This click sends a form with personal details: "${label}". Check the details on the page before allowing it.`, critical: true };
+        if (!(await agent.browser.isSubmit(target)) || (await agent.browser.isSearchForm(target))) return null;
+        if (await agent.browser.isPersonalForm(target)) return { reason: `This click sends a form with personal details: "${label}". Check the details on the page before allowing it.`, critical: true };
         return browserApproval('Click a form submit button');
       },
-      run: async ({ ref }) => {
-        if (onFilledForm() && (await agent.browser.isChoice(ref))) throw new Error(ANSWER_REFUSED);
-        return learnSite(await agent.browser.click(ref));
+      run: async ({ ref, text, role }) => {
+        const target = ref != null ? ref : { text, role };
+        if (onFilledForm() && (await agent.browser.isChoice(target))) throw new Error(ANSWER_REFUSED);
+        return learnSite(await agent.browser.click(target));
       },
     },
 
     browser_type: {
-      schema: fn('browser_type', 'Type text into an input, textarea or select (by ref), replacing its current value. Set submit=true to press Enter afterwards. For a date field or calendar (check-in, check-out, departure), type the date as YYYY-MM-DD: it is picked in the calendar for you, so don\'t click through months. For a guest or room counter with + and − buttons, type the number ("2") on the count or its label: the buttons are pressed for you.', {
+      schema: fn('browser_type', 'Type text into an input, textarea or select (by ref or label), or pass fields to fill multiple fields in one call with read-back. Set submit=true to press Enter afterwards. Dates accept YYYY-MM-DD; counters accept a number.', {
         ref: { type: 'number', description: 'Element ref number' },
+        label: { type: 'string', description: 'Optional: field label/placeholder when ref is omitted' },
         text: { type: 'string', description: 'Text to enter (for a select: the option label)' },
         submit: { type: 'boolean', description: 'Press Enter after typing' },
-      }, ['ref', 'text']),
-      approval: async ({ ref, text, submit }) => {
+        fields: {
+          type: 'array',
+          description: 'Optional: fill multiple fields in one call (up to 15)',
+          items: {
+            type: 'object',
+            properties: {
+              ref: { type: 'number' },
+              label: { type: 'string' },
+              text: { type: 'string' },
+              check: { type: 'boolean' },
+            },
+          },
+        },
+      }),
+      approval: async ({ ref, label: targetLabel, text, submit, fields }) => {
+        const list = Array.isArray(fields) && fields.length ? fields : null;
+        if (list) {
+          if (submit) return { reason: `${await browserApproval('Fill and SUBMIT a form')}. Pressing Enter here sends the form. Check the details on the page before allowing it.`, critical: true };
+          for (const f of list) {
+            if (typeof f?.check === 'boolean') continue;
+            const lbl = f?.label || agent.browser.listing?.get(Number(f?.ref))?.label || '';
+            if (personalField(lbl) && !saidByUser(String(f?.text ?? ''))) {
+              return browserApproval(`Type "${String(f?.text ?? '').slice(0, 60)}" into "${lbl.slice(0, 60)}" (your personal details)`);
+            }
+          }
+          return null;
+        }
+        const target = ref != null ? ref : { label: targetLabel };
         // Pressing Enter in a form that isn't a search sends it, the same as its Submit button: always asked,
         // even with auto-approve on. act-15 typed into demoqa's Submit button with submit: true and sent the
         // filled form unasked, where clicking that button would have asked (2026-11-03).
-        if (submit && !(await agent.browser.isSearchForm(ref))) return { reason: `${await browserApproval('Type and SUBMIT a form')}. Pressing Enter here sends the form. Check the details on the page before allowing it.`, critical: true };
+        if (submit && !(await agent.browser.isSearchForm(target))) return { reason: `${await browserApproval('Type and SUBMIT a form')}. Pressing Enter here sends the form. Check the details on the page before allowing it.`, critical: true };
         // The user's own details (name, birth date, address, phone, email) go to a site only with their OK,
         // unless they gave them in the request. act-3 left Google Flights for a discount site and typed the
         // owner's real first name, from memory, into its passenger form (2026-10-31).
-        const label = agent.browser.listing?.get(Number(ref))?.label || '';
-        return personalField(label) && !saidByUser(text) && !(await agent.browser.isSearchForm(ref))
+        const label = targetLabel || agent.browser.listing?.get(Number(ref))?.label || '';
+        return personalField(label) && !saidByUser(text) && !(await agent.browser.isSearchForm(target))
           ? browserApproval(`Type "${String(text ?? '').slice(0, 60)}" into "${label.slice(0, 60)}" (your personal details)`) : null;
       },
-      run: async ({ ref, text, submit }) => {
+      run: async ({ ref, label: targetLabel, text, submit, fields }) => {
+        if (Array.isArray(fields) && fields.length) {
+          if (onFilledForm() && fields.some((f) => typeof f?.text === 'string' && !saidByUser(f.text))) throw new Error(ANSWER_REFUSED);
+          return learnSite(await agent.browser.fillFields(fields, !!submit));
+        }
         if (onFilledForm() && !saidByUser(text)) throw new Error(ANSWER_REFUSED);
+        const target = ref != null ? ref : { label: targetLabel };
         // Words typed into a search box (never another kind of field) are kept for a moment, to learn the
         // site's search address from the results page (learnSite).
         const kind = agent.browser.listing?.get(Number(ref))?.kind || '';
-        memo().searchTyped = /^(input\[(search|text)\]|textarea|combobox|searchbox)$/.test(kind) && await agent.browser.isSearchForm(ref) ? { text: String(text ?? ''), at: Date.now() } : null;
+        memo().searchTyped = /^(input\[(search|text)\]|textarea|combobox|searchbox)$/.test(kind) && await agent.browser.isSearchForm(target) ? { text: String(text ?? ''), at: Date.now() } : null;
         // Typed on a site: its results addresses may be opened from here on (skipsSiteSearch).
         try { (memo().typedHosts ||= new Set()).add(new URL(agent.browser.page?.url?.() || '').hostname.replace(/^www\./, '')); } catch { /* no page yet */ }
-        return learnSite(await agent.browser.type(ref, String(text ?? ''), !!submit));
+        return learnSite(await agent.browser.type(target, String(text ?? ''), !!submit));
       },
     },
 

@@ -899,7 +899,7 @@ function snapshotScript({ maxElements, maxText, find = '' }) {
     }
     return out.length >= 3 ? out : [];
   };
-  const main = document.querySelector('main, [role=main], article, #content') || document.body;
+  const main = document.querySelector('main, [role=main], #content') || (document.querySelectorAll('article').length === 1 ? document.querySelector('article') : document.body);
   const text = clean(main?.innerText || '').slice(0, maxText);
   // Compact page-region summary: visible landmarks + top headings (for small-model orientation).
   const isShown = (el) => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(el).visibility !== 'hidden' && getComputedStyle(el).display !== 'none'; };
@@ -958,7 +958,11 @@ export function matchListingTarget(listing, { text = '', label = '', role = '' }
   const cleanLabel = (entry) => String(entry.label || '').replace(/^placeholder:\s*/i, '').replace(/\s+/g, ' ').trim().toLowerCase();
   const exact = pool.filter(({ entry }) => cleanLabel(entry) === want);
   if (exact.length === 1) return exact[0];
-  if (exact.length > 1) return exact[0];
+  if (exact.length > 1) {
+    const first = exact[0].entry;
+    const sameHref = Boolean(first.href) && exact.every(({ entry }) => entry.kind === first.kind && entry.href === first.href);
+    return sameHref ? exact[0] : { ambiguous: exact.slice(0, 5) };
+  }
   const prefix = pool.filter(({ entry }) => cleanLabel(entry).startsWith(want));
   if (prefix.length === 1) return prefix[0];
   const words = want.split(/\s+/).filter((w) => w.length >= 2);
@@ -976,13 +980,26 @@ export function matchListingTarget(listing, { text = '', label = '', role = '' }
 }
 
 // True when a wait_for string looks like a CSS selector rather than plain visible text.
+const CSS_TAG_RE = /^(?:a|abbr|article|aside|audio|b|body|br|button|canvas|code|col|dd|details|dialog|div|dl|dt|em|fieldset|figcaption|figure|footer|form|h[1-6]|head|header|hr|html|i|iframe|img|input|label|legend|li|link|main|map|mark|menu|meta|nav|ol|optgroup|option|output|p|picture|pre|progress|q|s|script|section|select|small|source|span|strong|style|sub|summary|sup|svg|table|tbody|td|template|textarea|tfoot|th|thead|time|tr|u|ul|video)$/i;
+const isSingleBareTag = (s) => CSS_TAG_RE.test(String(s || '').trim());
 export function isCssSelector(s) {
   const t = String(s || '').trim();
   if (!t || t.length > 200) return false;
-  if (/^[#.]\S+/.test(t)) return true;
-  if (/^\[[^\]\n]+\]/.test(t)) return true;
-  if (/^[a-z][a-z0-9-]*([#.\[]|:)/i.test(t) && !/\s{2,}/.test(t)) return true;
-  if (/^(?:main|article|section|table|form|dialog|input|button|select|textarea|ul|ol|h[1-6])\s*(?:[>+~]|\s+(?:[#.[]|[a-z]+))/i.test(t)) return true;
+  if (/^[#.]\S+$/.test(t)) return true;
+  if (/^\[[^\]\n]+\]$/.test(t)) return true;
+  // Compound/pseudo selector with no spaces (e.g. "div.item", "input:checked", "button[type='submit']")
+  if (/^[a-z][a-z0-9-]*(?:[#.][a-z0-9_-]+|\[[^\]\n]+\]|::?[a-z-]+(?:\([^)]*\))?)+$/i.test(t)) return true;
+  // Explicit combinator selector (e.g. "ul > li", "form + p", "h2 ~ div")
+  if (/\s*[>+~]\s*/.test(t)) {
+    const parts = t.split(/\s*[>+~]\s*/).filter(Boolean);
+    if (parts.length >= 2 && parts.every((p) => /^[#.\[]/.test(p) || CSS_TAG_RE.test(p.split(/[#.:\[]/)[0]))) return true;
+  }
+  // Multi-token descendant selector only when every token is a CSS token or known HTML tag name
+  const tokens = t.split(/\s+/);
+  if (tokens.length >= 2) {
+    const isCssToken = (tok) => /^(?:[#.]\S+|\[[^\]\n]+\]|[a-z][a-z0-9-]*(?:[#.][a-z0-9_-]+|\[[^\]\n]+\]|::?[a-z-]+(?:\([^)]*\))?)+)$/i.test(tok);
+    if (tokens.every((tok) => isCssToken(tok) || CSS_TAG_RE.test(tok)) && tokens.some(isCssToken)) return true;
+  }
   return false;
 }
 
@@ -1001,7 +1018,8 @@ export function dedupeItems(items = []) {
         for (const k of [...u.searchParams.keys()]) {
           if (/^(utm_|pf_rd_|ref_?$|lnk$|prehydrateclick$|_encoding$|psc$|qid$|sr$|spm$|trk|tracking|clickid|gclid$|fbclid$|cmp$|cid$)/i.test(k)) u.searchParams.delete(k);
         }
-        key = `url:${u.origin}${u.pathname}${u.search}`.toLowerCase();
+        // Origin is case-insensitive; preserve case in path and query and keep full query string.
+        key = `url:${u.origin.toLowerCase()}${u.pathname}${u.search}`;
       } catch { /* invalid URL: fall back to name+price */ }
     }
     if (!key) key = `np:${String(item.name || '').trim().toLowerCase()}|${String(item.price || '').trim().toLowerCase()}`;
@@ -1116,8 +1134,8 @@ export function appendCapturedJson(text, capturedLists = [], { minDomChars = 180
 export function parseListing(text) {
   const out = new Map();
   const seen = new Map();
-  for (const m of String(text || '').matchAll(/^\[(\d+)\] (\S+) "([^"]*)"(?: placeholder="([^"]*)")?/gm)) {
-    const e = { kind: m[2], label: m[3] || (m[4] ? `placeholder: ${m[4]}` : '') };
+  for (const m of String(text || '').matchAll(/^\[(\d+)\] (\S+) "([^"]*)"(?: placeholder="([^"]*)")?(?: -> (https?:\/\/\S+))?/gm)) {
+    const e = { kind: m[2], label: m[3] || (m[4] ? `placeholder: ${m[4]}` : ''), ...(m[5] ? { href: m[5] } : {}) };
     const key = `${e.kind}|${e.label}`;
     seen.set(key, (seen.get(key) || 0) + 1);
     out.set(Number(m[1]), { ...e, nth: seen.get(key) });
@@ -1795,57 +1813,88 @@ export function extractProductVariants(html, _baseUrl = '') {
     const key = `${label.toLowerCase()}|${v.sku || ''}`;
     if (seen.has(key)) return;
     seen.add(key);
-    const price = Number(v.price);
-    const compareAt = Number(v.compareAt);
+    const price = v.price == null ? NaN : Number(v.price);
+    const compareAt = v.compareAt == null ? NaN : Number(v.compareAt);
+    const currency = String(v.currency || '').trim().toUpperCase().slice(0, 3);
     out.push({
       label: label.slice(0, 80),
       price: Number.isFinite(price) && price > 0 ? price : null,
       compareAt: Number.isFinite(compareAt) && compareAt > 0 ? compareAt : null,
+      ...(currency ? { currency } : {}),
       available: v.available,
       sku: String(v.sku || '').trim().slice(0, 40),
     });
   };
 
-  const normShopifyPrice = (p) => {
-    if (p == null || p === '') return null;
-    if (typeof p === 'number') return Number.isInteger(p) && p >= 100 ? p / 100 : p;
-    const s = String(p).replace(/[$,\s]/g, '');
-    const n = Number(s);
-    if (!Number.isFinite(n)) return null;
-    return !s.includes('.') && n >= 100 ? n / 100 : n;
+  const pageHasShopifyMarker = /cdn\.shopify\.com|Shopify\.shop|shopify-section|data-product-json|ProductJson/i.test(src);
+  const ZERO_DECIMAL_CURR = /^(?:JPY|KRW|VND|CLP|ISK|BIF|DJF|GNF|KMF|MGA|PYG|RWF|UGX|VUV|XAF|XOF|XPF)$/i;
+  const detectShopifyCents = (node, scriptTag = '', variants = []) => {
+    const cur = String(node?.currency || node?.priceCurrency || '').trim().toUpperCase();
+    if (cur && ZERO_DECIMAL_CURR.test(cur)) return false;
+    const hasShape = variants.some((v) => v && typeof v === 'object' && ('option1' in v || 'compare_at_price' in v || 'inventory_management' in v || 'requires_shipping' in v));
+    const scriptMarker = /ProductJson|product-json|shopify/i.test(scriptTag);
+    if ((pageHasShopifyMarker || scriptMarker) && hasShape) return true;
+    const strongShape = variants.some((v) => v && typeof v === 'object' && 'option1' in v && ('compare_at_price' in v || 'inventory_management' in v || 'requires_shipping' in v));
+    return strongShape && !cur;
   };
 
-  const walkVariants = (node, depth = 0) => {
+  const normPrice = (p, { shopifyCents = false, currency = '' } = {}) => {
+    if (p == null || p === '') return null;
+    if (typeof p === 'string') {
+      const sym = p.match(/([$€£¥])/);
+      const s = p.replace(/[$€£¥,\s]/g, '').replace(/[^\d.-]/g, '');
+      const n = Number(s);
+      if (!Number.isFinite(n)) return null;
+      if (sym || s.includes('.')) return n;
+      if (shopifyCents) return n / 100;
+      if (currency) return n;
+      return null;
+    }
+    if (typeof p === 'number') {
+      if (!Number.isFinite(p)) return null;
+      if (!Number.isInteger(p)) return p;
+      if (shopifyCents) return p / 100;
+      if (currency) return p;
+      return null; // No evidence whether integer is cents or whole currency units
+    }
+    return null;
+  };
+
+  const walkVariants = (node, depth = 0, ctx = {}) => {
     if (!node || typeof node !== 'object' || depth > 5 || out.length >= 200) return;
     if (Array.isArray(node)) {
-      for (const el of node) walkVariants(el, depth + 1);
+      for (const el of node) walkVariants(el, depth + 1, ctx);
       return;
     }
+    const cur = String(node.currency || node.priceCurrency || ctx.currency || '').trim().toUpperCase();
     if (Array.isArray(node.variants) && node.variants.length) {
+      const shopifyCents = detectShopifyCents(node, ctx.scriptTag || '', node.variants);
       for (const v of node.variants) {
         if (!v || typeof v !== 'object' || typeof v.available !== 'boolean') continue;
         const opts = [v.option1, v.option2, v.option3].filter((x) => x != null && String(x).trim() !== '' && String(x).toLowerCase() !== 'default title');
         const label = opts.length ? opts.join(' / ') : (v.title || v.name || '');
         if (!label || String(label).toLowerCase() === 'default title') continue;
+        const vCur = String(v.currency || v.priceCurrency || cur || '').trim().toUpperCase();
         push({
           label,
-          price: normShopifyPrice(v.price),
-          compareAt: normShopifyPrice(v.compare_at_price),
+          price: normPrice(v.price, { shopifyCents, currency: vCur }),
+          compareAt: normPrice(v.compare_at_price, { shopifyCents, currency: vCur }),
+          currency: vCur,
           available: v.available,
           sku: v.sku || '',
         });
       }
     }
     for (const k of ['product', 'initialProduct', 'productData', 'data', 'props', 'pageProps']) {
-      if (node[k] && typeof node[k] === 'object') walkVariants(node[k], depth + 1);
+      if (node[k] && typeof node[k] === 'object') walkVariants(node[k], depth + 1, { ...ctx, currency: cur });
     }
   };
 
   // 1. Embedded <script type="application/json"> blobs (Shopify themes, Next.js, etc.)
-  for (const m of src.matchAll(/<script\b[^>]*type=["']application\/json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
-    const raw = m[1].trim();
+  for (const m of src.matchAll(/<script\b([^>]*type=["']application\/json["'][^>]*)>([\s\S]*?)<\/script>/gi)) {
+    const raw = m[2].trim();
     if (raw.length < 30 || raw.length > 600000 || !/"variants"\s*:/i.test(raw)) continue;
-    try { walkVariants(JSON.parse(raw)); } catch { /* ignore malformed JSON */ }
+    try { walkVariants(JSON.parse(raw), 0, { scriptTag: m[1] || '' }); } catch { /* ignore malformed JSON */ }
   }
 
   // 2. Inline JS assignments holding product/variant JSON (e.g. `var meta = {"product":...}` or `product: {...}`)
@@ -1889,7 +1938,7 @@ export function extractProductVariants(html, _baseUrl = '') {
         const availStr = String(offer?.availability || v?.availability || '');
         if (!/InStock|OutOfStock|SoldOut/i.test(availStr)) continue;
         const label = [v.color, v.size, v.name].filter((s) => s && typeof s === 'string').filter((s, i, a) => i === 0 || !a[i - 1].includes(s)).join(' / ') || v.sku || '';
-        push({ label, price: offer?.price ?? null, compareAt: null, available: /InStock/i.test(availStr), sku: v.sku || '' });
+        push({ label, price: offer?.price ?? null, compareAt: null, currency: offer?.priceCurrency || '', available: /InStock/i.test(availStr), sku: v.sku || '' });
       }
     } else if (/Product/.test(t) && Array.isArray(x.offers) && x.offers.length > 1) {
       for (const o of x.offers) {
@@ -1897,7 +1946,7 @@ export function extractProductVariants(html, _baseUrl = '') {
         if (!/InStock|OutOfStock|SoldOut/i.test(availStr)) continue;
         const label = [o.name, o.size, o.sku ? `sku ${o.sku}` : ''].filter((s) => s && typeof s === 'string').join(' / ');
         if (!label) continue;
-        push({ label, price: o?.price ?? null, compareAt: null, available: /InStock/i.test(availStr), sku: o.sku || '' });
+        push({ label, price: o?.price ?? null, compareAt: null, currency: o?.priceCurrency || '', available: /InStock/i.test(availStr), sku: o.sku || '' });
       }
     }
   };
@@ -1905,13 +1954,21 @@ export function extractProductVariants(html, _baseUrl = '') {
   return out;
 }
 
+const fmtCurrencyAmount = (amount, currency) => {
+  const c = String(currency || '').toUpperCase();
+  if (!c || c === 'USD') return `$${amount.toFixed(2)}`;
+  if (c === 'EUR') return `€${amount.toFixed(2)}`;
+  if (c === 'GBP') return `£${amount.toFixed(2)}`;
+  if (c === 'JPY') return `¥${Math.round(amount)}`;
+  return `${c} ${amount.toFixed(2)}`;
+};
 export function formatVariantSummary(variants, { maxChars = 1200 } = {}) {
   const list = (Array.isArray(variants) ? variants : []).filter((v) => v && v.label && typeof v.available === 'boolean');
   if (!list.length) return '';
   const inStock = list.filter((v) => v.available);
   const outStock = list.filter((v) => !v.available);
   const fmtIn = (v) => {
-    const p = v.price != null ? ` ($${v.price.toFixed(2)}${v.compareAt && v.compareAt > v.price ? `, was $${v.compareAt.toFixed(2)}` : ''})` : '';
+    const p = v.price != null ? ` (${fmtCurrencyAmount(v.price, v.currency)}${v.compareAt && v.compareAt > v.price ? `, was ${fmtCurrencyAmount(v.compareAt, v.currency)}` : ''})` : '';
     return `${v.label}${p}`;
   };
   const lines = [`Product variants / availability (${inStock.length} in stock, ${outStock.length} out of stock):`];
@@ -2943,12 +3000,20 @@ export class AgentBrowser {
       const matched = await page.locator(target).first().waitFor({ state: 'visible', timeout: budget }).then(() => true, () => false);
       return { matched, waitedMs: Date.now() - t0 };
     }
+    const alsoCheckTag = isSingleBareTag(target);
     const needle = target.toLowerCase();
     while (Date.now() - t0 < budget) {
       if (this.callSignal?.aborted) break;
-      const found = await page.evaluate((want) => {
+      const found = await page.evaluate(({ want, tag }) => {
         const hasText = (doc) => String(doc?.body?.innerText || '').toLowerCase().includes(want);
         if (hasText(document)) return true;
+        if (tag) {
+          for (const el of document.querySelectorAll(tag)) {
+            const r = el.getBoundingClientRect();
+            const cs = getComputedStyle(el);
+            if (r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none') return true;
+          }
+        }
         for (const el of document.querySelectorAll('*')) {
           if (el.shadowRoot && String(el.shadowRoot.textContent || '').toLowerCase().includes(want)) return true;
         }
@@ -2956,7 +3021,7 @@ export class AgentBrowser {
           try { if (ifr.contentDocument && hasText(ifr.contentDocument)) return true; } catch { /* cross-origin iframe */ }
         }
         return false;
-      }, needle).catch(() => { /* page navigating during poll */ return false; });
+      }, { want: needle, tag: alsoCheckTag ? target : '' }).catch(() => { /* page navigating during poll */ return false; });
       if (found) return { matched: true, waitedMs: Date.now() - t0 };
       await new Promise((r) => setTimeout(r, 250));
     }
@@ -3295,23 +3360,131 @@ export class AgentBrowser {
     return { loc: await this.findRefLocator(found), ref: found, note: this.aliasNote, entry: this.listing?.get(found) };
   }
 
+  // Format ambiguous candidate refs with nearby DOM context (heading/card/row/href) so the model can pick one.
+  async formatAmbiguous(candidates = []) {
+    const parts = [];
+    for (const c of candidates.slice(0, 5)) {
+      const loc = await this.findRefLocator(c.ref).catch(() => { /* locator lookup optional */ return null; });
+      const ctx = loc ? await loc.evaluate((el) => {
+        const box = el.closest('article, li, tr, .card, [class*="card" i], [class*="item" i], [class*="product" i], section, form') || el.parentElement;
+        const head = box?.querySelector('h1, h2, h3, h4, [role=heading], legend, th, strong');
+        const txt = String(head?.innerText || box?.innerText || '').replace(/\s+/g, ' ').trim();
+        return txt.slice(0, 60);
+      }).catch(() => { /* context optional */ return ''; }) : '';
+      const href = c.entry?.href ? ` -> ${c.entry.href}` : '';
+      parts.push(`[${c.ref}] ${c.entry?.kind || 'el'} "${c.entry?.label || ''}"${href}${ctx ? ` (near: ${ctx})` : ''}`);
+    }
+    return parts.join(', ');
+  }
+
+  // Checks if a caller-supplied ref disagrees with a caller-supplied label/text by inspecting the real DOM element.
+  async inspectField(target = {}) {
+    if (!this.page) return { resolved: false, isPersonal: false, displayLabel: String(target?.label || target?.text || '') };
+    const hasRef = target?.ref != null && target?.ref !== '';
+    const given = String(target?.label || target?.text || '').replace(/\s+/g, ' ').trim();
+    const role = String(target?.role || '').trim();
+    const found = await this.resolveTarget(hasRef ? { ref: target.ref } : { label: given, role });
+    if (!found) {
+      return {
+        resolved: false,
+        ambiguous: Boolean(this.lastAmbiguous?.length),
+        isPersonal: false,
+        displayLabel: given || (hasRef ? `ref ${target.ref}` : ''),
+      };
+    }
+    const dom = await found.loc.evaluate((el) => {
+      const labelTexts = [...(el.labels || [])].map((l) => (l.innerText || l.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+      const labelledBy = (el.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean)
+        .map((id) => (document.getElementById(id)?.innerText || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+      const aria = (el.getAttribute('aria-label') || '').trim();
+      const placeholder = (el.getAttribute('placeholder') || '').trim();
+      const title = (el.getAttribute('title') || '').trim();
+      const name = (el.getAttribute('name') || '').trim();
+      const id = (el.getAttribute('id') || '').trim();
+      const type = String(el.getAttribute('type') || '').toLowerCase();
+      const autocomplete = String(el.getAttribute('autocomplete') || '').toLowerCase();
+      const displayLabel = labelTexts[0] || aria || labelledBy[0] || placeholder || title || name || id || '';
+      const allLabels = [...labelTexts, ...labelledBy, aria, placeholder, title, name, id].filter(Boolean);
+      return { displayLabel, allLabels, name, id, type, autocomplete, placeholder };
+    }).catch(() => { /* element gone */ return null; });
+    if (!dom) {
+      return { resolved: false, isPersonal: false, displayLabel: given || found.entry?.label || (hasRef ? `ref ${found.ref}` : '') };
+    }
+    // Check ref/label disagreement when BOTH ref and label were provided.
+    if (hasRef && given) {
+      const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      const want = norm(given);
+      const candidates = [...dom.allLabels, found.entry?.label || ''].map(norm).filter(Boolean);
+      const agrees = want && candidates.some((c) => c === want || c.includes(want) || want.includes(c));
+      if (want && candidates.length && !agrees) {
+        throw new Error(`Target conflict: ref [${found.ref}] is "${dom.displayLabel || found.entry?.label || ''}", which does not match label "${given}". Refusing to guess; pass the matching ref or omit label.`);
+      }
+    }
+    const personalAttrRe = /\b(first|last|full|given|family|middle|sur|your|passenger|traveler|guest|contact)?\s*name\b|\bbirth|\bdob\b|\bbday\b|\baddress\b|\bstreet\b|\bphone\b|\bmobile\b|\btel\b|\be-?mail\b|\bpassport\b|\bsocial.?sec|\bssn\b|\bgender\b|\bcc-/i;
+    // name/id attributes are code names (phone_number, homeAddress): split them into words first. A bare "name"
+    // word isn't enough there (item_name, file_name); a ZIP code alone is not asked about, as with labels.
+    const codeWords = (t) => String(t || '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_\-.[\]]+/g, ' ');
+    const personalCodeRe = /\b(first|last|full|given|family|middle|sur|your|passenger|traveler|guest|contact) ?name\b|\bphone|\bmobile\b|\be ?mail\b|\baddress|\bstreet\b|\bbirth|\bdob\b|\bpassport\b|\bssn\b|\bgender\b/i;
+    const isPersonal = dom.type === 'tel' || dom.type === 'email'
+      || /\b(given-name|family-name|additional-name|name|email|tel|bday|street-address|address-line|sex|cc-)/i.test(dom.autocomplete)
+      || [dom.name, dom.id].map(codeWords).some((t) => personalCodeRe.test(t) && !/\b(user ?name|search|promo|coupon|city|destination|hotel|property|company|airport)\b/i.test(t))
+      || [...dom.allLabels, dom.displayLabel, found.entry?.label || '', given].some((s) => personalAttrRe.test(String(s || '')) && !/\b(user\s*name|search|promo|coupon|city|destination|hotel|property|company|airport)\b/i.test(String(s || '')));
+    return {
+      resolved: true,
+      ref: found.ref,
+      loc: found.loc,
+      displayLabel: dom.displayLabel || found.entry?.label || given,
+      name: dom.name,
+      id: dom.id,
+      type: dom.type,
+      autocomplete: dom.autocomplete,
+      placeholder: dom.placeholder,
+      isPersonal,
+    };
+  }
+
   // Resolves a numeric ref OR a semantic target ({ ref, text, label, role }) to { loc, ref, note, entry } or null.
   async resolveTarget(target) {
+    this.lastAmbiguous = null;
     if (!this.page) return null;
     if (typeof target === 'number' || (typeof target === 'string' && /^\d+$/.test(target.trim()))) {
       return this.resolveRef(Number(target));
     }
     if (target && typeof target === 'object') {
-      if (target.ref != null && target.ref !== '') return this.resolveRef(Number(target.ref));
+      const hasRef = target.ref != null && target.ref !== '';
       const want = String(target.text || target.label || '').trim();
       const role = String(target.role || '').trim();
+      if (hasRef) {
+        const refFound = await this.resolveRef(Number(target.ref));
+        if (refFound && want) {
+          const domLabels = await refFound.loc.evaluate((el) => [
+            ...[...(el.labels || [])].map((l) => l.innerText || l.textContent || ''),
+            el.getAttribute('aria-label') || '',
+            el.getAttribute('placeholder') || '',
+            el.getAttribute('title') || '',
+            el.getAttribute('name') || '',
+            el.getAttribute('id') || '',
+          ].map((s) => String(s).replace(/\s+/g, ' ').trim()).filter(Boolean)).catch(() => { /* labels optional */ return []; });
+          const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+          const wantN = norm(want);
+          const allN = [...domLabels, refFound.entry?.label || ''].map(norm).filter(Boolean);
+          if (wantN && allN.length && !allN.some((c) => c === wantN || c.includes(wantN) || wantN.includes(c))) {
+            throw new Error(`Target conflict: ref [${refFound.ref}] is "${domLabels[0] || refFound.entry?.label || ''}", which does not match label "${want}". Refusing to guess; pass the matching ref or omit label.`);
+          }
+        }
+        return refFound;
+      }
       if (!want && !role) return null;
       let hit = matchListingTarget(this.listing, { text: want, role });
-      if (!hit || hit.ambiguous) {
+      if (!hit) {
         await this.snapshot({ find: want || role, internal: true }).catch(() => { /* internal refresh optional */ });
         hit = matchListingTarget(this.listing, { text: want, role });
       }
-      if (!hit || hit.ambiguous) return null;
+      if (hit?.ambiguous) {
+        this.lastAmbiguous = hit.ambiguous;
+        return null;
+      }
+      if (!hit) return null;
       const loc = await this.findRefLocator(hit.ref);
       const there = await loc.count().catch(() => { /* element check optional */ return 0; });
       if (!there) return null;
@@ -3331,7 +3504,10 @@ export class AgentBrowser {
   // The visible label of an element (text, value or aria-label), for approval checks.
   async labelOf(ref) {
     if (!this.page) return '';
-    return (await this.at(ref))
+    const resolved = typeof this.resolveTarget === 'function' ? await this.resolveTarget(ref) : null;
+    if (!resolved && this.lastAmbiguous?.length) return this.lastAmbiguous[0]?.entry?.label || '';
+    const loc = resolved?.loc ?? (await this.at(ref));
+    return loc
       .evaluate((el) => (el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim().slice(0, 120), null, { timeout: 2000 })
       .catch(() => '');
   }
@@ -3354,13 +3530,17 @@ export class AgentBrowser {
   // True when clicking this element would likely submit a form (used for approval).
   async isSubmit(ref) {
     if (!this.page) return false;
-    return (await this.at(ref))
-      .evaluate((el) => {
+    const resolved = typeof this.resolveTarget === 'function' ? await this.resolveTarget(ref) : null;
+    const locs = resolved ? [resolved.loc] : (this.lastAmbiguous?.length ? await Promise.all(this.lastAmbiguous.map((c) => this.findRefLocator(c.ref))) : [await this.at(ref)]);
+    for (const loc of locs) {
+      const hit = await loc.evaluate((el) => {
         const t = (el.getAttribute('type') || '').toLowerCase();
         if (el.tagName === 'INPUT' && t === 'submit') return true;
         return el.tagName === 'BUTTON' && t !== 'button' && t !== 'reset' && !!el.form;
-      }, null, { timeout: 2000 })
-      .catch(() => false);
+      }, null, { timeout: 2000 }).catch(() => false);
+      if (hit) return true;
+    }
+    return false;
   }
 
   // A search form: one that asks for places, dates, guests or keywords and nothing personal (no
@@ -3369,7 +3549,9 @@ export class AgentBrowser {
   // button (2026-10-24). ref is the field typed into or the button clicked.
   async isSearchForm(ref) {
     if (!this.page) return false;
-    return (await this.at(ref))
+    const resolved = typeof this.resolveTarget === 'function' ? await this.resolveTarget(ref) : null;
+    if (!resolved && this.lastAmbiguous?.length) return false;
+    return (resolved?.loc ?? (await this.at(ref)))
       .evaluate((el) => {
         const scope = el.form || el.closest('form, [role="search"]');
         const fields = scope ? [...scope.querySelectorAll('input, select, textarea')] : [el];
@@ -3387,15 +3569,19 @@ export class AgentBrowser {
   // file, a message box): sending it is a commitment however its button is labeled.
   async isPersonalForm(ref) {
     if (!this.page) return false;
-    return (await this.at(ref))
-      .evaluate((el) => {
+    const resolved = typeof this.resolveTarget === 'function' ? await this.resolveTarget(ref) : null;
+    const locs = resolved ? [resolved.loc] : (this.lastAmbiguous?.length ? await Promise.all(this.lastAmbiguous.map((c) => this.findRefLocator(c.ref))) : [await this.at(ref)]);
+    for (const loc of locs) {
+      const hit = await loc.evaluate((el) => {
         const scope = el.form || el.closest('form');
         if (!scope) return false;
         const words = (f) => `${f.name || ''} ${f.id || ''} ${f.getAttribute('placeholder') || ''} ${f.getAttribute('aria-label') || ''} ${f.getAttribute('autocomplete') || ''}`.toLowerCase();
         const PERSONAL = /pass|e-?mail|phone|mobile|\btel\b|card|cvv|cvc|ssn|social|first.?name|last.?name|full.?name|given|family|address|street|postal|account|login|user|birth|bday|cc-/;
         return [...scope.querySelectorAll('input, select, textarea')].some((f) => f.tagName === 'TEXTAREA' || ['password', 'email', 'tel', 'file'].includes((f.getAttribute('type') || '').toLowerCase()) || PERSONAL.test(words(f)));
-      }, null, { timeout: 2000 })
-      .catch(() => true);
+      }, null, { timeout: 2000 }).catch(() => true);
+      if (hit) return true;
+    }
+    return false;
   }
 
   async click(target) {
@@ -3406,6 +3592,10 @@ export class AgentBrowser {
       : `ref ${target}`;
     let found = await this.resolveTarget(target);
     if (!found) {
+      if (this.lastAmbiguous?.length) {
+        const list = await this.formatAmbiguous(this.lastAmbiguous);
+        throw new Error(`Ambiguous target ${targetDesc}: multiple elements match. Candidates: ${list}. Call browser_click with the exact [ref] number.`);
+      }
       const hintWords = typeof target === 'object' && target ? String(target.text || target.label || '').toLowerCase() : '';
       const close = hintWords && this.listing
         ? [...this.listing.entries()]
@@ -3589,7 +3779,11 @@ export class AgentBrowser {
       const desc = f?.ref != null ? `[${f.ref}]` : `"${f?.label || ''}"`;
       const found = await this.resolveTarget({ ref: f?.ref, label: f?.label });
       if (!found) {
-        report.push(`- ${desc}: NOT FOUND (call browser_read(find="...") to refresh refs)`);
+        if (this.lastAmbiguous?.length) {
+          report.push(`- ${desc}: AMBIGUOUS (${await this.formatAmbiguous(this.lastAmbiguous)})`);
+        } else {
+          report.push(`- ${desc}: NOT FOUND (call browser_read(find="...") to refresh refs)`);
+        }
         continue;
       }
       const { loc, entry } = found;
@@ -3611,20 +3805,56 @@ export class AgentBrowser {
           await loc.setChecked(f.check, { timeout: 4000 }).catch(async () => {
             await loc.click({ timeout: 3000, force: true });
           });
-          const actual = await loc.isChecked().catch(() => { /* read-back fallback */ return null; });
-          report.push(`- ${name}: ${actual === null ? (f.check ? 'checked' : 'unchecked') : (actual ? 'checked' : 'unchecked')}`);
-          okCount++;
-          lastLoc = loc;
+          const actual = await loc.isChecked({ timeout: 2000 }).catch(() => { /* read-back failed */ return null; });
+          if (actual === null) {
+            report.push(`- ${name}: READ-BACK FAILED (could not verify checkbox state)`);
+          } else if (actual !== f.check) {
+            report.push(`- ${name}: MISMATCH (wanted ${f.check ? 'checked' : 'unchecked'}, actual ${actual ? 'checked' : 'unchecked'})`);
+          } else {
+            report.push(`- ${name}: ${actual ? 'checked' : 'unchecked'}`);
+            okCount++;
+            lastLoc = loc;
+          }
           continue;
         }
         const val = String(f.text ?? '');
+        const normWs = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+        const valuesMatch = (want, got) => {
+          const w = normWs(want);
+          const g = normWs(got);
+          if (w === g) return true;
+          if (meta.type === 'tel' && w.replace(/\D/g, '').length >= 7 && w.replace(/\D/g, '') === g.replace(/\D/g, '')) return true;
+          if (/^-?\d[\d,]*(?:\.\d+)?$/.test(w) && /^-?\d[\d,]*(?:\.\d+)?$/.test(g) && Number(w.replace(/,/g, '')) === Number(g.replace(/,/g, ''))) return true;
+          if (meta.type === 'date') {
+            const pd = parseDateText(w);
+            if (pd && g === pd) return true;
+          }
+          return false;
+        };
         if (meta.tag === 'SELECT') {
           const index = await optionIndex(loc, val);
+          const chosen = await loc.evaluate((el, idx) => ({
+            text: el.options?.[idx]?.text?.trim() || '',
+            value: el.options?.[idx]?.value || '',
+          }), index).catch(() => { /* option metadata optional */ return null; });
           await loc.selectOption({ index }, { timeout: 5000 });
-          const actual = await loc.evaluate((el) => el.selectedOptions?.[0]?.text?.trim() || el.value).catch(() => { /* read-back fallback */ return val; });
-          report.push(`- ${name}: "${actual}"`);
-          okCount++;
-          lastLoc = loc;
+          const actual = await loc.evaluate((el) => ({
+            text: el.selectedOptions?.[0]?.text?.trim() || '',
+            value: el.value || '',
+          })).catch(() => { /* read-back failed */ return null; });
+          if (!actual) {
+            report.push(`- ${name}: READ-BACK FAILED (could not verify selected option)`);
+          } else if (chosen && (actual.text === chosen.text || actual.value === chosen.value)) {
+            report.push(`- ${name}: "${actual.text || actual.value}"`);
+            okCount++;
+            lastLoc = loc;
+          } else if (!chosen && (normWs(actual.text).toLowerCase() === normWs(val).toLowerCase() || normWs(actual.value).toLowerCase() === normWs(val).toLowerCase())) {
+            report.push(`- ${name}: "${actual.text || actual.value}"`);
+            okCount++;
+            lastLoc = loc;
+          } else {
+            report.push(`- ${name}: MISMATCH (wanted "${val}", actual "${actual.text || actual.value}")`);
+          }
           continue;
         }
         const date = parseDateText(val);
@@ -3643,10 +3873,16 @@ export class AgentBrowser {
           await (this.page || page).keyboard.press('Control+A');
           await (this.page || page).keyboard.type(val, { delay: 15 });
         }
-        const actual = await loc.inputValue({ timeout: 2000 }).catch(() => { /* read-back fallback */ return val; });
-        report.push(`- ${name}: "${actual}"`);
-        okCount++;
-        lastLoc = loc;
+        const actual = await loc.inputValue({ timeout: 2000 }).catch(() => { /* read-back failed */ return null; });
+        if (actual === null) {
+          report.push(`- ${name}: READ-BACK FAILED (element did not return a value)`);
+        } else if (!valuesMatch(val, actual)) {
+          report.push(`- ${name}: MISMATCH (wanted "${val}", actual "${actual}")`);
+        } else {
+          report.push(`- ${name}: "${actual}"`);
+          okCount++;
+          lastLoc = loc;
+        }
       } catch (e) {
         report.push(`- ${name}: FAILED (${e.message.split('\n')[0]})`);
       }
@@ -3709,7 +3945,7 @@ export class AgentBrowser {
         const name = clean(heading?.innerText || linkEl?.getAttribute('title') || linkEl?.innerText || '').slice(0, 120);
         let link = '';
         if (linkEl) {
-          try { const u = new URL(linkEl.getAttribute('href'), location.href); if (/^https?:$/.test(u.protocol)) link = `${u.origin}${u.pathname}${u.search.length > 80 ? '' : u.search}`; } catch { /* ignore bad href */ }
+          try { const u = new URL(linkEl.getAttribute('href'), location.href); if (/^https?:$/.test(u.protocol)) link = `${u.origin}${u.pathname}${u.search}`; } catch { /* ignore bad href */ }
         }
         if (!name) continue;
         const t = clean(card.innerText || '');
@@ -3747,30 +3983,62 @@ export class AgentBrowser {
       if (visited.has(u.href)) { reason = 'pagination URL repeated'; break; }
       visited.add(u.href);
       pages.push(u.href);
-      let cards = await page.evaluate(extractCards).catch(() => { /* eval fallback */ return []; });
-      collected.push(...cards);
+      let cards;
+      try { cards = await page.evaluate(extractCards); } catch (e) { reason = `page evaluation failed: ${e.message.split('\n')[0]}`; break; }
+      collected.push(...(cards || []));
       let prevCount = dedupeItems(collected).items.length;
+      let prevHeight = await page.evaluate(() => document.documentElement?.scrollHeight || document.body?.scrollHeight || 0).catch(() => { /* scrollHeight optional */ return 0; });
+      let hitScrollCapGrowing = false;
       for (let s = 0; s < scrollCap && prevCount < itemCap; s++) {
-        if (this.callSignal?.aborted) break;
+        if (this.callSignal?.aborted) { reason = 'stopped'; break; }
+        // One step down (lists that swap cards out as you scroll), then the very bottom: many lists load
+        // more only there, and a long first page looked finished after one step (20 of 60, 2026-12-21).
         await page.evaluate(() => window.scrollBy(0, innerHeight * 1.5)).catch(() => { /* scroll optional */ });
-        await page.waitForTimeout(600);
+        await page.waitForTimeout(150);
+        collected.push(...(await page.evaluate(extractCards).catch(() => { /* read again below */ return []; }) || []));
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight)).catch(() => { /* scroll optional */ });
         scrolls++;
-        cards = await page.evaluate(extractCards).catch(() => { /* eval fallback */ return []; });
-        collected.push(...cards);
-        const nowCount = dedupeItems(collected).items.length;
-        if (nowCount <= prevCount) break;
+        // Bounded poll for slow infinite-scroll lists (up to ~2400ms checking item count and scrollHeight).
+        let nowCount = prevCount;
+        let nowHeight = prevHeight;
+        let evalErr = '';
+        const pollEnd = Date.now() + 2400;
+        while (Date.now() < pollEnd) {
+          await page.waitForTimeout(400);
+          try { cards = await page.evaluate(extractCards); } catch (e) { evalErr = e.message.split('\n')[0]; break; }
+          collected.push(...(cards || []));
+          nowCount = dedupeItems(collected).items.length;
+          nowHeight = await page.evaluate(() => document.documentElement?.scrollHeight || document.body?.scrollHeight || 0).catch(() => { /* scrollHeight optional */ return prevHeight; });
+          if (nowCount > prevCount || nowHeight > prevHeight) {
+            // Brief settle if items just started arriving
+            await page.waitForTimeout(200);
+            try { cards = await page.evaluate(extractCards); collected.push(...(cards || [])); nowCount = dedupeItems(collected).items.length; } catch { /* keep prior batch */ }
+            break;
+          }
+        }
+        if (evalErr) { reason = `page evaluation failed: ${evalErr}`; break; }
+        if (nowCount <= prevCount && nowHeight <= prevHeight) break;
+        const grew = nowCount > prevCount;
         prevCount = nowCount;
+        prevHeight = nowHeight;
+        if (s + 1 >= scrollCap && grew && prevCount < itemCap) hitScrollCapGrowing = true;
       }
+      if (reason) break;
       const dedupedNow = dedupeItems(collected);
       if (dedupedNow.items.length >= itemCap) { reason = `reached max_items (${itemCap})`; break; }
       if (p + 1 >= pageCap) {
         const nextUrl = await page.evaluate(findNextLink).catch(() => { /* link check optional */ return ''; });
         if (nextUrl) reason = `reached max_pages (${pageCap}); more pages may remain`;
+        else if (hitScrollCapGrowing) reason = `reached max_scrolls (${scrollCap}) while items were still loading`;
         else complete = true;
         break;
       }
       const nextUrl = await page.evaluate(findNextLink).catch(() => { /* link check optional */ return ''; });
-      if (!nextUrl) { complete = true; break; }
+      if (!nextUrl) {
+        if (hitScrollCapGrowing) reason = `reached max_scrolls (${scrollCap}) while items were still loading`;
+        else complete = true;
+        break;
+      }
       let target;
       try { target = new URL(nextUrl, u); } catch { reason = 'Invalid next-page URL.'; break; }
       target.hash = '';
@@ -3790,7 +4058,13 @@ export class AgentBrowser {
     await this.waitForUser();
     const page = await this.getPage();
     const found = await this.resolveTarget(ref);
-    if (!found) throw new Error(`No element matching ${typeof ref === 'object' && ref ? JSON.stringify(ref) : `ref ${ref}`} is on the page now. Call browser_read(find="...") to refresh the element list.`);
+    if (!found) {
+      if (this.lastAmbiguous?.length) {
+        const list = await this.formatAmbiguous(this.lastAmbiguous);
+        throw new Error(`Ambiguous target: multiple elements match. Candidates: ${list}. Call browser_type with the exact [ref] number.`);
+      }
+      throw new Error(`No element matching ${typeof ref === 'object' && ref ? JSON.stringify(ref) : `ref ${ref}`} is on the page now. Call browser_read(find="...") to refresh the element list.`);
+    }
     const { loc } = found;
     const moved = found.note ? `Note: ${found.note}\n` : '';
     const isSelect = await loc.evaluate((el) => el.tagName === 'SELECT');

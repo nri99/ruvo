@@ -122,29 +122,58 @@ export default function browserTools(ctx) {
         },
       }),
       approval: async ({ ref, label: targetLabel, text, submit, fields }) => {
+        const inspect = async (t) => {
+          if (typeof agent.browser.inspectField === 'function') return agent.browser.inspectField(t);
+          const hasRef = t?.ref != null && t?.ref !== '';
+          const entry = hasRef ? agent.browser.listing?.get(Number(t.ref)) : null;
+          const lbl = String(t?.label || entry?.label || '').trim();
+          return { resolved: Boolean(entry || (!hasRef && t?.label)), ambiguous: false, displayLabel: lbl, isPersonal: personalField(lbl) };
+        };
         const list = Array.isArray(fields) && fields.length ? fields : null;
         if (list) {
-          if (submit) return { reason: `${await browserApproval('Fill and SUBMIT a form')}. Pressing Enter here sends the form. Check the details on the page before allowing it.`, critical: true };
-          for (const f of list) {
+          const flagged = [];
+          for (const f of list.slice(0, 15)) {
+            const hasRef = f?.ref != null && f?.ref !== '';
+            const givenLbl = String(f?.label || '').trim();
+            const info = await inspect({ ref: hasRef ? f.ref : undefined, label: givenLbl });
             if (typeof f?.check === 'boolean') continue;
-            const lbl = f?.label || agent.browser.listing?.get(Number(f?.ref))?.label || '';
-            if (personalField(lbl) && !saidByUser(String(f?.text ?? ''))) {
-              return browserApproval(`Type "${String(f?.text ?? '').slice(0, 60)}" into "${lbl.slice(0, 60)}" (your personal details)`);
+            const val = String(f?.text ?? '').slice(0, 60);
+            if (saidByUser(String(f?.text ?? ''))) continue;
+            const displayLbl = String(info?.displayLabel || givenLbl || (hasRef ? `ref ${f.ref}` : 'unknown field')).slice(0, 60);
+            if (!info?.resolved || info.isPersonal || personalField(givenLbl) || personalField(displayLbl)) {
+              const why = !info?.resolved ? 'unresolved field' : 'your personal details';
+              flagged.push(`"${val}" into "${displayLbl}" (${why})`);
             }
+          }
+          if (submit) {
+            const detail = flagged.length ? ` Fields: ${flagged.join('; ')}.` : '';
+            return { reason: `${await browserApproval('Fill and SUBMIT a form')}.${detail} Pressing Enter here sends the form. Check the details on the page before allowing it.`, critical: true };
+          }
+          if (flagged.length) {
+            return browserApproval(`Type ${flagged.join('; ')}`);
           }
           return null;
         }
-        const target = ref != null ? ref : { label: targetLabel };
+        const hasRef = ref != null && ref !== '';
+        const givenLbl = String(targetLabel || '').trim();
+        const info = await inspect({ ref: hasRef ? ref : undefined, label: givenLbl });
+        const target = hasRef && givenLbl ? { ref, label: givenLbl } : (hasRef ? ref : { label: givenLbl });
         // Pressing Enter in a form that isn't a search sends it, the same as its Submit button: always asked,
         // even with auto-approve on. act-15 typed into demoqa's Submit button with submit: true and sent the
         // filled form unasked, where clicking that button would have asked (2026-11-03).
-        if (submit && !(await agent.browser.isSearchForm(target))) return { reason: `${await browserApproval('Type and SUBMIT a form')}. Pressing Enter here sends the form. Check the details on the page before allowing it.`, critical: true };
+        const isSearch = info?.resolved && !info.ambiguous ? await agent.browser.isSearchForm(target) : false;
+        if (submit && !isSearch) return { reason: `${await browserApproval('Type and SUBMIT a form')}. Pressing Enter here sends the form. Check the details on the page before allowing it.`, critical: true };
         // The user's own details (name, birth date, address, phone, email) go to a site only with their OK,
-        // unless they gave them in the request. act-3 left Google Flights for a discount site and typed the
-        // owner's real first name, from memory, into its passenger form (2026-10-31).
-        const label = targetLabel || agent.browser.listing?.get(Number(ref))?.label || '';
-        return personalField(label) && !saidByUser(text) && !(await agent.browser.isSearchForm(target))
-          ? browserApproval(`Type "${String(text ?? '').slice(0, 60)}" into "${label.slice(0, 60)}" (your personal details)`) : null;
+        // unless they gave them in the request. Judge the real element that will be typed into AND the given label.
+        const displayLbl = String(info?.displayLabel || givenLbl || (hasRef ? `ref ${ref}` : 'unknown field')).slice(0, 60);
+        if (saidByUser(text) || isSearch) return null;
+        if (!info?.resolved) {
+          return browserApproval(`Type "${String(text ?? '').slice(0, 60)}" into "${displayLbl}" (unresolved field — check before allowing)`);
+        }
+        if (info.isPersonal || personalField(givenLbl) || personalField(displayLbl)) {
+          return browserApproval(`Type "${String(text ?? '').slice(0, 60)}" into "${displayLbl}" (your personal details)`);
+        }
+        return null;
       },
       run: async ({ ref, label: targetLabel, text, submit, fields }) => {
         if (Array.isArray(fields) && fields.length) {
@@ -152,7 +181,9 @@ export default function browserTools(ctx) {
           return learnSite(await agent.browser.fillFields(fields, !!submit));
         }
         if (onFilledForm() && !saidByUser(text)) throw new Error(ANSWER_REFUSED);
-        const target = ref != null ? ref : { label: targetLabel };
+        const hasRef = ref != null && ref !== '';
+        const givenLbl = String(targetLabel || '').trim();
+        const target = hasRef && givenLbl ? { ref, label: givenLbl } : (hasRef ? ref : { label: givenLbl });
         // Words typed into a search box (never another kind of field) are kept for a moment, to learn the
         // site's search address from the results page (learnSite).
         const kind = agent.browser.listing?.get(Number(ref))?.kind || '';

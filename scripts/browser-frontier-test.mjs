@@ -16,6 +16,7 @@ import {
   matchListingTarget,
   parseListing,
   plainFetch,
+  usefulLinks,
 } from '../server/browser.js';
 import { createTools } from '../server/tools.js';
 
@@ -82,14 +83,73 @@ const check = (name, ok, detail = '') => {
     /^PARTIAL item extraction: 0 unique item\(s\)/.test(partial) && /Stopped: page cap/.test(partial) && /No repeating item cards/.test(partial), partial);
 }
 
+// 3b. Pure helpers: usefulLinks length boundary (50 non-PDF, 100 PDF), dedupe, protocol filter
+{
+  const ok50 = 'tickets ' + 'a'.repeat(42); // exact length 50
+  const bad51 = 'tickets ' + 'a'.repeat(43); // exact length 51
+  const ok100 = 'Report ' + 'b'.repeat(93); // exact length 100
+  const bad101 = 'Report ' + 'b'.repeat(94); // exact length 101
+  const out = usefulLinks([
+    { text: ok50, href: 'https://example.test/t50/#sec' },
+    { text: ok50, href: 'https://example.test/t50/' }, // duplicate after stripping hash/slash
+    { text: bad51, href: 'https://example.test/t51' },
+    { text: ok100, href: 'https://example.test/doc100.pdf' },
+    { text: bad101, href: 'https://example.test/doc101.pdf' },
+    { text: 'tickets', href: 'javascript:alert(1)' },
+  ]);
+  check('usefulLinks: includes exact 50-char non-PDF and excludes 51-char',
+    out.includes(ok50) && !out.includes(bad51), out);
+  check('usefulLinks: includes exact 100-char PDF and excludes 101-char',
+    out.includes(ok100) && !out.includes(bad101), out);
+  check('usefulLinks: deduplicates hash/trailing slash and drops non-http href',
+    out.split('\n- ').length - 1 === 2 && !out.includes('javascript:'), out);
+}
+
 // Local HTTP fixture server for offline Playwright & plainFetch tests
 let fetchHits = 0;
+let errHits = 0;
+const openResponses = new Set();
+const slow69 = 'S'.repeat(69); // "(beginning; use fetch_url to read the whole page):\n" (50) + " " (1) + 69 = 120
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
   if (url.pathname === '/cached') {
     fetchHits++;
     res.writeHead(200, { 'content-type': 'text/html' });
     res.end(`<html><head><title>Cached Page</title></head><body><main><p>Hit number ${fetchHits} with enough readable body text for the cache test to store cleanly and avoid the short empty-page detector threshold of one hundred twenty characters.</p></main></body></html>`);
+    return;
+  }
+  if (url.pathname === '/err') {
+    errHits++;
+    res.writeHead(503, { 'content-type': 'text/plain' });
+    res.end(`Service unavailable attempt ${errHits}`);
+    return;
+  }
+  if (url.pathname === '/many-results') {
+    const cards = Array.from({ length: 12 }, (_, i) => {
+      const n = i + 1;
+      return `<div class="card"><h3><a href="/p/${n}">Product ${n}</a></h3><span>$${10 + n}.00</span></div>`;
+    }).join('');
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end(`<html><head><title>Many Results</title></head><body><main><p>Catalog listing twelve distinct priced products to verify that snapshot pageResults caps output at ten items.</p><div class="grid">${cards}</div></main></body></html>`);
+    return;
+  }
+  if (url.pathname === '/short-cards') {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end(`<html><head><title>Short Cards</title></head><body><main><p>Catalog with two minimal ten-character cards verifying the extractCards minimum length boundary.</p><div class="grid"><div class="card"><a href="/s/1">Item 01</a> $9</div><div class="card"><a href="/s/2">Item 02</a> $9</div></div></main></body></html>`);
+    return;
+  }
+  if (url.pathname === '/article-cards') {
+    const pods = Array.from({ length: 6 }, (_, i) => `<article class="card"><h3><a href="/a/${i + 1}">Catalog Book ${i + 1}</a></h3><p>$${10 + i}.99 In stock</p></article>`).join('');
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end(`<html><head><title>Article Catalog</title></head><body><header><h1>Catalog Store</h1></header><section>${pods}</section></body></html>`);
+    return;
+  }
+  if (url.pathname === '/slow-120') {
+    openResponses.add(res);
+    res.on('close', () => openResponses.delete(res));
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.write(`<html><head><title>Slow Fixture</title></head><body><main><p>${slow69}</p></main>`);
+    // Intentionally never end() so domcontentloaded times out after partial HTML is rendered.
     return;
   }
   if (url.pathname === '/iframe-child') {
@@ -109,6 +169,7 @@ const server = http.createServer((req, res) => {
         <button id="spa" onclick="history.pushState({}, '', '/main?step=2'); setTimeout(() => { const d = document.createElement('div'); d.id='late'; d.textContent='SPA Ready'; document.body.appendChild(d); }, 350);">Go SPA</button>
         <form id="f">
           <label for="fname">First Name</label><input id="fname" name="fname" type="text">
+          <label for="dob">Birth Date</label><input id="dob" name="dob" type="date">
           <label for="color">Color</label><select id="color" name="color"><option value="r">Red</option><option value="b">Blue</option></select>
           <label for="agree">Agree</label><input id="agree" name="agree" type="checkbox">
           <label for="pw">Password</label><input id="pw" name="password" type="password">
@@ -149,12 +210,17 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === '/dl-page') {
     res.writeHead(200, { 'content-type': 'text/html' });
-    res.end(`<html><body><main><p>Download fixture page with a public binary attachment that exceeds the configured test size cap so saveDownload refuses and removes it.</p><a href="/big.bin" download="big.bin">Download Big</a></main></body></html>`);
+    res.end(`<html><body><main><p>Download fixture page with a public binary attachment that exceeds the configured test size cap so saveDownload refuses and removes it.</p><a id="big" href="/big.bin" download="big.bin">Download Big</a> <a id="small" href="/small.bin" download="small.bin">Download Small</a></main></body></html>`);
     return;
   }
   if (url.pathname === '/big.bin') {
     res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="big.bin"' });
     res.end(Buffer.alloc(1024 * 60, 65)); // 60 KB
+    return;
+  }
+  if (url.pathname === '/small.bin') {
+    res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="small.bin"' });
+    res.end(Buffer.alloc(1024 * 2, 66)); // 2 KB
     return;
   }
   res.writeHead(404);
@@ -179,6 +245,10 @@ try {
     clearPlainFetchCache();
     const r4 = await plainFetch(`${base}/cached`, { ttlCache: 'always', conditionalCache: false, noImpit: true });
     check('plainFetch TTL cache: clearPlainFetchCache resets', !r4.fromTtlCache && fetchHits === 3, `hits=${fetchHits}`);
+    errHits = 0;
+    try { await plainFetch(`${base}/err`, { ttlCache: 'always', conditionalCache: false, noImpit: true }); } catch { /* expected 503 */ }
+    try { await plainFetch(`${base}/err`, { ttlCache: 'always', conditionalCache: false, noImpit: true }); } catch { /* expected 503 */ }
+    check('plainFetch TTL cache: non-200 error responses are not cached', errHits === 2, `errHits=${errHits}`);
   }
 
   // 5. Same-origin iframe, Regions summary, click by text/role, SPA nav & waitForCondition
@@ -212,27 +282,73 @@ try {
     check('waitForCondition matches CSS selector', waitedSel.matched === true, JSON.stringify(waitedSel));
     const waitedMiss = await ab.waitForCondition('Definitely Never Appears', 550);
     check('waitForCondition times out cleanly without throwing', waitedMiss.matched === false, JSON.stringify(waitedMiss));
+    const waitedEmpty = await ab.waitForCondition('', 500);
+    check('waitForCondition empty condition matches immediately with waitedMs 0', waitedEmpty.matched === true && waitedEmpty.waitedMs === 0, JSON.stringify(waitedEmpty));
 
     // Missing element error suggests browser_read
     let missErr = '';
     try { await ab.click({ text: 'Nonexistent Widget' }); } catch (e) { missErr = e.message; }
     check('missing target error tells agent to call browser_read', /browser_read/.test(missErr), missErr);
 
-    // 6. Batch fillFields with read-back & password refusal
+    // 6. Batch fillFields with read-back, date, uncheck, password refusal, empty/sign-in guards
     ab.onSignInPage = false; // main page has a demo password input in fixture; test direct field refusal
     const fillOut = await ab.fillFields([
       { label: 'First Name', text: 'Alex' },
+      { label: 'Birth Date', text: '1999-05-14' },
       { label: 'Color', text: 'Blue' },
       { label: 'Agree', check: true },
       { label: 'Password', text: 'secret123' },
     ]);
-    check('fillFields fills text, select, checkbox with read-back and refuses password',
-      /Filled 3\/4 fields:/.test(fillOut)
+    check('fillFields fills text, date, select, checkbox with read-back and refuses password',
+      /Filled 4\/5 fields:/.test(fillOut)
       && /"Alex"/.test(fillOut)
+      && /"1999-05-14"/.test(fillOut)
       && /"Blue"/.test(fillOut)
       && /: checked/.test(fillOut)
       && /REFUSED \(secret\/password field\)/.test(fillOut),
-      fillOut.slice(0, 500));
+      fillOut.slice(0, 600));
+    ab.onSignInPage = false; // snapshot() above flagged the demo password input as a sign-in page
+    const uncheckOut = await ab.fillFields([{ label: 'Agree', check: false }]);
+    check('fillFields unchecks checkbox with read-back', /Filled 1\/1 fields:/.test(uncheckOut) && /: unchecked/.test(uncheckOut), uncheckOut.slice(0, 300));
+    ab.onSignInPage = false;
+    let emptyFillErr = '';
+    try { await ab.fillFields([]); } catch (e) { emptyFillErr = e.message; }
+    check('fillFields rejects empty array', /non-empty array/i.test(emptyFillErr), emptyFillErr);
+    ab.onSignInPage = true;
+    let signInFillErr = '';
+    try { await ab.fillFields([{ label: 'First Name', text: 'Bob' }]); } catch (e) { signInFillErr = e.message; }
+    check('fillFields refuses sign-in pages', /request_sign_in/.test(signInFillErr), signInFillErr);
+    ab.onSignInPage = false;
+
+    // 6b. pageResults caps extracted results at 10 items
+    await ab.openOnce(`${base}/many-results`);
+    const manySnap = await ab.snapshot({ full: true });
+    const manyBlock = (manySnap.split('Results ')[1] || '').split('\nInteractive elements')[0];
+    check('snapshot pageResults caps at 10 items',
+      /Product 10/.test(manyBlock) && !/Product 11/.test(manyBlock) && !/Product 12/.test(manyBlock),
+      manyBlock.slice(0, 500));
+
+    // 6c. collectItems includes repeating cards at the 10-character minimum length
+    await ab.openOnce(`${base}/short-cards`);
+    const shortOut = await ab.collectItems({ max_pages: 1, max_scrolls: 0, max_items: 10 });
+    check('collectItems extracts 10-char cards at min boundary and marks COMPLETE',
+      /COMPLETE item extraction: 2 unique item\(s\)/.test(shortOut) && /Item 01/.test(shortOut) && /Item 02/.test(shortOut),
+      shortOut);
+
+    // 6c2. Multiple short <article> cards without <main>/#content must NOT trigger "nearly empty"
+    const articleSnap = await ab.openOnce(`${base}/article-cards`);
+    check('openOnce reads full body on catalog pages with multiple short <article> cards',
+      /Catalog Book 1/.test(articleSnap) && /Catalog Book 6/.test(articleSnap),
+      articleSnap.slice(0, 500));
+
+    // 6d. openOnce returns partial content when a slow page has at least 120 chars of text
+    const partialOut = await ab.openOnce(`${base}/slow-120`, { timeoutMs: 800 });
+    check('openOnce returns partial snapshot at exact 120-char Main text boundary',
+      /showing partial content loaded so far/.test(partialOut) && partialOut.includes(slow69),
+      partialOut.slice(0, 400));
+
+    // Reload /main for approval tests below
+    await ab.openOnce(`${base}/main`);
 
     // 7. Approval gates in tools/browser.js still fire for text targets & batch personal fields
     const agent = {
@@ -261,26 +377,43 @@ try {
       && /Epsilon Book/.test(itemsOut)
       && /read-only same-origin/.test(itemsOut),
       itemsOut);
+    await ab.openOnce(`${base}/items?page=1`);
+    const cappedItems = await ab.collectItems({ max_pages: 1, max_scrolls: 0, max_items: 1 });
+    check('collectItems respects max_items cap and reports PARTIAL',
+      /PARTIAL item extraction: 1 unique item\(s\)/.test(cappedItems) && /reached max_items \(1\)/.test(cappedItems),
+      cappedItems);
 
-    // 9. Multi-tab: open newTab, listTabs, switchTab, closeTab
+    // 9. Multi-tab: open newTab, listTabs, switchTab, closeTab, guards
     const t2 = await ab.open(`${base}/main`, { newTab: true });
     check('open with newTab opens second tab', /Main Fixture/.test(t2));
     const tabList = await ab.listTabs();
     check('listTabs reports 2 open tabs with active marker', /Open tabs \(2\):/.test(tabList) && /\[active\]/.test(tabList), tabList);
+    let badSwitchErr = '';
+    try { await ab.switchTab(99); } catch (e) { badSwitchErr = e.message; }
+    check('switchTab rejects out-of-range index', /1 and 2|invalid|range|no tab/i.test(badSwitchErr), badSwitchErr);
     const switched = await ab.switchTab(1);
     check('switchTab switches to tab 1', /Switched to tab 1 of 2/.test(switched), switched.slice(0, 200));
     const closed = await ab.closeTab(2);
     check('closeTab closes tab 2 and leaves 1 tab', /Closed tab 2/.test(closed) && /Open tabs \(1\):/.test(closed), closed);
 
-    // 10. Download size cap enforcement
+    // 10. Download size cap enforcement (refuses over cap, keeps under cap)
     await ab.openOnce(`${base}/dl-page`);
-    await page.click('a[download]');
+    await page.click('#big');
     const note = await ab.downloadsNote();
     check('saveDownload refuses and deletes file exceeding maxDownloadBytes', /REFUSED big\.bin/.test(note) && !fs.existsSync(path.join(tmpDir, 'big.bin')), note);
+    await page.click('#small');
+    const smallNote = await ab.downloadsNote();
+    check('saveDownload keeps file under maxDownloadBytes', /small\.bin/.test(smallNote) && !/REFUSED/.test(smallNote) && fs.existsSync(path.join(tmpDir, 'small.bin')), smallNote);
+
+    const lastClosed = await ab.closeTab(1);
+    check('closeTab closes last tab cleanly and reports none remaining', /Closed tab 1/.test(lastClosed) && /No tabs remain open/.test(lastClosed), lastClosed);
+    const noTabs = await ab.closeTab(1);
+    check('closeTab when no tabs are open reports No tabs are open', noTabs === 'No tabs are open.', noTabs);
 
     await context.close();
   }
 } finally {
+  for (const r of openResponses) { try { r.destroy(); } catch { /* ignore */ } }
   await browser.close();
   server.close();
   fs.rmSync(tmpDir, { recursive: true, force: true });

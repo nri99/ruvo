@@ -4,6 +4,13 @@ Versions follow `MAJOR.MINOR.PATCH`: a new minor version for new abilities, a pa
 release is tagged in git (`git tag -l`); the running version shows at the bottom of the sidebar.
 
 ## Unreleased
+- **Browser form filling always asks before typing personal details.** Approval now judges the field that is really
+  typed into, by its label and its name in the page, not the label the model gave; a field number and label that
+  disagree are refused, and one prompt lists every personal detail in a multi-field fill.
+- **Browser results you can trust.** A field counts as filled only when reading it back matches; whole-dollar prices
+  are no longer divided by 100 on stores that aren't Shopify; several identical buttons are listed instead of the
+  first being clicked; lists say COMPLETE only at their real end, and distinct items with long links are kept;
+  waiting for plain text such as "Form submitted" works; product grids built from `<article>` are read in full.
 - **Stronger browser tools.** Agents can fill up to 15 form fields in one step (text, dropdowns, dates,
   checkboxes, read back after; password and card fields refused, submit still asks), wait for a selector or
   text instead of a fixed delay, collect repeating cards across infinite scroll and safe "Next" pages

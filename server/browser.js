@@ -3969,12 +3969,29 @@ export class AgentBrowser {
           if (score > bestScore) { bestScore = score; best = list; }
         }
       }
+      // Cards without links (quotes, reviews, comments): repeated blocks with the same class, never plain paragraphs.
+      const linkless = !best;
+      if (linkless) {
+        for (const p of document.querySelectorAll('body, body *')) {
+          if (p.children.length < 3 || p.closest(SKIP)) continue;
+          const bySig = new Map();
+          for (const el of p.children) {
+            if (!/^(DIV|ARTICLE|SECTION|BLOCKQUOTE|LI)$/.test(el.tagName) || (!el.classList.length && el.tagName !== 'ARTICLE') || el.matches(SKIP) || !el.getClientRects().length) continue;
+            const n = (el.innerText || '').trim().length;
+            if (n < 20 || n > 2500) continue;
+            const s = sig(el);
+            if (!bySig.has(s)) bySig.set(s, []);
+            bySig.get(s).push(el);
+          }
+          for (const list of bySig.values()) if (list.length >= 3 && list.length > bestScore) { bestScore = list.length; best = list; }
+        }
+      }
       if (!best) return [];
       const out = [];
       for (const card of best) {
         const heading = card.querySelector('h1, h2, h3, h4, [role=heading], [class*="title" i], [class*="name" i]');
         const linkEl = heading?.closest('a[href]') || heading?.querySelector('a[href]') || [...card.querySelectorAll('a[href]')].find((a) => usable(a) && linkText(a).length >= 2);
-        const name = clean(heading?.innerText || linkEl?.getAttribute('title') || linkEl?.innerText || '').slice(0, 120);
+        const name = clean(heading?.innerText || linkEl?.getAttribute('title') || linkEl?.innerText || '').slice(0, 120) || (linkless ? clean(card.innerText).slice(0, 300) : '');
         let link = '';
         if (linkEl) {
           try { const u = new URL(linkEl.getAttribute('href'), location.href); if (/^https?:$/.test(u.protocol)) link = `${u.origin}${u.pathname}${u.search}`; } catch { /* ignore bad href */ }
@@ -4001,6 +4018,7 @@ export class AgentBrowser {
     const pages = [];
     const visited = new Set();
     let scrolls = 0;
+    let perPage = 0; // distinct items on each page added up: what is over the total was repeated across pages
     let complete = false;
     let reason = '';
     let origin = '';
@@ -4021,6 +4039,7 @@ export class AgentBrowser {
       let prevCount = dedupeItems(collected).items.length;
       let prevHeight = await page.evaluate(() => document.documentElement?.scrollHeight || document.body?.scrollHeight || 0).catch(() => { /* scrollHeight optional */ return 0; });
       let hitScrollCapGrowing = false;
+      const pageStart = collected.length - (cards || []).length;
       for (let s = 0; s < scrollCap && prevCount < itemCap; s++) {
         if (this.callSignal?.aborted) { reason = 'stopped'; break; }
         // One step down (lists that swap cards out as you scroll), then the very bottom: many lists load
@@ -4050,11 +4069,12 @@ export class AgentBrowser {
         }
         if (evalErr) { reason = `page evaluation failed: ${evalErr}`; break; }
         if (nowCount <= prevCount && nowHeight <= prevHeight) break;
-        const grew = nowCount > prevCount;
         prevCount = nowCount;
         prevHeight = nowHeight;
-        if (s + 1 >= scrollCap && grew && prevCount < itemCap) hitScrollCapGrowing = true;
+        // Only a page that still grew gets here, in items or just in height (its new cards not drawn yet).
+        if (s + 1 >= scrollCap && prevCount < itemCap) hitScrollCapGrowing = true;
       }
+      perPage += dedupeItems(collected.slice(pageStart)).items.length;
       if (reason) break;
       const dedupedNow = dedupeItems(collected);
       if (dedupedNow.items.length >= itemCap) { reason = `reached max_items (${itemCap})`; break; }
@@ -4082,7 +4102,9 @@ export class AgentBrowser {
       this.checkAction();
       await this.open(target.href);
     }
-    const { items, removed } = dedupeItems(collected);
+    const { items } = dedupeItems(collected);
+    const removed = Math.max(0, perPage - items.length);
+    if (!items.length && complete) { complete = false; reason = 'no repeating cards were recognized, so the page may still hold items; use browser_read'; }
     return formatExtractedItems({ items: items.slice(0, itemCap), pages, scrolls, complete, reason, removed });
   }
 

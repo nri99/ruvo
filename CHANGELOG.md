@@ -4,6 +4,8 @@ Versions follow `MAJOR.MINOR.PATCH`: a new minor version for new abilities, a pa
 release is tagged in git (`git tag -l`); the running version shows at the bottom of the sidebar.
 
 ## Unreleased
+- **Lists without links are collected too** (quotes, reviews, comments). Finding nothing, or stopping while the page
+  still grows, is reported as PARTIAL instead of COMPLETE, and re-reading a page no longer counts as duplicates.
 - **Typing can never send a form.** "Typing" into a Submit button used to click it, sending the form without asking;
   text and ticks are now refused on buttons and links, so only a click (which asks) or submit does it. A multi-field
   fill isn't submitted when any field didn't take, and leaves boxes on an already filled application to the user.

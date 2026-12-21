@@ -171,6 +171,21 @@ const server = http.createServer((req, res) => {
       <button type="button" onclick="document.title='opened'">More options</button><button>Finish</button></form></main>`);
     return;
   }
+  if (url.pathname === '/quotes' || url.pathname === '/prose') { // 12 link-free cards, or an article's paragraphs
+    res.writeHead(200, { 'content-type': 'text/html' });
+    const body = url.pathname === '/quotes'
+      ? Array.from({ length: 12 }, (_, i) => `<div class="quote"><span>Saying number ${i + 1} is worth a thought.</span> <small>Author ${i + 1}</small> <a class="tag">life</a></div>`).join('')
+      : Array.from({ length: 6 }, (_, i) => `<p class="para">Paragraph ${i + 1} of a story that is only text and not a list.</p>`).join('');
+    res.end(`<main><p>${'Readable words for the page. '.repeat(8)}</p><div>${body}</div></main>`);
+    return;
+  }
+  if (url.pathname === '/late-cards') { // the page gets taller at once; the new cards are drawn 5 s later
+    res.writeHead(200, { 'content-type': 'text/html' });
+    const cards = (from) => Array.from({ length: 5 }, (_, i) => `<div class="card" style="height:300px"><a href="/i/${from + i}">Late Item ${from + i}</a> costs $5.00</div>`).join('');
+    res.end(`<main><p>${'Readable words for the page. '.repeat(8)}</p><div id="g">${cards(1)}</div><div id="gap"></div></main>
+      <script>let once = false; onscroll = () => { if (once) return; once = true; gap.style.height = '1500px'; setTimeout(() => { gap.remove(); g.insertAdjacentHTML('beforeend', ${JSON.stringify(cards(6))}); }, 5000); };</script>`);
+    return;
+  }
   if (url.pathname === '/code-names') {
     res.writeHead(200, { 'content-type': 'text/html' });
     const names = ['phone_number', 'user_email', 'homeAddress', 'item_name', 'zip', 'quantity'];
@@ -486,6 +501,19 @@ try {
     const guarded = await tools.browser_type.run({ fields: [{ label: 'Agree to terms', check: true }] }).then(String, (e) => e.message);
     ab.formUrl = null;
     check('fix9: ticking boxes on a form fill_form already filled is left to the user', /for the user to answer/.test(guarded) && !await page.isChecked('[name=agree]'), guarded.slice(0, 200));
+  }
+
+  {
+    await ab.openOnce(`${base}/quotes`);
+    const quotes = await ab.collectItems({ max_pages: 1, max_scrolls: 1 });
+    check('items: cards without links are collected, and re-reads are not called duplicates',
+      /^COMPLETE item extraction: 12 unique/.test(quotes) && /Saying number 12 .*Author 12/.test(quotes) && !/duplicate/.test(quotes), quotes.slice(0, 300));
+    await ab.openOnce(`${base}/late-cards`);
+    const late = await ab.collectItems({ max_pages: 1, max_scrolls: 1 });
+    check('items: a page that grew before its new cards were drawn is PARTIAL', /^PARTIAL item extraction: 5 unique/.test(late), late.slice(0, 300));
+    await ab.openOnce(`${base}/prose`);
+    const prose = await ab.collectItems({ max_pages: 1, max_scrolls: 1 });
+    check('items: plain paragraphs are not items, and finding none is never COMPLETE', /^PARTIAL item extraction: 0 unique/.test(prose), prose.slice(0, 300));
   }
 
   // Fields whose visible label says nothing: the code name in the page decides (1-3 personal, 4-6 not).

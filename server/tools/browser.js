@@ -177,7 +177,7 @@ export default function browserTools(ctx) {
       },
       run: async ({ ref, label: targetLabel, text, submit, fields }) => {
         if (Array.isArray(fields) && fields.length) {
-          if (onFilledForm() && fields.some((f) => typeof f?.text === 'string' && !saidByUser(f.text))) throw new Error(ANSWER_REFUSED);
+          if (onFilledForm() && fields.some((f) => typeof f?.check === 'boolean' || (typeof f?.text === 'string' && !saidByUser(f.text)))) throw new Error(ANSWER_REFUSED);
           return learnSite(await agent.browser.fillFields(fields, !!submit));
         }
         if (onFilledForm() && !saidByUser(text)) throw new Error(ANSWER_REFUSED);

@@ -20,6 +20,8 @@ import {
   isCssSelector,
   matchListingTarget,
   parseListing,
+  readabilityExtract,
+  setAgentBrowserSetting,
 } from '../server/browser.js';
 import { createTools } from '../server/tools.js';
 
@@ -28,6 +30,22 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${!ok && detail ? ` (${detail})` : ''}`);
   if (!ok) failed++;
 };
+
+// ---- Gaps a held-out planted-bug run found (2026-12-21) ----
+{
+  // The settings file is a stand-in: this test must never touch the real one.
+  const { readFileSync, writeFileSync } = fs;
+  const saved = [];
+  let results;
+  try {
+    fs.readFileSync = () => '{"theme":"dark","agentBrowser":"shared"}';
+    fs.writeFileSync = (_file, text) => { saved.push(JSON.parse(text)); };
+    results = ['separate', 'shared', 'nonsense'].map((v) => setAgentBrowserSetting(v));
+  } finally { Object.assign(fs, { readFileSync, writeFileSync }); }
+  check('browser setting: separate is kept, anything else is shared, other settings stay',
+    results.join() === 'separate,shared,shared' && saved.map((x) => x.agentBrowser).join() === 'separate,shared,shared' && saved.every((x) => x.theme === 'dark'), JSON.stringify(saved));
+  check('readabilityExtract: a page that is no article gives nothing', readabilityExtract(`<html><body><div>${'<p>Short card text, well under the length of a real paragraph, with a price and a link to open.</p>'.repeat(12)}</div></body></html>`) === '');
+}
 
 // ---- Bug 4: extractProductVariants & formatVariantSummary (pure) ----
 {
@@ -141,8 +159,18 @@ const check = (name, ok, detail = '') => {
 }
 
 // ---- Live offline Playwright fixtures for Bugs 1, 2, 3, 5, 6, 7, 8 ----
+let formsSent = 0;
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
+  if (url.pathname === '/sends') {
+    if (req.method === 'POST') formsSent++;
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end(`<main><p>${'Readable words for the page. '.repeat(8)}</p><form method="post" action="/sends">
+      <label>Color<input name="color"></label><label>Size<input name="size" oninput="this.value=''"></label>
+      <label>Code<input name="code" maxlength="10"></label><label>Agree to terms<input type="checkbox" name="agree"></label>
+      <button type="button" onclick="document.title='opened'">More options</button><button>Finish</button></form></main>`);
+    return;
+  }
   if (url.pathname === '/code-names') {
     res.writeHead(200, { 'content-type': 'text/html' });
     const names = ['phone_number', 'user_email', 'homeAddress', 'item_name', 'zip', 'quantity'];
@@ -427,6 +455,37 @@ try {
     check('fix8-5: browser_click approval stays critical on ambiguous Place Order buttons',
       placeApp?.critical === true && /Place Order/i.test(placeApp.reason || ''),
       JSON.stringify(placeApp));
+  }
+
+  // Typing or ticking must never send a form: only a click (which asks) or submit does.
+  {
+    const run = async (args) => {
+      await ab.openOnce(`${base}/sends`);
+      ab.onSignInPage = false;
+      formsSent = 0;
+      const out = await tools.browser_type.run(args).then(String, (e) => `THROWS ${e.message}`);
+      await page.waitForTimeout(400);
+      return out;
+    };
+    let out = await run({ fields: [{ label: 'Finish', text: 'yes' }] });
+    check('fix9: batch text into a Submit button is refused and sends nothing', formsSent === 0 && /Finish: REFUSED/.test(out), `${formsSent} ${out.slice(0, 200)}`);
+    out = await run({ fields: [{ label: 'Finish', check: true }] });
+    check('fix9: batch tick on a Submit button is refused and sends nothing', formsSent === 0 && /Finish: REFUSED/.test(out), `${formsSent} ${out.slice(0, 200)}`);
+    out = await run({ label: 'Finish', text: 'yes' });
+    check('fix9: single text into a Submit button is refused and sends nothing', formsSent === 0 && /^THROWS Nothing was typed/.test(out), `${formsSent} ${out.slice(0, 200)}`);
+    out = await run({ label: 'More options', text: 'yes' });
+    check('fix9: text into another button does not click it', /^THROWS Nothing was typed/.test(out) && await page.title() !== 'opened', out.slice(0, 200));
+    out = await run({ fields: [{ label: 'Size', text: '7' }, { label: 'Color', text: 'Blue' }], submit: true });
+    check('fix9: a form with a field that did not take is not sent', formsSent === 0 && /NOT SUBMITTED: 1 field/.test(out), `${formsSent} ${out.slice(0, 300)}`);
+    out = await run({ fields: [{ label: 'Color', text: 'Blue' }], submit: true });
+    check('fix9: a form filled as asked is sent once', formsSent === 1, `${formsSent} ${out.slice(0, 200)}`);
+    out = await run({ fields: [{ label: 'Code', text: '850-555-0100' }, { label: 'Agree to terms', check: true }] });
+    check('fix9: a 10-character box takes the number as digits; the checkbox still ticks', /Filled 2\/2/.test(out) && await page.inputValue('[name=code]') === '8505550100' && await page.isChecked('[name=agree]'), out.slice(0, 300));
+    await ab.openOnce(`${base}/sends`);
+    ab.formUrl = `${base}/sends`;
+    const guarded = await tools.browser_type.run({ fields: [{ label: 'Agree to terms', check: true }] }).then(String, (e) => e.message);
+    ab.formUrl = null;
+    check('fix9: ticking boxes on a form fill_form already filled is left to the user', /for the user to answer/.test(guarded) && !await page.isChecked('[name=agree]'), guarded.slice(0, 200));
   }
 
   // Fields whose visible label says nothing: the code name in the page decides (1-3 personal, 4-6 not).

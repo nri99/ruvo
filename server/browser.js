@@ -3763,6 +3763,27 @@ export class AgentBrowser {
     return '';
   }
 
+  // Typing falls back to clicking what doesn't take text, so "typing" into a form's Submit button sent the form
+  // without the question a click on it asks (found in a review, 2026-12-21). Returns why this element can't be
+  // typed into (or ticked, with check), or ''. Buttons that open a calendar or counter still work: only the ones
+  // that send a form are refused here, and clickToType refuses the fallback click on every button and link.
+  async notTypable(loc, { check = false } = {}) {
+    const kind = await loc.evaluate((el) => {
+      const type = (el.getAttribute('type') || '').toLowerCase();
+      const role = (el.getAttribute('role') || '').toLowerCase();
+      const own = el.tagName === 'LABEL' ? el.control : el;
+      const tick = (own?.tagName === 'INPUT' && /^(checkbox|radio)$/i.test(own.type)) || /^(checkbox|radio|switch|menuitemcheckbox|menuitemradio)$/.test(role);
+      const sends = (el.tagName === 'INPUT' && /^(submit|image)$/.test(type)) || (el.tagName === 'BUTTON' && !!el.form && el.type === 'submit');
+      const button = el.tagName === 'BUTTON' || el.tagName === 'A' || (el.tagName === 'INPUT' && /^(submit|image|button|reset|file)$/.test(type)) || /^(button|link|menuitem|tab)$/.test(role);
+      return { tick, sends, button };
+    }, null, { timeout: 2000 }).catch(() => { /* element gone or unreadable: don't act on it */ return { unreadable: true }; });
+    if (kind?.unreadable) return 'the element could not be checked';
+    if (check) return kind?.tick ? '' : 'this is not a checkbox or radio button; use browser_click';
+    if (kind?.sends) return 'this button sends the form, it is not a text field; use browser_click';
+    this.lastTypeIsButton = Boolean(kind?.button);
+    return '';
+  }
+
   // Batch multi-field fill in one call with read-back verification. Refuses sign-in / secret fields.
   async fillFields(fields, submit = false) {
     await this.waitForUser();
@@ -3798,6 +3819,8 @@ export class AgentBrowser {
       if (!meta) { report.push(`- ${desc}: element disappeared`); continue; }
       if (meta.secret) { report.push(`- ${meta.label || desc}: REFUSED (secret/password field)`); continue; }
       const name = entry?.label || meta.label || desc;
+      const cannot = await this.notTypable(loc, { check: typeof f.check === 'boolean' });
+      if (cannot) { report.push(`- ${name}: REFUSED (${cannot})`); continue; }
       try {
         this.checkAction();
         await loc.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => { /* scroll optional */ });
@@ -3817,7 +3840,11 @@ export class AgentBrowser {
           }
           continue;
         }
-        const val = String(f.text ?? '');
+        let val = String(f.text ?? '');
+        // A box too short for a formatted phone number takes its digits, as in type().
+        const max = await loc.evaluate((el) => (el.maxLength > 0 ? el.maxLength : 0)).catch(() => { /* no limit known */ return 0; });
+        const digits = val.replace(/\D/g, '');
+        if (max && val.length > max && /^[\d\s().+-]+$/.test(val) && digits.length >= 7 && digits.length <= max) val = digits;
         const normWs = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
         const valuesMatch = (want, got) => {
           const w = normWs(want);
@@ -3868,7 +3895,8 @@ export class AgentBrowser {
         }
         try {
           await loc.fill(val, { timeout: 5000 });
-        } catch {
+        } catch (err) {
+          if (this.lastTypeIsButton) throw new Error('not a text field; use browser_click', { cause: err });
           await loc.click({ timeout: 3000, force: true });
           await (this.page || page).keyboard.press('Control+A');
           await (this.page || page).keyboard.type(val, { delay: 15 });
@@ -3887,14 +3915,18 @@ export class AgentBrowser {
         report.push(`- ${name}: FAILED (${e.message.split('\n')[0]})`);
       }
     }
-    if (submit && lastLoc) {
+    let held = '';
+    if (submit && okCount < list.length) {
+      held = `NOT SUBMITTED: ${list.length - okCount} field(s) above are not filled as asked. Fix them, then submit.\n`;
+      if (okCount > 0) this.formFilledAt = Date.now();
+    } else if (submit && lastLoc) {
       this.checkAction();
       await lastLoc.press('Enter').catch(() => { /* enter fallback */ });
       await this.settle(this.page || page);
     } else if (okCount > 0) {
       this.formFilledAt = Date.now();
     }
-    return `Filled ${okCount}/${list.length} fields:\n${report.join('\n')}\n\n${await this.snapshot()}`;
+    return `Filled ${okCount}/${list.length} fields:\n${report.join('\n')}\n${held}\n${await this.snapshot()}`;
   }
 
   // Structured item extraction across infinite scroll + safe same-origin Next links (with dedupe & caps).
@@ -4067,6 +4099,10 @@ export class AgentBrowser {
     }
     const { loc } = found;
     const moved = found.note ? `Note: ${found.note}\n` : '';
+    this.checkAction();
+    const cannot = await this.notTypable(loc);
+    if (cannot) throw new Error(`Nothing was typed: ${cannot}.`);
+    const typeIsButton = this.lastTypeIsButton;
     const isSelect = await loc.evaluate((el) => el.tagName === 'SELECT');
     if (isSelect) {
       const index = await optionIndex(loc, String(text));
@@ -4104,7 +4140,8 @@ export class AgentBrowser {
       try {
         this.checkAction();
         await loc.fill(text, { timeout: 5000 });
-      } catch {
+      } catch (fillErr) {
+        if (typeIsButton) throw new Error('Nothing was typed: this is a button or link, not a text field; use browser_click.', { cause: fillErr });
         // Date pickers and custom widgets often reject fill() (read-only or covered inputs):
         // dismiss banners, focus by clicking, then type key by key like a person would.
         this.checkAction();

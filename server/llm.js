@@ -192,15 +192,23 @@ export function tierModelFor(model, role) {
 }
 
 // Fast model for mechanical sub-tasks (compaction summaries, extraction): explicit fast tier,
-// else everyday model for local runs, else the role's active model. Never routes a local model to cloud.
-export function fastModelFor(model, role = 'general') {
-  const t = settings.tiers || {};
-  const local = !isCloudModel(model);
-  const pick = [String(t.fast || '').trim(), local ? String(t.everyday || '').trim() : '']
-    .find((c) => c && c !== model && (!local || !isCloudModel(c)));
-  if (pick) return pick;
+// else everyday model for local runs, else the role's active model. Never routes a local model to cloud,
+// and never swaps out an already-loaded local model when the fast/everyday model can't fit alongside it.
+export function fastModelFor(model, role = 'general', opts) {
   const base = tierModelFor(model, role);
-  return local && isCloudModel(base) ? model : base;
+  const active = !isCloudModel(model) && isCloudModel(base) ? model : base;
+  const t = settings.tiers || {};
+  const local = !isCloudModel(active);
+  const pick = [String(t.fast || '').trim(), local ? String(t.everyday || '').trim() : '']
+    .find((c) => c && c !== active && (!local || (!isCloudModel(c) && reviewerFitsAlongside(active, c, opts))));
+  return pick || active;
+}
+
+// Look up a llama.cpp model by name, rescanning once on miss so newly added GGUF files work without a restart.
+export async function findLlamaModel(name, { listFn = listLlamaModels } = {}) {
+  const hit = (await listFn()).find((x) => x.name === name);
+  if (hit) return hit;
+  return (await listFn({ refresh: true })).find((x) => x.name === name) || null;
 }
 
 // Saves only these keys into the settings file, read fresh (2026-11-20): writing the whole in-memory copy, loaded at
@@ -248,7 +256,7 @@ export async function capabilities(name) {
   }
   if (/^auto:/i.test(raw)) return { thinking: false, vision: false, tools: true, cloud: true };
   if (settings.engine === 'llamacpp') {
-    const m = (await listLlamaModels()).find((x) => x.name === name);
+    const m = await findLlamaModel(name);
     // slow: a model bigger than RAM (Qwen3.8-Flash-Next) reads ~60 tok/s, so the agent skips its optional model calls.
     if (m) return { thinking: m.thinking, vision: !!m.projector, tools: m.tools, slow: biggerThanRam(m) };
   }
@@ -321,7 +329,7 @@ export async function chat({ model, vision, requestedCtx, buildMessages, tools, 
     }
   }
   const sampling = samplingFor(model, think);
-  const m = settings.engine === 'llamacpp' ? (await listLlamaModels()).find((x) => x.name === model) : null;
+  const m = settings.engine === 'llamacpp' ? await findLlamaModel(model) : null;
 
   if (m) {
     let lease = null;
@@ -379,6 +387,15 @@ export async function chat({ model, vision, requestedCtx, buildMessages, tools, 
     }
   }
 
+  if (settings.engine === 'llamacpp' && !m) {
+    // Ollama may not be running or installed when using llama.cpp.
+    const ollamaList = await listOllamaModels().catch(() => []);
+    if (!ollamaList.some((x) => x.name === model)) {
+      // Listing available names is best-effort for the error message.
+      const avail = (await listLlamaModels().catch(() => [])).map((x) => x.name).slice(0, 8);
+      throw new Error(`Model "${model}" was not found in llama.cpp or Ollama. Available local models: ${avail.join(', ') || '(none)'}.`);
+    }
+  }
   const ctx = requestedCtx || OLLAMA_DEFAULT_CTX;
   onStatus?.(null);
   const result = await chatStreamOllama({

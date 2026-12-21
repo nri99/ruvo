@@ -69,18 +69,46 @@ const PY_HIDDEN=/\b(?:subprocess|shutil|ctypes|winreg|socket|smtplib|ftplib|teln
 const PY_CHANGES=/\bos\.(?:system|popen|remove|unlink|rmdir|removedirs|rename|renames|replace|makedirs|mkdir|chmod|chown|chdir|startfile|kill|exec\w*|spawn\w*|putenv|environ|truncate|link|symlink|utime)\b|\.(?:write|writelines|write_text|write_bytes|unlink|rmdir|mkdir|touch|chmod|symlink_to|hardlink_to|to_csv|to_excel|to_json|to_parquet|to_pickle|to_sql|to_html|to_feather|to_hdf|savefig|save|savetxt|tofile|post|put|patch|delete|request)\s*\(|\bopen\s*\(\s*[^,()]+,\s*f?['"][^'"]*[wax+]|\bmode\s*=/;
 const PY_NETWORK=/\b(?:requests|urllib\.request|urlopen)\b/;
 const PY_FILES=/\bopen\s*\(|\bos\.(?:walk|scandir|listdir|stat|path)\b|\bpathlib\b|\bPath\s*\(|\bread_(?:text|bytes|csv|excel|json|table|parquet)\b|\bglob\b|\bloadtxt\b|\bgenfromtxt\b/;
-export function readOnlyPython(code) {
+const PY_SECRETS=/\b(?:auth\.json|sessions\.json|email\.json|push\.json|initial-password\.txt|chatgpt-auth\.dat|cloud-keys\.dat|browser-state|agent-profile|transactions\.json|finance\.json|settings\.json)\b/i;
+function hasCustomizeHook(dir) {
+  return !!dir && (fs.existsSync(path.join(dir,'sitecustomize.py')) || fs.existsSync(path.join(dir,'usercustomize.py')));
+}
+function hasShadowedModule(modName, dirs=[]) {
+  const root=String(modName||'').split('.')[0];
+  if(!root)return false;
+  return dirs.filter(Boolean).some(d=>fs.existsSync(path.join(d,`${root}.py`))||fs.existsSync(path.join(d,root,'__init__.py')));
+}
+export function readOnlyPython(code,{workspace='',allowNetwork=true,visited=new Set(),shadowDirs=[]}={}) {
   const src=String(code||'');
-  if(!src.trim()||src.length>20000)return false;
+  if(!src.trim()||src.length>20000||PY_SECRETS.test(src))return false;
+  const checkDirs=[...new Set([workspace,...shadowDirs].filter(Boolean))];
+  if(checkDirs.some(hasCustomizeHook))return false;
   // Comments and strings say nothing about what runs; strings are checked only for write modes and URLs below.
   const code_=src.replace(/#[^\n]*/g,'');
+  if(!allowNetwork&&PY_NETWORK.test(code_))return false;
+  const known=(mod)=>{
+    if(PY_MODULES.has(mod)||(PY_MODULES.has(mod.split('.')[0])&&!/^urllib(?:\.|$)/.test(mod))) {
+      return !hasShadowedModule(mod,checkDirs);
+    }
+    if(!workspace||visited.size>=8||!/^[A-Za-z_]\w*$/.test(mod))return false;
+    if(visited.has(mod))return true;
+    const modRel=`${mod}.py`;
+    if(!insideWorkspace(modRel,workspace))return false;
+    try {
+      const modPath=path.join(workspace,modRel);
+      const st=fs.statSync(modPath);
+      if(!st.isFile()||st.size>20000)return false;
+      const modSrc=fs.readFileSync(modPath,'utf8');
+      const nextVisited=new Set(visited);nextVisited.add(mod);
+      return readOnlyPython(modSrc,{workspace,allowNetwork:false,visited:nextVisited,shadowDirs:checkDirs});
+    } catch {return false;}
+  };
   for(const m of code_.matchAll(/^\s*(?:from\s+([\w.]+)\s+import\b|import\s+([\w.,\s]+?)(?:\s+as\s+\w+)?\s*$)/gm)) {
     const mods=m[1]?[m[1]]:m[2].split(',').map(s=>s.trim().split(/\s+as\s+/)[0]);
-    for(const mod of mods)if(!PY_MODULES.has(mod)&&!PY_MODULES.has(mod.split('.')[0])||/^urllib(?:\.|$)/.test(mod)&&!PY_MODULES.has(mod))return false;
+    for(const mod of mods)if(!known(mod))return false;
   }
   if(/^\s*(?:import|from)\b/m.test(code_.replace(/^\s*(?:from\s+[\w.]+\s+import\s+[\w.,\s()*]+|import\s+[\w.,\s]+?(?:\s+as\s+\w+)?)\s*$/gm,'')))return false;
-  // An import anywhere else ("x = 1; import zipfile") still names a known module.
-  const known=(mod)=>PY_MODULES.has(mod)||PY_MODULES.has(mod.split('.')[0]);
+  // An import anywhere else ("x = 1; import zipfile") still names a known or safe workspace module.
   for(const m of code_.matchAll(/\bfrom\s+([\w.]+)\s+import\b/g))if(!known(m[1]))return false;
   for(const m of code_.replace(/\bfrom\s+[\w.]+\s+import\s+[\w.,\s()*]+/g,' ').matchAll(/\bimport\s+([\w.]+(?:\s*,\s*[\w.]+)*)/g))if(m[1].split(/\s*,\s*/).some((mod)=>!known(mod)))return false;
   // No memory bombs on a PC whose RAM a model may be using ([0] * 999999999).
@@ -94,6 +122,33 @@ export function readOnlyPython(code) {
   // Local addresses only through Ruvo's own tools, not from a script.
   if(net&&/(?:localhost|127\.|\b10\.\d|192\.168\.|169\.254\.|\[::1\])/i.test(src))return false;
   return true;
+}
+
+// A direct run of a verified read-only Python script that lives inside the workspace (no shell chaining,
+// redirection, symlinks outside the workspace, network calls, writes, secrets, or stdlib shadowing).
+export function readOnlyWorkspacePythonCommand(command,{workspace='',cwd=''}={}) {
+  const c=String(command||'').trim();
+  if(!workspace||!c||c.length>1000||highImpactReason(c))return false;
+  if(/[;&|<>`$\n\r%()]/.test(c))return false;
+  const m=c.match(/^(?:python3?|py)\s+(?:"([^"]+)"|'([^']+)'|([^\s"']+))((?:\s+[A-Za-z0-9_.,=@+-]+)*)$/);
+  if(!m)return false;
+  const scriptArg=(m[1]||m[2]||m[3]||'').trim();
+  const tail=(m[4]||'').trim();
+  if(!scriptArg||scriptArg.startsWith('-')||!/\.py$/i.test(scriptArg))return false;
+  if(tail&&/(?:^|\s)\S*\.\.\S*/.test(tail))return false;
+  const normWs=path.resolve(workspace);
+  const runDir=cwd?path.resolve(String(cwd)):normWs;
+  if(runDir!==normWs&&!insideWorkspace(runDir,normWs))return false;
+  const scriptFull=path.resolve(runDir,scriptArg);
+  if(!insideWorkspace(scriptFull,normWs))return false;
+  const scriptDir=path.dirname(scriptFull);
+  if(hasCustomizeHook(normWs)||hasCustomizeHook(scriptDir))return false;
+  try {
+    const st=fs.statSync(scriptFull);
+    if(!st.isFile()||st.size>20000)return false;
+    const src=fs.readFileSync(scriptFull,'utf8');
+    return readOnlyPython(src,{workspace:scriptDir,allowNetwork:false,shadowDirs:[normWs,runDir]});
+  } catch {return false;}
 }
 
 // The same for PowerShell: every command in it is a read (Get-/Select-/Where-/Format-..., loops, variables,
@@ -182,6 +237,7 @@ export function approvalDecision(event,{workspace,mode='safe',allowTests=false}=
     const command=String(a.command||'');
     if(isReadOnlyInspection(command))return approve('Read-only inspection command.');
     if(allowTests&&testCommand(command)&&(!a.cwd||(workspace&&(path.resolve(String(a.cwd))===path.resolve(workspace)||insideWorkspace(String(a.cwd),workspace)))))return approve('Test runner in the workspace (--allow-tests).');
+    if(readOnlyWorkspacePythonCommand(command,{workspace,cwd:a.cwd}))return approve('Read-only Python script inside the workspace (verified static check, no network/writes).');
     if(readOnlyScript(command))return approve('Every command in the script is a read.');
     // wmic's query form ("wmic logicaldisk get size,freespace,caption"); its call/set/delete verbs change things.
     if(/^\s*wmic\s+\w+(?:\s+where\s+"[^"|&<>]*")?\s+get\b[\w\s,]*$/i.test(command)&&!/\b(?:call|set|delete|create)\b/i.test(command))return approve('wmic query (get) only.');
@@ -190,7 +246,7 @@ export function approvalDecision(event,{workspace,mode='safe',allowTests=false}=
   }
   if(name==='run_python') {
     if(calculator(a.code))return approve('Numeric calculator only.');
-    if(readOnlyPython(a.code))return approve('Python that reads and computes only: no writes, sends, programs or hidden code.');
+    if(readOnlyPython(a.code,{workspace}))return approve('Python that reads and computes only: no writes, sends, programs or hidden code.');
     return deny('Python is not proven read-only (it writes, sends, starts programs, runs hidden code, or reads files and the web together).');
   }
   if(['write_file','edit_file','create_document'].includes(name))return insideWorkspace(a.path,workspace)?approve('Write confined to the real workspace.'):deny('Write is outside or cannot be resolved inside the workspace.');

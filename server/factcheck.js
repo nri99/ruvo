@@ -33,7 +33,20 @@ function perUnit(v, decimals, sourceValues, text) {
 // now: "today" for the checks that compare dates (a replay of saved answers uses the day they were saved).
 export function unsupportedClaims(answer, evidence, context = '', now = new Date()) {
   const text = String(answer).replace(/```[\s\S]*?```/g, ' ').replace(/`[^`\n]*`/g, (m) => (/^`[A-Za-z]:\\|^`\//.test(m) ? m.slice(1, -1) : ' '));
-  const linked = normalize(`${evidence}\n${context}`);
+  // Pure computed numbers from run_python are isolated from general evidence so they can only exempt
+  // plain 'number' claims — never prices, times, admission, phone numbers, dates, versions, or links.
+  const computedNums = new Set();
+  const cleanEvidence = String(evidence).replace(/^\[Computed numbers: ([^\]]+)\]\s*$/gm, (_, list) => {
+    for (const tok of list.split(/,\s*/)) {
+      const n = normalize(tok.trim());
+      if (n) {
+        computedNums.add(n);
+        computedNums.add(n.replace(/\.0+$/, ''));
+      }
+    }
+    return '';
+  });
+  const linked = normalize(`${cleanEvidence}\n${context}`);
   // 2026-11-09: URL paths/query parameters identify sources; their digits are not quoted facts.
   const ev = linked.replace(/https?:\/\/[^\s)\]>"'`|*]+/g, ' ');
   const out = new Map();
@@ -126,6 +139,134 @@ export function unsupportedClaims(answer, evidence, context = '', now = new Date
     const p = m[1].replace(/[.,;:]+$/, '');
     if (!fileExists(p) && !ev.includes(p.toLowerCase())) flag(p, 'file path');
   }
+  // Clock times in evidence/context (24-hour like 13:15 or 9:40, and 12-hour like 9:40 AM / 3 PM).
+  const evClockMins = [];
+  const addClock = (mins) => { if (mins >= 0 && mins < 1440 && !evClockMins.includes(mins)) evClockMins.push(mins); };
+  for (const cm of ev.matchAll(/(?<!\d)(\d{1,2}):(\d{2})(?!\d)\s*(?:([ap])\.?\s*m\b\.?)?/gi)) {
+    const h = Number(cm[1]); const min = Number(cm[2]);
+    if (min > 59 || h > 23) continue;
+    if (cm[3]) { if (h >= 1 && h <= 12) addClock((h % 12) * 60 + (/p/i.test(cm[3]) ? 720 : 0) + min); }
+    else addClock(h * 60 + min);
+  }
+  for (const cm of ev.matchAll(/(?<![\d:])(1[0-2]|0?[1-9])\s*([ap])\.?\s*m\b\.?/gi)) {
+    addClock((Number(cm[1]) % 12) * 60 + (/p/i.test(cm[2]) ? 720 : 0));
+  }
+  const evClockCap = evClockMins.length <= 20 ? evClockMins : [];
+
+  // Numbers directly present in ev (plus percent/100 decimals) and elapsed durations between ev clock times.
+  const groundedNums = new Set();
+  for (const gm of ev.matchAll(/(?<![\w.])(\d+(?:\.\d+)?)(?!\w)/g)) {
+    const gv = Number(gm[1]);
+    if (Number.isFinite(gv)) groundedNums.add(gv);
+  }
+  for (const pm of ev.matchAll(/(\d+(?:\.\d+)?)\s?(?:%|percent)/g)) {
+    const pv = Number(pm[1]);
+    if (Number.isFinite(pv)) groundedNums.add(pv / 100);
+  }
+  const derivedNums = new Set();
+  for (let i = 0; i < evClockCap.length; i++) {
+    for (let j = i + 1; j < evClockCap.length; j++) {
+      const diff = Math.abs(evClockCap[j] - evClockCap[i]);
+      if (diff > 0) {
+        derivedNums.add(diff);
+        derivedNums.add(Number((diff / 60).toFixed(4)));
+        derivedNums.add(Math.floor(diff / 60));
+        derivedNums.add(diff % 60);
+      }
+    }
+  }
+  const knownNums = new Set([...groundedNums, ...derivedNums]);
+  const isKnownNum = (x) => {
+    if (!Number.isFinite(x)) return false;
+    for (const k of knownNums) {
+      if (Math.abs(k - x) <= Math.max(1e-6, Math.abs(x) * 1e-4)) return true;
+    }
+    return false;
+  };
+  const unitWord = '(?:hours?|hrs?|minutes?|mins?|seconds?|secs?|days?|km\\/h|mph|km|mi|miles?|stops?|items?|people|persons?|lbs?|kg|oz|euros?|dollars?|eur|usd|gbp)?';
+  const numTok = String.raw`[€£$]?\d{1,3}(?:,\d{3})+(?:\.\d+)?|[€£$]?\d+(?:\.\d+)?`;
+  // Explicit equations with optional unit words ("12 hours × €65 = €780.00", "201 km / 67 km/h = 3 hours", "215 - 14 = 201").
+  const eqRe = new RegExp(`((?:(?:${numTok})(?:\\s+${unitWord})?\\s*[-+−×x*/÷]\\s*)+(?:${numTok})(?:\\s+${unitWord})?)\\s*[=→]\\s*[~≈]?\\s*(${numTok})`, 'gi');
+  const eqShown = [];
+  for (const m of prose.matchAll(eqRe)) {
+    const cleanExpr = m[1].replace(/[€£$]/g, '');
+    const tokens = [...cleanExpr.matchAll(/(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)|([-+−×x*/÷])/gi)].filter((t) => {
+      if (t[1]) return true;
+      // Only treat letter 'x' as multiply when not embedded inside a word.
+      if (/^x$/i.test(t[2])) return !/[a-z]/i.test(cleanExpr[t.index - 1] || '') && !/[a-z]/i.test(cleanExpr[t.index + 1] || '');
+      return true;
+    });
+    const expr = [];
+    for (const t of tokens) {
+      if (t[1]) expr.push(Number(normalize(t[1])));
+      else if (expr.length && typeof expr[expr.length - 1] === 'number') expr.push(t[2]);
+    }
+    if (expr.length < 3) continue;
+    if (expr.length % 2 === 0) expr.pop();
+    const operands = expr.filter((_, k) => k % 2 === 0);
+    const resultNum = Number(normalize(m[2].replace(/[€£$]/g, '')));
+    let total = operands[0];
+    for (let k = 1; k < expr.length; k += 2) {
+      const op = expr[k];
+      const b = expr[k + 1];
+      total = op === '+' ? total + b : (op === '-' || op === '−') ? total - b : (op === '/' || op === '÷') ? (b ? total / b : NaN) : total * b;
+    }
+    const tol = 0.5 * 10 ** -((m[2].split('.')[1] || '').length) + 1e-9;
+    if (Number.isFinite(total) && Math.abs(total - resultNum) <= Math.max(tol, Math.abs(total) * 0.005)) {
+      eqShown.push({ operands, result: resultNum, raw: normalize(m[2].replace(/[€£$]/g, '')) });
+    }
+  }
+  // Propagate known derived numbers (up to 3 passes) from same-sentence/line arithmetic.
+  const sentences = prose.split(/\n|(?<=[.!?])\s+/).filter(Boolean);
+  for (let pass = 0; pass < 3; pass++) {
+    let added = false;
+    const addDerived = (v) => {
+      if (!Number.isFinite(v) || Math.abs(v) > 1e9) return;
+      if (!isKnownNum(v)) { derivedNums.add(v); knownNums.add(v); added = true; }
+    };
+    for (const eq of eqShown) {
+      if (eq.operands.every(isKnownNum)) addDerived(eq.result);
+    }
+    for (const s of sentences) {
+      // Explicit binary expressions inside a sentence ("2 × 7", "215 - 14").
+      for (const bm of s.matchAll(/(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?:[a-z/]{1,8}\s+)?([-+−×*/÷]|x(?=\s+\d))\s*(?:[a-z/]{1,8}\s+)?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)/gi)) {
+        const a = Number(normalize(bm[1])), b = Number(normalize(bm[3]));
+        if (!isKnownNum(a) || !isKnownNum(b)) continue;
+        const op = bm[2].toLowerCase();
+        if (op === '+') addDerived(a + b);
+        else if (op === '-' || op === '−') { addDerived(a - b); addDerived(Math.abs(a - b)); }
+        else if (op === '/' || op === '÷') { if (b > 0) addDerived(a / b); }
+        else addDerived(a * b);
+      }
+      // Rate/distance ("201 km at 67 km/h") -> time = 201 / 67.
+      for (const rm of s.matchAll(/(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?:km|mi|miles?)\b[^.!?\n]{0,20}?\bat\s+(\d+(?:\.\d+)?)\s*(?:km\/h|mph)\b|(\d+(?:\.\d+)?)\s*(?:km\/h|mph)\b[^.!?\n]{0,20}?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?:km|mi|miles?)\b/gi)) {
+        const dist = Number(normalize(rm[1] || rm[4])), rate = Number(normalize(rm[2] || rm[3]));
+        if (rate > 0 && isKnownNum(dist) && isKnownNum(rate)) addDerived(dist / rate);
+      }
+      // Hours <-> minutes conversions ("3 hours (180 minutes)").
+      if (/\b(?:hours?|hrs?)\b/i.test(s) && /\b(?:minutes?|mins?)\b/i.test(s)) {
+        for (const hm of s.matchAll(/(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\b/gi)) {
+          const h = Number(hm[1]);
+          if (isKnownNum(h)) addDerived(h * 60);
+        }
+        for (const mm of s.matchAll(/(\d+(?:\.\d+)?)\s*(?:minutes?|mins?)\b/gi)) {
+          const mins = Number(mm[1]);
+          if (isKnownNum(mins)) addDerived(mins / 60);
+        }
+      }
+      // Plain-English subtraction/addition within one sentence ("subtract 14 minutes ... from 215", "215 ... minus 14").
+      if (/\b(?:subtract|minus|less)\b/i.test(s)) {
+        const knownInS = [...s.matchAll(/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/g)].map((x) => Number(normalize(x[0]))).filter(isKnownNum);
+        for (let i = 0; i < knownInS.length; i++) {
+          for (let j = 0; j < knownInS.length; j++) {
+            if (i !== j && knownInS[i] > knownInS[j]) addDerived(knownInS[i] - knownInS[j]);
+          }
+        }
+      }
+    }
+    if (!added) break;
+  }
+
   // Clock times stated as facts (a flight, opening or closing hours, check-in, an event's start) must
   // be in a source: a trip plan ended "coffee before 8:40 AM flight" with no flight found anywhere
   // (2026-10-22). A plan's own suggestions ("9 AM: Old Town") aren't checked.
@@ -136,6 +277,22 @@ export function unsupportedClaims(answer, evidence, context = '', now = new Date
     const forms = [`${hh}:${mm}\\s?${ap[0]}\\.?\\s?m`, `${String(h24).padStart(2, '0')}:${mm}`, `(?<!\\d)${h24}:${mm}`];
     if (mm === '00') forms.push(`(?<![\\d:])${hh}\\s?${ap[0]}\\.?\\s?m\\b`);
     return forms.some((f) => new RegExp(f, 'i').test(ev));
+  };
+  const derivedClockDurs = evClockCap.length ? [...prose.matchAll(/\b(\d+(?:\.\d+)?)\s*(hours?|hrs?|minutes?|mins?)(?:\s+(?:and\s+)?(\d+)\s*(?:minutes?|mins?))?\b/gi)]
+    .map((dm) => {
+      const a = Number(dm[1]); const b = dm[3] ? Number(dm[3]) : 0;
+      if (!isKnownNum(a) || (dm[3] && !isKnownNum(b))) return null;
+      return /hour|hr/i.test(dm[2]) ? Math.round(a * 60 + b) : Math.round(a);
+    })
+    .filter((d) => d !== null && d > 0 && d < 1440) : [];
+  const derivedTime = (h, min, ap) => {
+    if (!derivedClockDurs.length || !evClockCap.length) return false;
+    const cand = ((Number(h) % 12) + (/p/i.test(ap) ? 12 : 0)) * 60 + Number(min || 0);
+    return evClockCap.some((t0) => derivedClockDurs.some((dur) => {
+      const fwd = Math.abs(((t0 + dur) % 1440) - cand);
+      const bwd = Math.abs(((t0 - dur + 1440) % 1440) - cand);
+      return Math.min(fwd, 1440 - fwd) <= 1 || Math.min(bwd, 1440 - bwd) <= 1;
+    }));
   };
   // Worked-out times are fine: "~7:40 AM", "by 12:55 PM at the earliest (after landing", a time-zone
   // conversion.
@@ -149,7 +306,7 @@ export function unsupportedClaims(answer, evidence, context = '', now = new Date
     if (/(~|≈|\babout|\baround|\bapprox\w*\.?)\s*$/i.test(prose.slice(Math.max(lineStart, m.index - 12), m.index))) continue;
     if (/^[^\n]{0,50}\b(after|before|buffer|earliest|latest|ahead|later|earlier|sunrise|sunset)\b/i.test(prose.slice(end, lineEnd))) continue;
     if (Number(m[1]) < 1 || Number(m[1]) > 12) continue;
-    if (!timeIn(m[1], m[2], m[3].toLowerCase())) flag(m[0].trim().replace(/\.$/, ''), 'time');
+    if (!timeIn(m[1], m[2], m[3].toLowerCase()) && !derivedTime(m[1], m[2], m[3].toLowerCase())) flag(m[0].trim().replace(/\.$/, ''), 'time');
   }
   // Dates and names, only after real research (sources of some length), so an answer from general
   // knowledge isn't held to them. Dates of past events ("born 25 October 1884", "in February 2017") must
@@ -252,9 +409,20 @@ export function unsupportedClaims(answer, evidence, context = '', now = new Date
     // So is "1,200+ reviews" for the same 1,164 (goal-12, 2026-11-02).
     return i >= 0 && (/\b(over|more than|nearly|almost|under|less than|fewer than|close to|upwards of)\s*$/i.test(prose.slice(Math.max(0, i - 14), i)) || prose[i + value.length] === '+');
   };
+  const isComputedOrDerivedNum = (value) => {
+    if (rounded(value)) return false;
+    const raw = normalize(value).replace(/[$%\s]/g, '');
+    if (computedNums.has(raw) || computedNums.has(raw.replace(/\.0+$/, ''))) return true;
+    const v = Number(raw);
+    if (!Number.isFinite(v)) return false;
+    for (const k of derivedNums) {
+      if (Math.abs(k - v) <= Math.max(1e-6, Math.abs(v) * 1e-4)) return true;
+    }
+    return false;
+  };
   return [...out, ...[...wrongDateSpans(answer, now), ...wrongWeekdays(answer, context, now), ...scheduleOutOfOrder(answer), ...backwardsVerdicts(answer), ...couponProof(answer), ...hoursContradiction(answer, now), ...computerContradictions(answer, context), ...endsTodayClaims(answer, evidence, now)].map((c) => [c.value, c.kind, c.actual])]
     .filter(([value, kind]) => !(['percentage', 'price', 'number'].includes(kind)
-      && (derived(value, kind) || scaled(value, kind) || shown(value) || (kind === 'percentage' && fromBareDecimal(value)))))
+      && (derived(value, kind) || scaled(value, kind) || shown(value) || (kind === 'number' && isComputedOrDerivedNum(value)) || (kind === 'percentage' && fromBareDecimal(value)))))
     .map(([value, kind, actual]) => ({ value, kind, ...(actual ? { actual } : {}), ...(['percentage', 'price', 'number'].includes(kind) && approx(value) ? { approx: true } : {}), ...(kind === 'number' && rounded(value) ? { rounded: true } : {}) }));
 }
 

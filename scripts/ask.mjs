@@ -164,15 +164,26 @@ async function ask(task) {
     ws.send(JSON.stringify({ type: 'finish', id }));
   }, Math.max(1, minutes - lead) * 60 * 1000);
 
+  let refreshedModels = false;
+  const startAgent = (models) => {
+    // The model the lessons are graded on, unless another is asked for; on a PC without it, the local model the
+    // New agent form would pick (a fresh install has some other model).
+    run.model = String(opt('model', '')) || preferredLocalModel(models || [], 'Qwen3.5-9B-IQ4_XS') || 'Qwen3.5-9B-IQ4_XS';
+    ws.send(JSON.stringify({ type: 'create_agent', role: String(opt('role', 'general')), name, model: run.model, workspace, think: 'auto', autoApprove: false, task, ...(flagged('vision') ? { vision: true } : flagged('no-vision') ? { vision: false } : {}), ...(opt('effort', '') ? { effort: String(opt('effort', '')) } : {}) }));
+  };
   ws.on('error', (e) => { run.errors.push(e.message); finish('connection lost'); });
   ws.on('message', (raw) => {
     const m = JSON.parse(raw);
     if (m.type === 'init' && !id) {
-      // The model the lessons are graded on, unless another is asked for; on a PC without it, the local model the
-      // New agent form would pick (a fresh install has some other model).
-      run.model = String(opt('model', '')) || preferredLocalModel(m.models || [], 'Qwen3.5-9B-IQ4_XS') || 'Qwen3.5-9B-IQ4_XS';
-      ws.send(JSON.stringify({ type: 'create_agent', role: String(opt('role', 'general')), name, model: run.model, workspace, think: 'auto', autoApprove: false, task, ...(flagged('vision') ? { vision: true } : flagged('no-vision') ? { vision: false } : {}), ...(opt('effort', '') ? { effort: String(opt('effort', '')) } : {}) }));
+      const requested = String(opt('model', ''));
+      if (requested && !/^(cloud|auto):/i.test(requested) && !(m.models || []).some((x) => x.name === requested) && !refreshedModels) {
+        refreshedModels = true;
+        ws.send(JSON.stringify({ type: 'models' }));
+        return;
+      }
+      startAgent(m.models || []);
     }
+    if (m.type === 'models' && refreshedModels && !id) startAgent(m.models || []);
     if (m.type === 'agent_created' && !id) id = m.id;
     if (m.type === 'toast' && m.level === 'error' && !id) { run.errors.push(String(m.message)); finish('not started'); }
     if (!id || (m.agentId !== id && m.agent?.id !== id)) return;

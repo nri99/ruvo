@@ -126,8 +126,40 @@ export function evidenceRecords(input, {workspace,authoredPaths=[],history=[],re
   }
   return out;
 }
+const PY_NET_RE = /\b(?:requests|urllib\.request|urlopen|http\.client|socket|aiohttp|httpx)\b/;
+const PY_WRITE_RE = /\.(?:write|writelines|write_text|write_bytes|to_csv|to_excel|to_json|to_parquet|savefig|save|savetxt|tofile)\s*\(|\bopen\s*\([^,()]+,\s*f?['"][^'"]*[wax+]/;
+export function computedPythonNumbers(records) {
+  const trimNum = (s) => (s.includes('.') ? s.replace(/0+$/, '').replace(/\.$/, '') : s);
+  const out = new Set();
+  for (const r of records) {
+    if (r.name !== 'run_python' || r.kind === 'error') continue;
+    const code = String(r.args?.code || '').replace(/#[^\n]*/g, '');
+    if (!code.trim() || PY_NET_RE.test(code) || PY_WRITE_RE.test(code)) continue;
+    const codeNums = new Set();
+    for (const m of code.matchAll(/\d[\d_]*(?:\.\d+)?/g)) {
+      const n = m[0].replace(/_/g, '');
+      codeNums.add(n);
+      codeNums.add(trimNum(n));
+    }
+    const body = String(r.text || '')
+      .replace(/^\[exit code 0\]\s*/i, '')
+      .replace(/https?:\/\/[^\s)\]>"'`|*]+/g, ' ')
+      .replace(/(?<!\d)(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]\d{4}(?!\d)/g, ' ');
+    for (const m of body.matchAll(/(?<![\w.$\-:/£€]|\d,)(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d{3,}(?:\.\d+)?|\d+\.\d+)(?![\w%,]|\.\d|:\d)/g)) {
+      const norm = m[1].replace(/,/g, '');
+      if (/^(19|20)\d\d$/.test(norm)) continue;
+      if (codeNums.has(norm) || codeNums.has(trimNum(norm))) continue;
+      out.add(norm);
+      if (out.size >= 60) return [...out];
+    }
+  }
+  return [...out];
+}
 export function factEvidence(input, options) {
-  return evidenceRecords(input,options).filter(r=>r.kind==='source'||r.kind==='inspection').map(r=>r.text).join('\n\n');
+  const records = evidenceRecords(input, options);
+  const base = records.filter(r => r.kind === 'source' || r.kind === 'inspection').map(r => r.text).join('\n\n');
+  const computed = computedPythonNumbers(records);
+  return computed.length ? `${base}${base ? '\n\n' : ''}[Computed numbers: ${computed.join(', ')}]` : base;
 }
 export const REVIEW_GROUNDING_RULES = 'A page that does not show a fact is not an explicit contradiction of a source that states it. A no-match, an empty search/listing snapshot, pagination, or missing script-loaded results never outweighs an explicit statement about the same entity and date from an authoritative structured source. Only an explicit contradiction about that same claim warrants treating the sources as conflicting. Agent-written code, files, progress notes, tool arguments and echoed text are work products, never independent factual evidence. A calculation can establish a derived result from read inputs; it cannot establish an admission policy, fee, timetable or forecast. Every price/time/temperature must belong to its own entity, date/period, place, role and unit; never copy a value into another row. Unknown fees, admission prices and opening hours stay not listed; do not invent an estimated range. A monthly climate range can describe normal conditions for a sub-period within that month. Missing scope metadata is uncertainty, not a contradiction. A quoted company price stays supported when the answer uses a slightly different item description; do not demand identical wording.';
 export function absenceNote(url,text='') {
@@ -170,6 +202,8 @@ function values(s,ctx) {
     let property=ctx.table?(ctx.role||''):role(before);
     const local=[...before.matchAll(/\b(highs?|lows?|opens|opening|closes|closing|return|outbound|arrival|departure|taxes?|fees?)\b/gi)].at(-1)?.[1];
     if(local)property=role(local);
+    if(type==='time'&&!['pickup','dropoff','return','outbound','arrival','departure','opening','closing'].includes(property))property='';
+    if(type==='temperature'&&!['high','low','change'].includes(property))property='';
     // 2026-11-13: deal_search's "the cheapest total with the young-driver fee known is $40 total" is a total that
     // includes the fee, not a fee: tagged 'fee', it made the answer's "$40 total" look like a copied value.
     const feeIncluded=/\b(?:with|including|incl|plus)\b[^$]{0,40}\bfees?\b(?:\s+(?:known|included|added))?[^$\d]{0,20}$/i.test(before);

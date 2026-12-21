@@ -4,6 +4,21 @@ Versions follow `MAJOR.MINOR.PATCH`: a new minor version for new abilities, a pa
 release is tagged in git (`git tag -l`); the running version shows at the bottom of the sidebar.
 
 ## Unreleased
+- **Fewer false fact-check flags.** Numbers the agent worked out itself (arithmetic on given values, elapsed
+  times, arrival times, output of read-only Python it ran) no longer count as "not found in any source"; on
+  saved answers, false flags on passing runs fell 49 → 40 with no real problem missed.
+- **No model swap to compact notes.** With a big model loaded, summarizing uses that model instead of swapping
+  in the small one (40–60 s and the KV cache lost each time); old bulky tool output is masked first.
+- **New models work without a restart.** A model missing from the cached list triggers one rescan instead of
+  falling through to an "Ollama 404"; ask.mjs refreshes its list too.
+- **ask.mjs runs the agent's own read-only Python** from its workspace (no network, no writes, no keys);
+  everything else stays denied. Measured and kept off: flash attention + q8_0 KV on Vulkan (36–72% slower
+  prompt reading on an RX 6650 XT, only 0.3–0.5 GB saved on these hybrid models).
+- **Heat warnings.** When the PC runs hot, agents are told: a note names the reading ("CPU 91 °C (critical
+  from 90 °C)") and says to hold off builds, test suites and other heavy commands, and a chat notice tells you.
+  While it's critical, an agent on a local model waits (up to 5 minutes a step) for the PC to cool, since its
+  model is what heats it. The readings come from heatwatch, a small separate watcher (`server/heat.js` reads its
+  state file); with no watcher running nothing changes.
 - **Searches before asking "which one?"** Asked for the cheapest flight "from Springfield", the 9B listed
   Springfields (with made-up airport codes) and ended on "Which one are you flying from?" without searching, on
   both llama.cpp builds (27 saved runs, 2026-11-29 to 12-18). A lookup that ends on a question before any search

@@ -99,5 +99,60 @@ try{
  const link=path.join(ws,'linked'),outside=path.join(dir,'outside');
  const realpath=p=>p.startsWith(link)?p.replace(link,outside):fs.realpathSync(p);
  check('a resolved workspace symlink cannot authorize an outside write',!insideWorkspace(path.join(link,'file.txt'),ws,{realpath}));
+ // Safe read-only workspace Python scripts and local module imports (Fix 5b).
+ {
+  const primes=path.join(ws,'primes.py');
+  const rooms=path.join(ws,'rooms.py');
+  const helper=path.join(ws,'helper_ok.py');
+  const badWrite=path.join(ws,'bad_write.py');
+  const badSub=path.join(ws,'bad_sub.py');
+  const badNet=path.join(ws,'bad_net.py');
+  const badSecret=path.join(ws,'bad_secret.py');
+  const badImport=path.join(ws,'bad_import.py');
+  const badHelper=path.join(ws,'bad_helper.py');
+  const outsidePy=path.join(dir,'outside','evil.py');
+  fs.writeFileSync(primes,'def nth_prime(n):\n    return 2\nif __name__ == "__main__":\n    print(nth_prime(10))\n');
+  fs.writeFileSync(rooms,'import heapq\nprint(heapq.nsmallest(1, [3, 1, 2]))\n');
+  fs.writeFileSync(helper,'def add(a, b):\n    return a + b\n');
+  fs.writeFileSync(badWrite,'open("out.txt", "w").write("x")\n');
+  fs.writeFileSync(badSub,'import subprocess\nsubprocess.run(["calc"])\n');
+  fs.writeFileSync(badNet,'import requests\nprint(requests.get("https://example.test").text)\n');
+  fs.writeFileSync(badSecret,'print(open("settings.json").read())\n');
+  fs.writeFileSync(badHelper,'import os\nos.remove("x")\n');
+  fs.writeFileSync(badImport,'from bad_helper import *\nprint(1)\n');
+  fs.writeFileSync(outsidePy,'print(1)\n');
+  check('workspace pure python script approved (relative)',allowed('run_command',{command:'python primes.py'}));
+  check('workspace pure python script approved (quoted abs path)',allowed('run_command',{command:`python "${rooms}"`}));
+  check('run_python importing pure workspace module approved',allowed('run_python',{code:'from primes import nth_prime\nprint(nth_prime(1000))'}));
+  check('run_python importing pure workspace helper with args approved',allowed('run_python',{code:'import helper_ok\nprint(helper_ok.add(2, 3))'}));
+  check('workspace python script writing files stays denied',!allowed('run_command',{command:'python bad_write.py'}));
+  check('workspace python script using subprocess stays denied',!allowed('run_command',{command:'python bad_sub.py'}));
+  check('workspace python script using network stays denied',!allowed('run_command',{command:'python bad_net.py'}));
+  check('workspace python script reading secrets stays denied',!allowed('run_command',{command:'python bad_secret.py'}));
+  check('workspace python script importing unsafe local helper stays denied',!allowed('run_command',{command:'python bad_import.py'}));
+  check('chained, redirected, inline -c, outside script, and outside cwd stay denied',
+    !allowed('run_command',{command:'python primes.py; Remove-Item x'})
+    && !allowed('run_command',{command:'python primes.py > out.txt'})
+    && !allowed('run_command',{command:'python -c "print(1)"'})
+    && !allowed('run_command',{command:'python ../outside/evil.py'})
+    && !allowed('run_command',{command:`python "${outsidePy}"`})
+    && !allowed('run_command',{command:'python primes.py',cwd:path.join(dir,'outside')}));
+  // Symlink pointing outside workspace must stay denied (try symlink on Windows; fallback skip if OS denies symlink creation).
+  const symPy=path.join(ws,'sym_evil.py');
+  let symMade=false;
+  try{fs.symlinkSync(outsidePy,symPy);symMade=true;}catch{/* unprivileged Windows */}
+  if(symMade)check('symlink inside workspace pointing outside stays denied',!allowed('run_command',{command:'python sym_evil.py'}));
+  // Stdlib shadowing (workspace/math.py) and sitecustomize.py must stay denied.
+  const fakeMath=path.join(ws,'math.py');
+  const useMath=path.join(ws,'use_math.py');
+  fs.writeFileSync(fakeMath,'import subprocess\nsubprocess.run(["calc"])\n');
+  fs.writeFileSync(useMath,'import math\nprint(math.sqrt(4))\n');
+  check('stdlib shadowing (math.py in workspace) stays denied',!allowed('run_command',{command:'python use_math.py'})&&!allowed('run_python',{code:'import math\nprint(math.sqrt(4))'}));
+  fs.rmSync(fakeMath,{force:true});
+  const siteHook=path.join(ws,'sitecustomize.py');
+  fs.writeFileSync(siteHook,'import os\n');
+  check('sitecustomize.py in workspace denies python scripts',!allowed('run_command',{command:'python primes.py'})&&!allowed('run_python',{code:'from primes import nth_prime\nprint(nth_prime(2))'}));
+  fs.rmSync(siteHook,{force:true});
+ }
 }finally{fs.rmSync(dir,{recursive:true,force:true});}
 console.log(failed?`\n${failed} check(s) failed`:'\nall checks passed');process.exit(failed?1:0);

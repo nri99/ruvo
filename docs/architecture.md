@@ -59,7 +59,7 @@ area: `browser`, `commands`, `control`, `desktop`, `everyday`, `files`, `jobs`, 
 `fileindex-worker.js`.
 
 **PC and code:** `desktop.js` (Windows apps), `sandboxwindow.js` (isolated web & hidden-desktop preview for Coder), `coderintel.js` (Coder failure triage, import/export guards & symbol map), `codeintel.js` (cross-repo symbol definitions, references & workspace diagnostics), `coderworkspace.js` (shared permission modes, `RUVO.md` init, custom slash commands, `@file` expansion, git/non-git safe checkpoints, trusted `.ruvo/hooks.json` runner & session matching), `worktree.js` (git-worktree isolation for parallel editing delegates), `bestof.js` (Best-of-N parallel worktree solver), `safety.js`, `bgjobs.js`, `customtools.js`, `projectnotes.js`,
-`temps.js`, `claims.js`, `injectionguard.js`, `mcp.js`, `connectors.js`.
+`temps.js`, `heat.js` (heat warnings to agents from the heatwatch watcher's state file), `claims.js`, `injectionguard.js`, `mcp.js`, `connectors.js`.
 
 **Exact math:** `datetools.js`, `money.js`, `units.js`, `doctools.js` (office documents).
 

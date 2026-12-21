@@ -10,7 +10,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { capabilities, chat, clearAutoSticky, fastModelFor, isToolsOnlyError, isToolsOnlyModel, planModelFor, reviewModelFor, settings, tierModelFor } from './llm.js';
+import { capabilities, chat, clearAutoSticky, fastModelFor, isCloudModel, isToolsOnlyError, isToolsOnlyModel, planModelFor, reviewModelFor, settings, tierModelFor } from './llm.js';
+import { heatStep, readHeat, waitForCooling } from './heat.js';
 import { withTape } from './tape.js';
 import { modelCorrection } from './llamacpp.js';
 import { createTools, customTools } from './tools.js';
@@ -256,7 +257,7 @@ const NOTES_TAG = '[Ruvo progress notes';
 import { WANTS_BROWSER, WANTS_DESKTOP, DESKTOP_TOOLS, statementsFor, APPROVED_ACTION, endWithAskedLine, youngFeeLookupRefused, sendAfterOkNote, systemPromptParts, systemPrompt, taskPromptMessages, neededQuestion, clockLine, userTimeZone } from './agentprompt.js';
 export { endWithAskedLine, youngFeeLookupRefused, sendAfterOkNote, systemPromptParts, systemPrompt, taskPromptMessages, neededQuestion, clockLine };
 
-import { splitLeakedParams, cleanUrlArgs, cleanAnswerLinks, carryEvidence, shortenToolResult, maskSupersededTools, parseTextToolCalls, finalAnnounces } from './modeltext.js';
+import { splitLeakedParams, cleanUrlArgs, cleanAnswerLinks, carryEvidence, shortenToolResult, maskSupersededTools, maskOldObservation, parseTextToolCalls, finalAnnounces } from './modeltext.js';
 export { splitLeakedParams, cleanUrlArgs, cleanAnswerLinks, carryEvidence, shortenToolResult, parseTextToolCalls, finalAnnounces };
 
 const ROLE_ESSENTIALS = {
@@ -1074,6 +1075,31 @@ export class Agent {
       });
     }
 
+    // Observation masking before dropping whole turns: replace bulky old tool outputs with short
+    // headers (tool name, path/url/command, exit code) so we avoid unnecessary summarization swaps.
+    if (this.historyChars() > budget * COMPACT_TRIMMED_OK) {
+      for (let i = 0; i < lastCall; i++) {
+        const m = msgs[i];
+        if (m?.role !== 'tool' || typeof m.content !== 'string' || m.content.length <= 240) continue;
+        // Preserve coder's symbol-signature stubs created by trimTool above.
+        if (this.role === 'coder' && m.tool_name === 'read_file' && m.content.includes('\nSymbols:\n')) continue;
+        let args = {};
+        for (let j = i - 1; j >= 0; j--) {
+          if (msgs[j]?.role !== 'assistant') continue;
+          const list = msgs[j].tool_calls || [];
+          const tc = (m.tool_call_id && list.find((c) => c.id === m.tool_call_id)) || list.find((c) => c.function?.name === m.tool_name) || list[0];
+          args = tc?.function?.arguments || {};
+          break;
+        }
+        const masked = maskOldObservation(m.tool_name, m.content, args);
+        if (masked.length < m.content.length) {
+          m.content = masked;
+          m.compacted = true;
+        }
+        if (this.historyChars() <= budget * COMPACT_TRIMMED_OK) break;
+      }
+    }
+
     // Still above the target: remove whole turns (an assistant step with its results), oldest
     // first, keeping the first user message, the current request and the latest few turns.
     const dropped = [];
@@ -1157,8 +1183,9 @@ export class Agent {
       + 'Dead ends: what failed or was blocked (sites, commands, approaches), so it is not retried.\nNext: what remains to do.\n'
       + 'Keep every fact the final answer may need. At most 400 words. No preamble.';
     let notes = '';
+    const activeModel = this.pinModel ? this.model : tierModelFor(this.model, this.role);
     await chat({
-      model: fastModelFor(this.model, this.role),
+      model: fastModelFor(activeModel, this.role),
       vision: this.visionEnabled(),
       requestedCtx: this.numCtx || undefined,
       buildMessages: () => [
@@ -1450,7 +1477,8 @@ export class Agent {
 
   // One short, tool-free model call (lessons, corrections). Returns the reply text.
   async quickChat(system, user, timeoutMs = 120000) {
-    const model = fastModelFor(this.model, this.role);
+    const activeModel = this.pinModel ? this.model : tierModelFor(this.model, this.role);
+    const model = fastModelFor(activeModel, this.role);
     if (isToolsOnlyModel(model) || this.toolsOnlyModel) {
       throw Object.assign(new Error('Tool-call-only model cannot run tool-less helper prompts.'), { kind: 'tools_only' });
     }
@@ -1772,6 +1800,13 @@ export class Agent {
           this.messages.push({ role: 'user', content: this.queue.shift() });
           thinkNext = true;
         }
+        // The PC running hot (heatwatch, server/heat.js): tell the agent, and while it's critical let a local
+        // model's PC cool before the next step, since that model is what heats it (2026-12-19).
+        const heat = heatStep(this.heatSeen, readHeat(), Date.now(), { localModel: !isCloudModel(this.model) });
+        this.heatSeen = heat.seen;
+        if (heat.note) this.addNote(heat.note);
+        if (heat.event) this.addEvent({ type: 'notice', content: heat.event });
+        if (heat.pause) await waitForCooling(abort.signal);
         // finishNow(): asked to answer now (a run's time is nearly up). A note alone didn't stop an agent
         // clicking through a date picker until it timed out with no answer (2026-10-24).
         if (!wrapUp && (this.finishRequested || step >= limit() - 1 || (budget() && Date.now() - started > budget()))) {

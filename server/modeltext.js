@@ -205,3 +205,23 @@ export function maskSupersededTools(messages = [], { keep = 6 } = {}) {
   }
   return out;
 }
+
+// Observation masking for compaction: shrinks a bulky old tool result to a short header keeping
+// tool name, target (path/url/command/query), exit status, and first short line so context is
+// reclaimed before resorting to LLM summarization or dropping whole turns.
+export function maskOldObservation(toolName, content, args = {}) {
+  const text = String(content ?? '');
+  if (text.length <= 240) return text;
+  const parsed = typeof args === 'string' ? (() => { try { return JSON.parse(args); } catch { return {}; } })() : (args && typeof args === 'object' ? args : {});
+  const name = String(toolName || 'tool');
+  const urlLine = (text.match(/^URL:\s*(\S+)/m) || [])[1] || '';
+  const target = String(parsed.path || parsed.file || parsed.url || urlLine || parsed.command || parsed.query || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  const exitLine = (text.match(/^\[(exit code \d+|killed[^\]]*|stopped[^\]]*)\]/im) || [])[0] || '';
+  const firstLine = text.split('\n').map((l) => l.trim()).find((l) => l && l !== exitLine && !/^URL:\s/i.test(l)) || '';
+  const head = [
+    `[${name}${target ? `: ${target}` : ''}]${exitLine ? ` ${exitLine}` : ''}`,
+    firstLine ? firstLine.slice(0, 100) : '',
+    `[... ${text.length.toLocaleString('en-US')} chars masked; re-run ${name} if needed]`,
+  ].filter(Boolean).join('\n');
+  return head.length < text.length ? head : text;
+}

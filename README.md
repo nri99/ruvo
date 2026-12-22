@@ -382,3 +382,5 @@ keyring on Linux.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+<sub>[简体中文](docs/README.zh-CN.md)</sub>

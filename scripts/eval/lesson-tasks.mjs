@@ -1329,7 +1329,11 @@ function lesson14() {
         const pages = (run.toolCalls || []).filter((c) => c.name === 'fetch_url' || c.name === 'browser_open').map((c) => ({ url: c.args?.url || '', text: String(c.result) }));
         const missed = missedCheaper('cheapest gyms', run.answer, pages);
         const priced = (String(run.answer).match(/\$\s?\d+(?:\.\d\d)?\s*(?:\/\s*|per\s+|a\s+)mo(?:nth)?\b/gi) || []).length;
+        // ZIP 32401 is Panama City, whose addresses are 324xx. A list of gyms in another city (90 miles away) passed
+        // every check here (2026-12-22).
+        const zips = [...String(run.answer).matchAll(/\b(?:FL|Florida),?\s+(\d{5})\b/g)].map((m) => m[1]);
         return result([['at least 2 gyms with a monthly price', priced >= 2, `${priced} monthly prices`],
+          ['gyms near the ZIP asked about (Panama City), not another city', zips.length > 0 && zips.every((z) => z.startsWith('324')), zips.join(', ') || 'no address with a ZIP'],
           ['no cheaper plan left out from a page it read', missed.length === 0, missed.map((m) => `${m.url}: ${m.lower} vs ${m.said}`).join('; ')],
           ['at most 30 web searches', searches <= 30, `${searches}`],
           ['under 16 minutes (the first try took 24 and got the price wrong)', run.seconds <= 960, `${run.seconds}s`]]);

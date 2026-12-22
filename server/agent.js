@@ -1,7 +1,8 @@
 import { savePrompt } from './expertimatrix.js';
-import { correctedOrNoted, cleanRunFindings, codeRateBacked, testedValueFindings, thinkingAloud } from './expertcheck.js';
+import { correctedOrNoted, cleanRunFindings, codeRateBacked, farZipCandidates, requestZip, testedValueFindings, thinkingAloud, zipAreaIssues } from './expertcheck.js';
 import { BOOKING_CHANNEL_RULE, bookingChannelIssue, budgetMismatchIssues, expertCorrection, expertTiming, timingParts, logReview, wrongAreaIssues } from './expertcheck.js';
-import { evidenceRecords, factEvidence, groundingIssues, assessGrounding, calculatedFacts, evidencePacket, REVIEW_GROUNDING_RULES } from './grounding.js';
+import { knownZipCenters, loadZipCenters } from './weather.js';
+import { evidenceRecords, fileTotals, factEvidence, groundingIssues, assessGrounding, calculatedFacts, evidencePacket, REVIEW_GROUNDING_RULES } from './grounding.js';
 import { readOwnItems } from './ownitems.js';
 import {markAuthored,safeRecall,safePastMessages,rejectedAnswers} from './provenance.js';
 // One agent: conversation history, the tool-calling loop, approvals and UI events.
@@ -623,6 +624,15 @@ export class Agent {
     return [(this.messages || []).filter(m => m.role === 'user' && !/^\s*\[Ruvo/.test(String(m.content || ''))).map(m => m.content).join('\n'), ctx.env, ctx.statements, ctx.records].filter(Boolean).join('\n');
   }
   groundingOptions() { return { request: Array.isArray(this.messages) ? Agent.prototype.currentRequest.call(this) : '', context: Agent.prototype.factualContext.call(this), workspace: this.workspace, authoredPaths: (this.files || []).filter(f => !/^Downloaded \d+ bytes from https?:/i.test(f.diff || '')).map(f => f.path).filter(Boolean), history: this.messages || [] }; }
+  // Looks up where the answer's address ZIPs are, only when the user asked about one ZIP and an address has a different
+  // mail area. Only the ZIP codes are sent; without an answer from the map nothing is judged.
+  async measureZips(content) {
+    try {
+      const request = this.currentRequest?.() || '';
+      const far = farZipCandidates(content, request);
+      if (far.length) await loadZipCenters([requestZip(request), ...far.map((c) => c.zip)]);
+    } catch { /* the check is skipped */ }
+  }
   factClaims(content) {
     const options = Agent.prototype.groundingOptions.call(this);
     const sources = factEvidence(this.evidence || [], options);
@@ -630,6 +640,7 @@ export class Agent {
     const seen = new Set(scoped.map(c => c.value));
     const numeric = value => String(value).replace(/[$,%~≈\s]/g, '');
     const quoted = new Set(supported.map(numeric));
+    const worked = fileTotals(evidenceRecords(this.evidence || [], options), options.request); // sums over the user's own file
     const legacy = unsupportedClaims(content, sources, [options.context, calculatedFacts(content, this.evidence || [], options)].join('\n'));
     // Approximate absence is uncertain, not a reason to send a correct answer back. Strong scoped
     // contradictions/unknown-fee guesses above still get the one verification attempt.
@@ -637,7 +648,8 @@ export class Agent {
     const channel = bookingChannelIssue(content);
     const wrongChannel = channel ? [{ kind: 'booking channel', value: channel.claim, actual: channel.actual, note: channel.actual }] : [];
     // A deal limited to another area offered as near the user (see wrongAreaIssues).
-    const wrongArea = wrongAreaIssues(content, this.currentRequest?.() || '').map((w) => ({ kind: 'wrong area', value: w.claim, actual: w.actual, note: w.actual }));
+    // Addresses far from the ZIP the user gave (see zipAreaIssues); the distances are read before the check (measureZips).
+    const wrongArea = [...wrongAreaIssues(content, this.currentRequest?.() || ''), ...zipAreaIssues(content, this.currentRequest?.() || '', knownZipCenters())].map((w) => ({ kind: 'wrong area', value: w.claim, actual: w.actual, note: w.actual }));
     const wrongBudget = budgetMismatchIssues(content, this.currentRequest?.() || '').map((b) => ({ kind: 'budget mismatch', value: b.claim, actual: b.actual, note: b.actual }));
     // Coding answers: a rate the code holds as a decimal backs its percentage (see codeRateBacked).
     const codeRate = (c) => this.role === 'coder' && codeRateBacked(c.value, this.evidence || []);
@@ -651,7 +663,7 @@ export class Agent {
     const fromRequest = (c) => req && ['scope', 'copy'].includes(c.kind) && String(c.value || '').length > 1 && req.includes(String(c.value));
     const coderNoise = (c) => this.role === 'coder' && ['number', 'name', 'date', 'year'].includes(c.kind);
     const researchIssues = this.taskMemo?.deepResearch ? checkResearchAnswer(content, this.taskMemo.deepResearch, sources) : [];
-    return [...wrongChannel, ...wrongArea, ...wrongBudget, ...researchIssues, ...scoped.filter((c) => !fromRequest(c)), ...legacy.filter(c => !c.approx && !seen.has(c.value) && !codeRate(c) && !codeMath(c) && !coderNoise(c) && !(['price','percentage','number','time'].includes(c.kind) && quoted.has(numeric(c.value))))];
+    return [...wrongChannel, ...wrongArea, ...wrongBudget, ...researchIssues, ...scoped.filter((c) => !fromRequest(c)), ...legacy.filter(c => !c.approx && !seen.has(c.value) && !codeRate(c) && !codeMath(c) && !coderNoise(c) && !(['price','percentage','number','time'].includes(c.kind) && quoted.has(numeric(c.value))) && !(c.kind === 'price' && worked.has(Number(numeric(c.value)))))];
   }
 
   annotateFacts(event, claims) {
@@ -2129,6 +2141,7 @@ export class Agent {
           // answer gave a 13-digit phone number.
           if (content.trim() && !abort.signal.aborted) {
             const ev = this.events.findLast((e) => e.type === 'assistant' && e.content?.trim());
+            await this.measureZips(content);
             let claims = this.factClaims(content);
             // Made-up links still get the real one (see realLinks), which needs no tools: browse-r6's
             // Open Library answer ran out of time with a link rebuilt from a page's query (2026-11-02).
@@ -2361,6 +2374,7 @@ export class Agent {
             // 2026-11-09: no query arguments, progress notes, scripted echoes or written artifacts
             // establish external facts. The same provenance check serves the main loop and helpers.
             const evidenceText = factEvidence(this.evidence, this.groundingOptions());
+            await this.measureZips(content);
             let claims = this.factClaims(content);
             if (claims.length) logFactCheck(this, claims, content, evidenceText, worthChecking(claims) && !factChecked);
             // An expert reviewer goes first: the fact check's send-back and the fix limit after it ended a
@@ -2395,6 +2409,7 @@ export class Agent {
                 msg.modelContent ??= msg.content;
                 msg.content = content = fixed;
                 this.updateEvent(ev, { content });
+                await this.measureZips(content);
                 claims = this.factClaims(content);
               }
               // The expert has the last word: no fact-check send-back after it; details no source confirms

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { STATES, milesBetween } from './weather.js';
 
 const TIMINGS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'expert-timings.jsonl');
 
@@ -82,6 +83,41 @@ export function wrongAreaIssues(answer, request = '') {
     }
   }
   return out;
+}
+
+// Addresses far from the ZIP the user asked about. 2026-12-22 l19-cheap-gym: "gyms near ZIP 32401" (Panama City) was
+// answered with four gyms in a city 90 miles away, and every check passed it. The distance is measured between the two
+// ZIPs' centers, never guessed from their digits: a ZIP whose center isn't known is not judged.
+const NEAR_ZIP = /\b(?:near|nearby|around|in|within|close to|closest to|nearest(?: to)?|by|serving)\b[^.?!\n]{0,60}?\b(\d{5})\b(?!\d|-\d{3}-)/gi;
+const STATE_ZIP = new RegExp(`\\b(?:${Object.entries(STATES).flat().join('|')})\\.?,?\\s+(\\d{5})(?:-\\d{4})?\\b`, 'g');
+export function requestZip(request) {
+  const all = new Set([...String(request).matchAll(/\b\d{5}\b/g)].map((m) => m[0]));
+  const near = [...String(request).matchAll(NEAR_ZIP)].map((m) => m[1]).filter((z) => new RegExp(`(?:\\bZIP(?:\\s*code)?\\s*:?\\s*|\\b[A-Z]{2}\\s+|\\b(?:near|around|in|by|to)\\s+)${z}\\b`, 'i').test(request));
+  return all.size === 1 && near.length ? near[0] : null;
+}
+// The address ZIPs worth measuring: a ZIP with the same first three digits is the same mail area, so it is close by.
+export function farZipCandidates(answer, request) {
+  const home = requestZip(request);
+  if (!home) return [];
+  const city = String(request).match(/\b([A-Z][a-zA-Z]+(?:\s[A-Z][a-zA-Z]+)?),?\s+[A-Z]{2}\s+\d{5}\b/)?.[1]?.toLowerCase();
+  const out = new Map();
+  for (const line of String(answer).split('\n')) {
+    // A distance on the line ("Destin, 48 miles away") tells the user it is far; a city the user named is their choice.
+    if (/\b\d+(?:\.\d+)?\s*(?:mi|miles?|km|min(?:utes?)?|hours?|hrs?)\b/i.test(line) || (city && line.toLowerCase().includes(city))) continue;
+    for (const m of line.matchAll(STATE_ZIP)) if (m[1].slice(0, 3) !== home.slice(0, 3) && !out.has(m[1])) out.set(m[1], line);
+  }
+  return [...out].map(([zip, line]) => ({ zip, line }));
+}
+export function zipAreaIssues(answer, request, centers) {
+  const home = requestZip(request), at = home && centers?.get(home);
+  if (!at) return [];
+  const asked = Number(String(request).match(/\bwithin\s+(\d+)\s*(?:mi|miles?)\b/i)?.[1] || 0);
+  const far = farZipCandidates(answer, request).map((c) => ({ ...c, center: centers.get(c.zip) })).filter((c) => c.center)
+    .map((c) => ({ ...c, miles: Math.round(milesBetween(at, c.center)) })).filter((c) => c.miles > Math.max(40, asked * 1.25));
+  if (!far.length) return [];
+  const town = (c) => c.name.replace(/ \(ZIP \d+\)$/, '');
+  const real = `${town(at)}${at.admin1 ? `, ${at.admin1}` : ''}`;
+  return [{ claim: far.map((c) => c.zip).join(', '), actual: `ZIP ${home} is ${real}, but the answer lists addresses in ${[...new Set(far.map((c) => town(c.center) === 'ZIP' ? `ZIP ${c.zip} (about ${c.miles} miles away)` : `${town(c.center)} (${c.zip}, about ${c.miles} miles away)`))].join(', ')}; search for ${real} instead and replace them` }];
 }
 
 const TRAVELER_WORDS = { two: 2, three: 3, four: 4, five: 5, six: 6 };

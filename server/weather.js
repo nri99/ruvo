@@ -52,14 +52,42 @@ const UA = { 'user-agent': 'AgentStudio/1.0 (local assistant)' };
 
 // A US ZIP code's center (OpenStreetMap; only the ZIP is sent), so distances count from the user's part
 // of town, not downtown: 32401 is 7 miles north of Springfield's center. null when it can't be read.
+const zipCenters = new Map(); // ZIP -> its center, for this run of Ruvo
 async function zipCenter(zip) {
+  if (zipCenters.has(zip)) return zipCenters.get(zip);
   try {
     const res = await fetch(`https://nominatim.openstreetmap.org/search?postalcode=${zip}&country=us&format=jsonv2&limit=1&addressdetails=1`, { headers: UA, signal: AbortSignal.timeout(15000) });
     const [p] = res.ok ? await res.json() : [];
     if (!p?.lat) return null;
     const a = p.address || {};
-    return { name: `${a.town || a.city || a.suburb || a.village || 'ZIP'} (ZIP ${zip})`, latitude: Number(p.lat), longitude: Number(p.lon), admin1: a.state, country_code: 'US', country: 'United States', zip };
+    const center = { name: `${a.town || a.city || a.suburb || a.village || 'ZIP'} (ZIP ${zip})`, latitude: Number(p.lat), longitude: Number(p.lon), admin1: a.state, country_code: 'US', country: 'United States', zip };
+    zipCenters.set(zip, center);
+    return center;
   } catch { return null; }
+}
+// The centers of a few ZIP codes, looked up one at a time and kept (see zipAreaIssues in expertcheck.js). One that
+// can't be read is left out, so nothing is ever judged on a guess.
+export async function loadZipCenters(zips) {
+  for (const zip of [...new Set(zips)].slice(0, 6)) await zipCenter(zip);
+  return zipCenters;
+}
+export const knownZipCenters = () => zipCenters;
+
+export function milesBetween(a, b) {
+  const rad = Math.PI / 180;
+  const x = Math.sin(((b.latitude - a.latitude) * rad) / 2) ** 2 + Math.cos(a.latitude * rad) * Math.cos(b.latitude * rad) * Math.sin(((b.longitude - a.longitude) * rad) / 2) ** 2;
+  return 2 * 3958.8 * Math.asin(Math.sqrt(x));
+}
+
+// A ZIP that isn't in the city written with it. 2026-12-22 l19-cheap-gym: asked for gyms near ZIP 32401 (Panama City), the
+// agent put another city's name with the ZIP, was quietly given Panama City's gyms, and answered with
+// the other city's, 90 miles away. cities: every place of that name in the state given. Returns the warning, or ''.
+export function zipCityMismatch(name, center, cities) {
+  if (!name || !center || !cities?.length) return '';
+  const nearest = Math.min(...cities.map((c) => milesBetween(center, c)));
+  if (!(nearest > 25)) return '';
+  const real = `${center.name.replace(/ \(ZIP \d+\)$/, '')}, ${center.admin1 || ''}`.replace(/, $/, '');
+  return `WRONG CITY: ZIP ${center.zip} is ${real}, not ${name} (about ${Math.round(nearest)} miles away). This result is for ZIP ${center.zip}. If the user gave the ZIP, search for ${real} from now on, and leave out places in ${name}.`;
 }
 
 // "Springfield, FL" / "Springfield, Florida" / "Paris, France" / "Springfield FL 32401" -> the best matching place.
@@ -70,8 +98,12 @@ export async function findPlace(location) {
     const z = await zipCenter(zip);
     if (z) {
       // The time zone comes from the city lookup (the forecast needs it); the ZIP gives the spot.
-      const city = name ? await getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=1&language=en&format=json&countryCode=US`).catch(() => null) : null;
-      return { ...z, timezone: city?.results?.[0]?.timezone };
+      const city = name ? await getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=20&language=en&format=json&countryCode=US`).catch(() => null) : null;
+      const st = STATES[qualifier.toUpperCase()]?.toLowerCase() || qualifier;
+      const cities = (city?.results || []).filter((c) => !st || String(c.admin1 || '').toLowerCase() === st);
+      const mismatch = zipCityMismatch(name, z, cities);
+      // The city's time zone only when the ZIP is in that city.
+      return { ...z, timezone: mismatch ? undefined : (cities[0] || city?.results?.[0])?.timezone, ...(mismatch ? { mismatch } : {}) };
     }
     if (!name) throw new Error(`ZIP code ${zip} could not be found. Give the city too, e.g. "Springfield, FL".`);
   }
@@ -128,6 +160,7 @@ export async function forecast({ location, days = 3, request = '' }) {
     const label = i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : date.toLocaleDateString('en-US', { weekday: 'long' });
     lines.push(`${label} (${date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}): high ${Math.round(d.temperature_2m_max[i])}${t}, low ${Math.round(d.temperature_2m_min[i])}${t}, ${CODES[d.weather_code[i]] || 'unknown'}, chance of rain ${d.precipitation_probability_max[i] ?? '?'}%, rain ${d.precipitation_sum[i]} ${rain}, wind up to ${Math.round(d.wind_speed_10m_max[i])} ${wind}, sunrise ${d.sunrise[i].slice(11)}, sunset ${d.sunset[i].slice(11)}`);
   }
+  if (p.mismatch) lines.unshift(p.mismatch);
   if (!today) lines.push('(No daily forecast returned.)');
   lines.push(`Source: https://open-meteo.com (${p.latitude.toFixed(2)}, ${p.longitude.toFixed(2)})`);
   return lines.join('\n');

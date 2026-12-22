@@ -5,6 +5,10 @@ release is tagged in git (`git tag -l`); the running version shows at the bottom
 
 ## Unreleased
 
+## v0.31.1 (2026-12-22)
+- **The city of a ZIP is checked.** Asked for gyms near ZIP 32401 (Panama City), Ruvo listed gyms in a city 90 miles away. The place and weather lookups now say when a ZIP isn't in the city written with it, and an answer whose addresses are far from the one ZIP you asked about is sent back with the right city (distances between ZIP centers; only the ZIPs are sent).
+- **Fewer false "Not confirmed" notes.** Totals a script works out only from your own file count as confirmed (a typed-in amount, a web call or a file nobody read still doesn't), and a fare per person is no longer mistaken for the group's total.
+
 ## v0.31.0 (2026-12-21)
 - **A browser that closes during its start is started again.** When something ended it (a blocker program, on a new
   install's first start), the first page took 180 seconds to fail and later ones were refused.

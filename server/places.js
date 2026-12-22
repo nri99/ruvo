@@ -54,9 +54,9 @@ export async function findPlaces({ what, location, radius_miles: radiusMiles = 5
   } else found = (tag ? await byTag(tag, place, radius) : null) ?? await byName(q, place, radius, tag);
   if (found === null) throw new Error(`The OpenStreetMap map servers are busy. Use web_search "${q} near ${location}" instead.`);
   const rows = found.filter((r) => r.name && !addressName(r) && r.dist <= reach / 1609 + 0.5).sort((a, b) => a.dist - b.dist).slice(0, Math.min(25, Number(limit) || 10));
-  if (urgent && !rows.length) return `No urgent care is tagged on OpenStreetMap within ${Math.round(reach / 1609)} miles of ${where} (many aren't). Use web_search "urgent care near ${location}".`;
-  if (!rows.length) return `No ${q} found within ${Math.round(radius / 1609)} miles of ${where} on OpenStreetMap. Try a bigger radius_miles, another word, or web_search "${q} near ${location}".`;
-  return [`${rows.length} ${q} result(s) within ${Math.round(reach / 1609)} miles of ${where}, nearest first (from OpenStreetMap, distances in a straight line from ${place.zip ? `the center of ZIP ${place.zip}` : 'the city center'}; hours and phone numbers are community-entered, so confirm before going):`,
+  if (urgent && !rows.length) return `${place.mismatch ? `${place.mismatch}\n` : ''}No urgent care is tagged on OpenStreetMap within ${Math.round(reach / 1609)} miles of ${where} (many aren't). Use web_search "urgent care near ${location}".`;
+  if (!rows.length) return `${place.mismatch ? `${place.mismatch}\n` : ''}No ${q} found within ${Math.round(radius / 1609)} miles of ${where} on OpenStreetMap. Try a bigger radius_miles, another word, or web_search "${q} near ${location}".`;
+  return [place.mismatch || '', `${rows.length} ${q} result(s) within ${Math.round(reach / 1609)} miles of ${where}, nearest first (from OpenStreetMap, distances in a straight line from ${place.zip ? `the center of ZIP ${place.zip}` : 'the city center'}; hours and phone numbers are community-entered, so confirm before going):`,
     ...rows.map((r, i) => `${i + 1}. ${r.name} (${r.dist.toFixed(1)} mi)${r.addr ? ` — ${r.addr}` : ''}${r.phone ? ` — ${r.phone}` : ''}${r.hours ? ` — hours: ${r.hours}` : ''}${r.web ? ` — ${r.web}` : ''}`),
     rows.length < 5 ? `OpenStreetMap often misses businesses: for a fuller list, also web_search "${q} near ${location}".` : '',
     'OpenStreetMap has no ratings or reviews: for those, use web_search with the name.'].filter(Boolean).join('\n');

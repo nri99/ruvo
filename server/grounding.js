@@ -155,6 +155,52 @@ export function computedPythonNumbers(records) {
   }
   return [...out];
 }
+// Amounts a script worked out from the user's own file. 2026-12-22 l4-expenses-clean: the right monthly totals of
+// expenses.csv were shown as "Not confirmed by a source", because a price a script prints never counts (it could be
+// made up). It counts here only when nothing in it can be: every file the script reads was read as the user's own
+// (or was made from one by such a script), and the script holds no amount, no list of numbers and no web call.
+// Amounts only: what a number means is still for the review.
+const baseName=(p)=>String(p||'').trim().split(/[\\/]+/).pop().toLowerCase();
+const PY_STRING=/(['"])((?:(?!\1)[^\\\n]|\\.)*)\1/g;
+const PY_COMMENT=/(['"])(?:(?!\1)[^\\\n]|\\.)*\1|#[^\n]*/g; // strings are matched first, so a # inside one stays
+function scriptFiles(code) {
+  const strings=[...code.matchAll(PY_STRING)].map(m=>m[2]),reads=new Set(),writes=new Set();
+  const calls=[...code.matchAll(/\b(read_(?:csv|excel|json|table)|to_(?:csv|excel|json|parquet)|open)\(\s*([rf]?(['"])((?:(?!\3).)+)\3)?(\s*,\s*(?:mode\s*=\s*)?['"][^'"]*[wax+])?/g)];
+  // A file named through a variable could be any file, so such a script vouches for nothing.
+  const named=calls.every(m=>m[4]&&!/^f/.test(m[2]));
+  for(const m of calls)if(m[4])(m[1].startsWith('to_')||m[5]?writes:reads).add(baseName(m[4]));
+  return {strings,named,reads,writes};
+}
+function inventsNothing(code,strings,request) {
+  if(/"""|'''|StringIO|\b(?:input|eval|exec|system|loads|literal_eval|random\w*)\s*[.(]|\bimport\s+(?:random|subprocess)\b/.test(code)||PY_NET_RE.test(code))return false;
+  const words=strings.filter(s=>!/\.(?:csv|tsv|xlsx?|json|txt)$/i.test(s));
+  if(words.some(s=>/^\s*\d+\s*$|\$\s?\d|\d\.\d|\{[^{}]*[*+\/-]\s*\d|(?:^|\D)\d+\s*,\s*\d/.test(s)))return false;
+  const bare=code.replace(PY_STRING,"''");
+  if(/[[({,]\s*-?\d+(?:\.\d+)?\s*,\s*-?\d/.test(bare))return false; // a list of numbers typed in
+  const asked=new Set((String(request).match(/\d+(?:\.\d+)?/g)||[]).map(Number));
+  return [...bare.matchAll(/(?<![\w.])(\d+(?:\.\d+)?)(?![\w.])/g)].every(m=>{
+    const n=Number(m[1]);if(asked.has(n))return true;
+    if(/(?:[<>]=?|==)\s*$/.test(bare.slice(0,m.index)))return true; // a limit rows are compared with, not an amount
+    return Number.isInteger(n)&&n<=2; // an index, a rounding
+  });
+}
+export function fileTotals(records,request='') {
+  const own=new Set(),made=new Set(),out=new Set();
+  for(const r of records) {
+    if(['write_file','edit_file','create_document'].includes(r.name)){made.add(baseName(r.args?.path));own.delete(baseName(r.args?.path));continue;}
+    if(['read_file','read_document'].includes(r.name)&&r.kind==='source'&&!made.has(baseName(r.args?.path))){own.add(baseName(r.args?.path));continue;}
+    if(r.name==='run_command'){for(const f of own)if(String(r.args?.command||'').toLowerCase().includes(f)&&/>|\b(?:set-content|add-content|out-file|sed|tee|copy|move|cp|mv|python|node)\b/i.test(r.args.command)){made.add(f);own.delete(f);}continue;}
+    if(r.name!=='run_python')continue;
+    const code=String(r.args?.code||'').replace(PY_COMMENT,(m)=>m[0]==='#'?'':m),{strings,named,reads,writes}=scriptFiles(code);
+    const clean=named&&reads.size>0&&[...reads].every(f=>own.has(f))&&inventsNothing(code,strings,request);
+    // A file it writes is as good as the script: made from the user's file only, or not to be trusted from here on.
+    for(const f of writes)if(clean&&!made.has(f))own.add(f);else {made.add(f);own.delete(f);}
+    if(!clean){if(!named)own.clear();continue;}
+    if(r.kind==='error')continue;
+    for(const m of String(r.text||'').matchAll(/(?<![\w.,:/-])(?:\$\s?(?=\d)|(?=[\d,]+\.\d))(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?![\w%:]|[\/-]\d|\.\d|,\d)/g))out.add(Number(m[1].replace(/,/g,'')));
+  }
+  return out;
+}
 export function factEvidence(input, options) {
   const records = evidenceRecords(input, options);
   const base = records.filter(r => r.kind === 'source' || r.kind === 'inspection').map(r => r.text).join('\n\n');
@@ -295,6 +341,13 @@ function frames(text,{request='',source=false,name=''}={}) {
     // "Jan 23 to Jan 26" is for the whole stay.
     const days=[...line.matchAll(/\b20\d\d-\d\d-\d\d\b|\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s*\d{1,2}(?:st|nd|rd|th)?(?:,?\s+20\d\d)?\b/gi)];
     if(days.length>1){let cursor=0;for(const f of out.slice(start)){if(f.type!=='time')continue;const at=line.indexOf(f.raw,cursor);if(at<0)continue;cursor=at+1;const d=days.filter(x=>x.index<at).at(-1);if(d)f.date={...f.date,...Object.fromEntries(Object.entries(dateScope(d[0])).filter(([,v])=>v))};}}
+    // 2026-12-22 l7-flight-fixed: "$330 round trip — American, … — for 2 travelers: $660 total" gave the $330 the basis
+    // "total" (see below), so the answer's correct "$330 per person" was shown as not confirmed. A price that times
+    // the travelers makes that total is each person's.
+    if(source) {
+      const group=line.match(/\bfor (\d+) (?:travell?ers|people|persons|passengers|adults|guests)\b[^$\n]{0,20}\$\s*(\d[\d,]*(?:\.\d+)?)\s*total\b/i);
+      if(group&&+group[1]>1)for(const f of out.slice(start))if(f.type==='price'&&!f.unit&&!f.role&&Math.abs(f.a*+group[1]-Number(group[2].replace(/,/g,'')))<=0.01*+group[1])f.unit='person';
+    }
     // 2026-11-09: "$38 total via A …; also B $38, C $38" is one offer repeated per site. The repeats carry
     // no unit of their own, so a "$38 per day" claim matched them. On a source line with exactly one price
     // basis, the other prices of that line (not fees/taxes) share it.

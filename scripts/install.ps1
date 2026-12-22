@@ -43,7 +43,9 @@ if ($LASTEXITCODE) { throw 'Getting the code failed (see above).' }
 Set-Location $Dir
 
 Say 'Installing packages'
-npm ci --no-audit --no-fund
+# npm.cmd and npx.cmd, not npm and npx: PowerShell would pick npm.ps1, and Windows blocks .ps1 files by default, so
+# the install stopped here on every PC with standard settings (2026-12-21).
+npm.cmd ci --no-audit --no-fund
 if ($LASTEXITCODE) { throw 'npm ci failed (see above).' }
 
 # Asked only while models\ has none, so running this again to update never starts a big download. setup-engine
@@ -64,7 +66,7 @@ else {
 
 Say 'Downloading the browser, the engine and the model (a few minutes)'
 # The two steps of `npm run setup`, called directly: PowerShell can drop the `--` that passes --model through npm.
-npx playwright install chromium
+npx.cmd playwright install chromium
 if ($LASTEXITCODE) { throw 'Downloading the browser failed (see above). Run this installer again to retry.' }
 node scripts/setup-engine.mjs --model $model
 if ($LASTEXITCODE) { throw 'Setup failed (see above). Run this installer again to retry.' }

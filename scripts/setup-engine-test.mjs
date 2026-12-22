@@ -179,6 +179,12 @@ check('modelMenu: four lines in 1-4 order, and both installers print exactly the
     assert.ok(!/Qwen3 8B|Qwen3 1\.7B/.test(text), `${f} still offers the old models`);
   }
 });
+check('install.ps1: runs npm and npx as .cmd, since Windows blocks npm.ps1 by default', () => {
+  const text = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'install.ps1'), 'utf8');
+  const code = text.split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).join('\n');
+  assert.deepEqual(code.match(/^\s*(npm|npx)\s.*$/gm), null);
+  assert.equal(code.match(/^\s*(npm|npx)\.cmd\s/gm)?.length, 2);
+});
 check('zipExtractCommand: Windows tar.exe by full path when present; else powershell.exe without PS7\'s PSModulePath', () => {
   const env = { SystemRoot: 'C:\\Windows', PSModulePath: 'C:\\program files\\powershell\\7\\Modules', PATH: 'x' };
   const tarCmd = zipExtractCommand('C:\\r\\a.zip', 'C:\\r\\out', env, (p) => p === path.join('C:\\Windows', 'System32', 'tar.exe'));

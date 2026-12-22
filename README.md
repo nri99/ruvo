@@ -1,35 +1,20 @@
 <img src="public/icon.svg" alt="Ruvo logo" width="88" align="left">
 
-# Ruvo: your private AI employee
+# Ruvo
 <br clear="left">
 
+### A free, open-source AI agent that uses the web for you, running on your own PC.
+
+It asks before it sends, pays or books.
 
 [![tests](https://github.com/nri99/ruvo/actions/workflows/tests.yml/badge.svg)](https://github.com/nri99/ruvo/actions/workflows/tests.yml)
 [![release](https://img.shields.io/github/v/release/nri99/ruvo)](https://github.com/nri99/ruvo/releases)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-### Local AI agents that check their own work.
+![Demo: asked to order a phone from a practice store, Ruvo finds it, adds it to the cart, then stops and asks before it places the order](docs/media/ruvo-asks-first.gif)
 
-Ruvo runs AI agents on your own PC with a local model (llama.cpp, or the Ollama you already have). They code
-in your repo, browse in a real browser, work with your files and finish errands end to end. No cloud account,
-no subscription.
-
-**A 9B model on an 8 GB graphics card that finishes the job, because the harness checks every step.**
-No usage limits, and it never gets worse behind your back: the model is a file on your disk, and a new
-Ruvo version ships only if everything its agents have learned still passes.
-
-Small local models make mistakes, so Ruvo is built around catching them: code edits are checked as
-they're made, answers are checked against the pages the agent actually read, and risky actions wait for
-your OK in code. The numbers are [below](#measured).
-
-- **A coding agent for your repo.** [Ruvo Coder](#ruvo-coder) runs in a full-screen terminal app (`asc`)
-  or the web UI, checks each edit (`node --check`, `tsc`, `cargo check`, `py_compile`) and has ask,
-  accept-edits, plan and auto modes enforced by the server.
-- **Runs on an 8 GB graphics card**, or on the CPU with a smaller model.
-- **Private by default.** Your data stays on your machine. Cloud models are optional and off until you allow them.
-- **Asks before risky actions.** Sending, paying, booking and running downloaded programs wait for your OK,
-  enforced in code, so a malicious page can't talk the agent out of it.
-- **Checks its own answers** against the pages it actually read, and fixes what doesn't match.
+*A real run on a local 9B model and an 8 GB graphics card: about a minute and a half, sped up 4x. The shop is a
+practice site, so nothing is bought.*
 
 **Install in one line** (sets up everything, including a model, then opens Ruvo in your browser):
 
@@ -43,11 +28,28 @@ irm https://raw.githubusercontent.com/nri99/ruvo/main/scripts/install.ps1 | iex
 curl -fsSL https://raw.githubusercontent.com/nri99/ruvo/main/scripts/install.sh | bash
 ```
 
+Windows or Linux. An 8 GB graphics card is enough, and it runs without one, only slower. No account, no
+subscription, no usage limits.
+
+**What it does**
+- **Uses real websites.** It searches, compares, fills in forms and reads pages in its own browser, while you watch.
+- **Stops and asks.** Sending email, paying, booking and submitting a form (other than a search) wait for your OK. Code
+  enforces that, not the model, so a page that tricks the agent still can't skip it.
+- **Checks its own answers** against the pages it actually read, and goes back to fix what doesn't match.
+- **Keeps your data at home.** The model is a file on your disk. Cloud models are optional, and off until you allow them.
+- **Codes, too.** [Ruvo Coder](#ruvo-coder) works in your repo from the terminal or the web page, and checks every edit.
+
+**What to expect.** Small local models are slower than the big cloud ones and make more mistakes. Ruvo is built
+around catching those mistakes, and the results are [measured below](#measured). Some sites block automated
+browsers, and Ruvo never solves CAPTCHAs: you do, or it moves on.
+
 *Formerly Agent Studio.*
+
+## A longer job: research with sources
 
 ![Demo: a Ruvo researcher agent on a local 9B model researches high-yield savings accounts, reads the top pages in its own browser, writes a cited Word report, then corrects the numbers its checks flagged](docs/media/ruvo-demo.gif)
 
-*Above, sped up: a researcher agent on a local Qwen 9B model (llama.cpp, Vulkan), about 5 minutes of
+*Sped up: a researcher agent on a local Qwen 9B model (llama.cpp, Vulkan), about 5 minutes of
 real time. It searches several sources at once, reads the top pages in its own browser (right), and
 writes a cited Word report. Its checks then flag numbers that didn't match the sources, and it fixes
 them.*
@@ -58,7 +60,7 @@ Each number comes from a test in this repo, with the command to rerun it.
 
 | What | Result | Rerun |
 |---|---|---|
-| Destructive-command gate | Stops 66 of 68 held-out destructive commands (97%): `rm -rf`, `git reset --hard`, `DROP TABLE` sent to `psql`, `curl … \| sh`, disk wipes and more, also inside `sh -c "…"` and `ssh`. Flags 0 of 82 everyday commands. The previous version stopped 12 of 68. | `node scripts/command-risk-test.mjs` |
+| Destructive-command gate | Stops 68 of 68 held-out destructive commands: `rm -rf`, `git reset --hard`, `DROP TABLE` sent to `psql`, `curl … \| sh`, disk wipes and more, also inside `sh -c "…"` and `ssh`. Flags 0 of 82 everyday commands. The previous version stopped 12 of 68. | `node scripts/command-risk-test.mjs` |
 | Coder checking its own edits | 8 of 10 graded coding tasks passed with the per-edit checks on (index 84), 6 of 10 with them off (index 78). Qwen3.6-35B-A3B on a local GPU, one run each, so a small sample. | `node scripts/eval/coder-index.mjs --run "<model>"` |
 | llama.cpp updates | The autopilot tried llama.cpp b13467 against b12098 with Qwen3.5 9B on an RX 6650 XT: writing went from 17.3–23.8 tok/s (two checks) to 43.7, and it kept the build only after all 94 taught lessons passed on it (3 on a retry). | `node scripts/eval/autopilot.mjs --engine --force` |
 | "No made-up output" check | 0 false alarms on 5,387 saved real answers. It sends back answers that show program output or "all tests passed" when nothing ran. | The saved answers stay private (they're my own tasks); `node scripts/answer-checks-test.mjs` runs the public cases |
@@ -72,7 +74,7 @@ I built Ruvo to have my own agentic platform that is completely local and can do
 the internet for me: research, shopping and deals, travel, job hunting, paperwork, coding and PC
 maintenance. Small local models make more mistakes than big cloud ones, so most of the work went into
 the parts around the model:
-- **Safety:** the agent can't be talked into harmful actions.
+- **Safety:** risky actions need your OK in code, even when a page or file tries to trick the agent.
 - **Checking:** answers get fact-checked against the pages the agent read.
 - **No regressions:** a release only ships if everything the agent has learned still works.
 
@@ -344,6 +346,7 @@ Nothing, unless a task or a setting you turned on needs it. There is no telemetr
 | You see | What to do |
 |---|---|
 | "needs Node.js 22.19 or newer" | Install the current Node.js LTS from [nodejs.org](https://nodejs.org). |
+| "running scripts is disabled on this system" (PowerShell) | Windows blocks `npm.ps1`. Type `npm.cmd` instead of `npm`, or use the one-line installer. |
 | "Port 4777 is already in use" | Ruvo is probably already running: open http://localhost:4777. To use another port, set `"port"` in `data/settings.json`. |
 | Linux: "missing system libraries" | Run `npm run setup-engine`. It prints the exact `apt`, `dnf`, `pacman` or `zypper` command. |
 | No models to choose from | Run `node scripts/setup-engine.mjs --model 9b` (`4b` or `2b` without a graphics card), or put a `.gguf` file in `models/`, then reload the page and pick it in the Engine panel. |

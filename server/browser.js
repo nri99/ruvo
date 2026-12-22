@@ -462,7 +462,8 @@ export async function startRealBrowser(exe, dir, args, timeoutMs = 45000, lib = 
   const end = () => { process.off('exit', end); try { proc.kill(); } catch { /* gone */ } };
   process.once('exit', end);
   browser.on('disconnected', () => { ctx.emit('close', ctx); end(); });
-  ctx.close = async () => { await browser.close().catch(() => {}); end(); };
+  proc.on('exit', () => ctx.emit('close', ctx)); // ended from outside: Playwright doesn't always notice
+  ctx.close = async () => { await Promise.race([browser.close().catch(() => {}), new Promise((r) => { setTimeout(r, 5000).unref(); })]); end(); };
   return ctx;
 }
 
@@ -470,13 +471,33 @@ export async function startRealBrowser(exe, dir, args, timeoutMs = 45000, lib = 
 // a task starting at that moment got the closing one: "browserContext.newPage: Target page, context or
 // browser has been closed" on its first page, twice in browse-hard-4 (2026-10-31). By then the timer has
 // let go of it, so asking again (getCtx) starts a fresh one. Returns { ctx, page }.
-export async function newPageOn(getCtx) {
-  const ctx = await getCtx();
-  try { return { ctx, page: await ctx.newPage() }; } catch (e) {
+export async function newPageOn(getCtx, ms = 20000) {
+  try {
+    const ctx = await getCtx();
+    return { ctx, page: await whileOpen(ctx, ctx.newPage(), ms) };
+  } catch (e) {
     if (!/has been closed|Target closed/i.test(e.message)) throw e;
     const again = await getCtx();
-    return { ctx: again, page: await again.newPage() };
+    return { ctx: again, page: await whileOpen(again, again.newPage(), ms) };
   }
+}
+
+// Work on a browser that may be ended from outside at any moment (Cold Turkey closes one whose extension isn't
+// ready yet, on a new profile's first start). Playwright can then wait forever: on a new install the first page
+// open took its whole 180 seconds and every later one was refused (2026-12-21). Rejects when the browser closes or
+// `ms` passes; a browser that stopped answering is ended and reported closed, so the next call starts a new one.
+export function whileOpen(ctx, work, ms) {
+  return new Promise((resolve, reject) => {
+    const done = (fn, v) => { clearTimeout(timer); ctx.off?.('close', closed); fn(v); };
+    const closed = () => done(reject, new Error('The Agent profile browser has been closed while it was starting'));
+    const timer = setTimeout(() => {
+      Promise.resolve(ctx.close?.()).catch(() => { /* already gone */ });
+      done(reject, new Error('The Agent profile browser has been closed: it stopped answering'));
+      ctx.emit?.('close', ctx);
+    }, ms);
+    ctx.on?.('close', closed);
+    Promise.resolve(work).then((v) => done(resolve, v), (e) => done(reject, e));
+  });
 }
 
 function sharedContext() {
@@ -492,7 +513,7 @@ function sharedContext() {
     companionStatus = companionExtensions();
     if (companionStatus.dirs.length) args.push(`--load-extension=${companionStatus.dirs.join(',')}`);
     const launch = () => startRealBrowser(brave || chromium.executablePath(), dir, args);
-    shared = Promise.race([
+    const mine = Promise.race([
       // A leftover process still holding the profile is ended, and the start tried once more.
       launch().catch(async (e) => {
         if (!PROFILE_IN_USE.test(String(e?.message))) throw e;
@@ -501,11 +522,11 @@ function sharedContext() {
         return launch();
       }),
       new Promise((_, rej) => setTimeout(() => rej(new Error('The Agent profile browser did not start')), 60000)),
-    ]).then(async (ctx) => {
+    ]).then((ctx) => whileOpen(ctx, (async () => {
+      ctx.on('close', () => { if (shared === mine) shared = null; }); // never a newer browser's
       await ctx.addInitScript(stealthScript);
       ctx.profileDir = dir;
       ctx.browserLabel = brave ? 'Brave' : 'Chromium';
-      ctx.on('close', () => { shared = null; });
       await restoreSessionCookies(ctx);
       // A new profile opens welcome tabs on its first start, which aborted the first page load once.
       // Only the browser's own welcome pages are closed: an extension's page (Cold Turkey's consent
@@ -513,8 +534,9 @@ function sharedContext() {
       await new Promise((r) => setTimeout(r, 1500));
       for (const p of ctx.pages()) if (/^(brave|chrome):\/\/(welcome|whats-new)|brave\.com\/(welcome|whats-new)/i.test(p.url())) await p.close().catch(() => {});
       return ctx;
-    });
-    shared.catch(() => { shared = null; });
+    })(), 30000));
+    shared = mine;
+    mine.catch(() => { if (shared === mine) shared = null; });
   }
   return shared;
 }

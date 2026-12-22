@@ -1,7 +1,8 @@
 // A leftover browser holding the Agent profile is ended, and nothing else ever is.
 // Run: node scripts/browser-profile-test.mjs  (nothing is actually stopped: a stand-in runs instead)
+import { EventEmitter } from 'node:events';
 import path from 'node:path';
-import { endProfileProcesses, newPageOn, PROFILE_IN_USE, PROFILE_ROOT } from '../server/browser.js';
+import { endProfileProcesses, newPageOn, PROFILE_IN_USE, PROFILE_ROOT, whileOpen } from '../server/browser.js';
 
 let failed = 0;
 const check = (name, ok) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}`); if (!ok) failed++; };
@@ -32,6 +33,28 @@ check('the Agent profile is: only browsers whose command line has that folder', 
   let once = 0;
   const open = await newPageOn(async () => { once++; return fresh; });
   check('profile: a working browser is asked for once', open.page === 'page' && once === 1);
+  // A browser ended from outside during its start leaves Playwright waiting forever (new install, 2026-12-21).
+  const hung = () => Object.assign(new EventEmitter(), { closed: 0, newPage: () => new Promise(() => {}), close() { this.closed++; return new Promise(() => {}); } });
+  const dying = hung();
+  let calls = 0;
+  setTimeout(() => dying.emit('close', dying), 20);
+  const started = Date.now();
+  const back = await newPageOn(async () => (calls++ ? fresh : dying), 5000);
+  check('profile: a browser that dies while opening a tab is replaced at once', back.ctx === fresh && calls === 2 && Date.now() - started < 2000);
+  const silent = hung();
+  let told = 0;
+  silent.on('close', () => { told++; });
+  calls = 0;
+  const after = await newPageOn(async () => (calls++ ? fresh : silent), 50);
+  check('profile: a browser that stops answering is ended, reported closed and replaced', after.ctx === fresh && silent.closed === 1 && told === 1);
+  calls = 0;
+  const early = await newPageOn(async () => { if (!calls++) throw new Error('The Agent profile browser has been closed while it was starting'); return fresh; });
+  check('profile: a browser closed during its own start is started again', early.ctx === fresh && calls === 2);
+  calls = 0;
+  const gone = await newPageOn(async () => { calls++; return hung(); }, 30).then(() => 'opened', (e) => e.message);
+  check('profile: two dead browsers in a row are an error, not a wait', /has been closed/.test(gone) && calls === 2);
+  const steady = hung();
+  check('whileOpen: finished work passes through and leaves no listener', await whileOpen(steady, Promise.resolve(7), 1000) === 7 && steady.listenerCount('close') === 0);
 }
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exit(failed ? 1 : 0);

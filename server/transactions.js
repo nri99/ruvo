@@ -3,6 +3,7 @@
 // subscription and budget questions are answered from this local history instead of a new sign-in
 // each time. Stored in data/transactions.json on this PC; balances are not imported.
 import fs from 'node:fs';
+import { writeFileAtomic } from './savefile.js';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +16,7 @@ export function loadTransactions() {
 }
 function saveTransactions(list) {
   fs.mkdirSync(path.dirname(FILE), { recursive: true });
-  fs.writeFileSync(FILE, JSON.stringify(list));
+  writeFileAtomic(FILE, JSON.stringify(list));
 }
 
 // ---- parsing -----------------------------------------------------------------------------

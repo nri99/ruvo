@@ -13,6 +13,7 @@
 import { isGaming } from './gaming.js';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import { writeFileAtomic } from './savefile.js';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -54,7 +55,7 @@ function save(s) {
   fs.mkdirSync(path.dirname(FILE), { recursive: true });
   s.log = s.log.slice(0, 100);
   s.processed = s.processed.slice(-500);
-  fs.writeFileSync(FILE, JSON.stringify(s, null, 1));
+  writeFileAtomic(FILE, JSON.stringify(s, null, 1));
 }
 export function setImproverEnabled(enabled) { const s = loadImprovements(); s.enabled = !!enabled; save(s); return s; }
 

@@ -158,15 +158,15 @@ export default function personalTools(ctx) {
     // runs the task fresh each time and notifies the user's phone when done.
     schedule: {
       schema: fn('schedule', 'Reminders and recurring tasks that happen on their own, with a notification to the user\'s phone. kind "reminder": something the USER must do; they just get a nudge, e.g. "call the dentist", "take the laundry out". kind "task": something an agent must produce or check each time, and the user gets the result, e.g. "send me a tip", a morning briefing, a weekly spending check, checking email for bills. when: the user\'s own words, e.g. "every day at 7am", "weekdays at 8:30", "every Friday at 5pm", "monthly on the 1st", "every year on June 5", "tomorrow at 9am", "on 2027-01-22 at 08:20", "in 2 hours", "every 6 hours". Actions: add, list, remove (id).', {
-        action: { type: 'string', enum: ['add', 'list', 'remove'] },
+        action: { type: 'string', enum: ['add', 'list', 'pause', 'resume', 'remove'] },
         kind: { type: 'string', enum: ['reminder', 'task'], description: 'add: reminder or task' },
         title: { type: 'string', description: 'add: short name, e.g. "Morning briefing", "Call the dentist"' },
         text: { type: 'string', description: 'add: for a task, the full instructions the agent follows each time (self-contained: it starts fresh; its final answer is what the user receives); for a reminder, optional details' },
         when: { type: 'string', description: 'add: when, in words (see above)' },
-        id: { type: 'string', description: 'remove: the schedule id' },
+        id: { type: 'string', description: 'pause, resume or remove: the schedule id from list' },
       }, ['action']),
       available: () => !agent.parentId,
-      run(a) {
+      async run(a) {
         const action = String(a.action || '').toLowerCase();
         if (action === 'list') {
           const all = loadSchedules();
@@ -177,7 +177,14 @@ export default function personalTools(ctx) {
           agent.hub.broadcastSchedules?.();
           return s ? `Removed "${s.title}".` : `No schedule with id ${a.id}.`;
         }
-        if (action !== 'add') throw new Error('action must be add, list or remove.');
+        if (action === 'pause' || action === 'resume') {
+          const { pauseSchedule } = await import('../schedules.js'); // here, not at the top: it belongs to this tool
+          const s = pauseSchedule(String(a.id || ''), action === 'pause');
+          agent.hub.broadcastSchedules?.();
+          if (!s) return `No schedule with id ${a.id}.`;
+          return s.paused ? `Paused "${s.title}": it stays in the list and won't run until it is resumed.` : `Resumed "${s.title}": next ${new Date(s.next).toLocaleString()}.`;
+        }
+        if (action !== 'add') throw new Error('action must be add, list, pause, resume or remove.');
         // "Send me / give me / tell me …" is work for an agent, not a nudge: a test reminder once just
         // repeated "Send me one practical tip" back to the user.
         const wantsWork = /\b(send|give|tell|show|get|find|bring|write|email)\s+(me|us)\b|\b(briefing|summary|digest|report)\b/i.test(`${a.title || ''} ${a.text || ''}`);

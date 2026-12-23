@@ -47,8 +47,26 @@ export function readJsonForUpdate(file, fallback = {}) {
 }
 
 // Writes the whole file or nothing: a crash or power cut mid-write left a cut-off file, which then read as empty.
+// A damaged .json file is set aside first (name.json.damaged-DATE): its reader took it for an empty one, and what could still
+// be rescued from it (bills, watches, transactions) went with this save. secret: true keeps no copy (sign-ins).
+export function looksCutOff(file) {
+  let fd = null;
+  try {
+    const { size } = fs.statSync(file);
+    if (!size) return false;
+    fd = fs.openSync(file, 'r');
+    const n = Math.min(64, size), head = Buffer.alloc(n), tail = Buffer.alloc(n);
+    fs.readSync(fd, head, 0, n, 0);
+    fs.readSync(fd, tail, 0, n, size - n);
+    const a = head.toString('latin1').replace(/^\xEF\xBB\xBF/, '').trimStart()[0], z = tail.toString('latin1').trimEnd().slice(-1);
+    return !((a === '{' && z === '}') || (a === '[' && z === ']'));
+  } catch { /* no file yet, or not readable: nothing to set aside */ return false; } finally { if (fd != null) fs.closeSync(fd); }
+}
 export function writeFileAtomic(file, data, options) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (/\.json$/i.test(file) && !options?.secret && looksCutOff(file)) {
+    try { fs.copyFileSync(file, `${file}.damaged-${new Date().toISOString().slice(0, 10)}`); } catch { /* the save itself matters more */ }
+  }
   const tmp = `${file}.${process.pid}.tmp`;
   try {
     fs.writeFileSync(tmp, data, options);

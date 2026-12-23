@@ -64,6 +64,8 @@ check('a command touching the key file asks first, even with auto-approve', ask?
 const pyAsk = await tools.run_python.approval({ code: 'print(open("data/cloud-keys.dat").read())' });
 check('...and Python code too', pyAsk?.critical === true, JSON.stringify(pyAsk));
 const backup = fs.readFileSync(path.join(ROOT, 'scripts', 'backup-drive.mjs'), 'utf8');
+const never = new RegExp(backup.match(/const NEVER = \/(.+)\/i;/)[1], 'i'); // copies of a private file (set aside, half-written) stay home like the file itself
+check('a backup leaves out private files and every copy of them, and still takes ordinary data', ['records.json', 'records.json.damaged-2027-01-05', 'finance.json.damaged-2027-01-05', 'finance.json.5.tmp', 'email.json.bak', 'auth.json.old', 'transactions.json'].every((f) => never.test(f)) && !['agents.json', 'schedules.json', 'watches.json', 'schedules.json.damaged-2027-01-05'].some((f) => never.test(f)));
 const NEVER = new RegExp(backup.match(/const NEVER = \/(.+)\/i;/)[1], 'i');
 check('backups skip the key file and the ChatGPT sign-in file', NEVER.test('cloud-keys.dat') && NEVER.test('chatgpt-auth.dat') && !NEVER.test('agents.json'));
 fs.rmSync(tmp, { recursive: true, force: true });

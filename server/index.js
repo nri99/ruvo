@@ -19,7 +19,7 @@ import { connectEmail, disconnectEmail, emailStatus } from './email.js';
 import { serverCodeHash } from './codehash.js';
 import { checkInbox, loadWatchState, resetEmailWatch, setEmailWatch, startEmailWatcher } from './emailwatch.js';
 import { addSubscription, pushDevices, pushPublicKey, removeSubscription, sendPush } from './push.js';
-import { loadSchedules, removeSchedule, resolveScheduledRun, startScheduler, updateSchedule } from './schedules.js';
+import { loadSchedules, pauseSchedule, removeSchedule, resolveScheduledRun, startScheduler, updateSchedule } from './schedules.js';
 import { stripToolStatusComments } from './toolstatus.js';
 import { resumable } from './resume.js';
 import { browserOpenCommand, portFree } from './startupcheck.js';
@@ -864,6 +864,10 @@ const handlers = {
   async push_test(ws, { endpoint }) {
     const sent = await sendPush({ title: 'Ruvo', body: 'Notifications work on this device.', tag: 'push-test' }, { endpointFilter: (e) => !endpoint || e === endpoint });
     ws.send(JSON.stringify({ type: 'toast', level: sent ? 'info' : 'error', message: sent ? 'Test notification sent.' : 'The test notification could not be sent. Turn notifications off and on again.' }));
+  },
+  pause_schedule(ws, { id, paused }) {
+    try { pauseSchedule(String(id), !!paused); } catch (e) { ws.send(JSON.stringify({ type: 'toast', level: 'error', message: e.message })); }
+    ws.send(JSON.stringify({ type: 'schedules', schedules: loadSchedules() }));
   },
   delete_schedule(ws, { id }) {
     removeSchedule(String(id));

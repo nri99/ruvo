@@ -4,6 +4,7 @@
 // (keystore.js) and nothing goes to Plaid until the owner ticks permission in Settings → Finances. Agents can't change
 // any of it: data/finance.json and the keys are Settings-only.
 import fs from 'node:fs';
+import { writeFileAtomic } from './savefile.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isCloudModel } from './llm.js';
@@ -26,7 +27,7 @@ export function loadFinance() {
 }
 function saveFinance(f) {
   fs.mkdirSync(path.dirname(FILE()), { recursive: true });
-  fs.writeFileSync(FILE(), JSON.stringify(f, null, 2));
+  writeFileAtomic(FILE(), JSON.stringify(f, null, 2));
 }
 
 export function financeStatus() {

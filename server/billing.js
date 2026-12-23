@@ -4,6 +4,7 @@
 // background once a day (OpenRouter's model list, Google's and Cloudflare's pricing pages), and what a provider said
 // when a call was refused for billing, which overrides the rest.
 import fs from 'node:fs';
+import { writeFileAtomic } from './savefile.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -15,7 +16,7 @@ export const SOURCES = {
 };
 
 export function loadEvidence() { try { return JSON.parse(fs.readFileSync(FILE(), 'utf8')); } catch { return {}; } }
-function saveEvidence(e) { fs.mkdirSync(path.dirname(FILE()), { recursive: true }); fs.writeFileSync(FILE(), JSON.stringify(e, null, 1)); }
+function saveEvidence(e) { fs.mkdirSync(path.dirname(FILE()), { recursive: true }); writeFileAtomic(FILE(), JSON.stringify(e, null, 1)); }
 
 // The page's text: tags dropped, scripts and styles left out.
 export const pageText = (html) => String(html || '').replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ');

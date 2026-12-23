@@ -4,6 +4,10 @@ Versions follow `MAJOR.MINOR.PATCH`: a new minor version for new abilities, a pa
 release is tagged in git (`git tag -l`); the running version shows at the bottom of the sidebar.
 
 ## Unreleased
+- **Schedules can be paused** and turned on again (Memory & playbooks, or ask an agent); before, one could only be deleted.
+- **A crash can't wipe your data.** Bills, watches, transactions, schedules, email accounts and settings lists are saved
+  whole or not at all, and a file found cut off is set aside before anything is saved over it. Copies of private files are
+  as off-limits to agents and backups as the files themselves.
 - **A finished answer is not lost.** Sent back to finish its plan, an agent could end with only "Done, they are ready"; the
   full answer is asked for again. When time is nearly up, lookups not started yet stay unstarted, so an answer always comes.
 - **Security updates** for 16 libraries with known flaws (web server connections, email addresses, Excel files, web pages).

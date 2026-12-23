@@ -5,6 +5,7 @@
 // that browser (RFC 8291), so the push service carries them without being able to read them.
 // Keys and subscriptions live in data/push.json.
 import fs from 'node:fs';
+import { writeFileAtomic } from './savefile.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import webpush from 'web-push';
@@ -23,7 +24,7 @@ function load() {
 }
 function save(d) {
   fs.mkdirSync(path.dirname(FILE), { recursive: true });
-  fs.writeFileSync(FILE, JSON.stringify(d, null, 1));
+  writeFileAtomic(FILE, JSON.stringify(d, null, 1), { secret: true });
 }
 
 export function pushPublicKey() {

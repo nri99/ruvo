@@ -26,6 +26,7 @@ check('...and works for the same agent switched to a local model', !/only shown 
 agent.model = 'auto:best';
 check('...and is refused again after switching to Best available mid-task', /only shown to models on this PC/.test(await tools.transactions.run({ action: 'summary' })));
 const APP_DATA = path.resolve('data');
+check('copies of the secret files are secret too: half-written, set aside or old ones; an ordinary data file is not', ['transactions.json.123.tmp', 'transactions.json.damaged-2027-01-05', 'finance.json.tmp', 'email.json.9.tmp', 'auth.json.bak', 'browser-state/x.json'].every((f) => isSecretPath(path.join(APP_DATA, f))) && !isSecretPath(path.join(APP_DATA, 'records.json')) && !isSecretPath(path.join(APP_DATA, 'finance-notes.md')));
 check('agents\' file tools can\'t open the transaction history or finance settings', isSecretPath(path.join(APP_DATA, 'transactions.json')) && isSecretPath(path.join(APP_DATA, 'finance.json')));
 
 // Plaid: nothing sent without permission and keys.

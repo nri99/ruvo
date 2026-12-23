@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { backupCounts } from '../server/maintenance.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const NEVER = /^(auth\.json|sessions\.json|initial-password\.txt|browser-state|agent-profile|email\.json|email-watch\.json|push\.json|records\.json|transactions.*|finance\.json|chatgpt-auth\.dat.*|cloud-keys\.dat.*)$/i; // encrypted credentials (2026-11-20) stay on this PC
+const NEVER = /^(auth\.json|sessions\.json|initial-password\.txt|browser-state|agent-profile|email\.json|email-watch\.json|push\.json|records\.json|transactions.*|finance\.json|chatgpt-auth\.dat.*|cloud-keys\.dat.*)(\..*)?$/i; // encrypted credentials (2026-11-20) stay on this PC
 const CACHES = /^(file-index\.json|search-cache\.json|fit-cache\.json|.*\.tmp)$/i;
 
 // Google Drive for desktop's folders: "My Drive (account)" in the home folder, or a G: drive.

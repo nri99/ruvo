@@ -1,6 +1,11 @@
 // Offline unit + planted-bug tests for server/schedules.js (natural-language schedule parsing & nextRun).
 // Run: node scripts/schedules-test.mjs
-import { parseWhen, nextRun, describeSchedule, resolveScheduledRun } from '../server/schedules.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'schedules-'));
+process.env.AGENT_STUDIO_DATA = dir; // before the import: never the user's own schedules
+const { parseWhen, nextRun, describeSchedule, resolveScheduledRun, addSchedule, loadSchedules, pauseSchedule, updateSchedule, runDue } = await import('../server/schedules.js');
 
 let failed = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${info && !ok ? ` (${info})` : ''}`); if (!ok) failed++; };
@@ -173,6 +178,30 @@ check('every year without a date throws', throws(() => parseWhen('yearly at 9am'
     readyCloud?.ok === true && readyCloud.model === 'cloud:google/gemini-3.8-flash',
     JSON.stringify(readyCloud));
 }
+
+// Pausing (2026-12-23: three daily tasks failed every morning and could only be deleted, not stopped).
+{
+  const ran = [], does = { remind: async (s) => { ran.push(s.title); }, runTask: async (s) => { ran.push(s.title); } };
+  const a = addSchedule({ kind: 'task', title: 'Brief', text: 'Give me a briefing', when: 'every day at 8am' }), b = addSchedule({ kind: 'reminder', title: 'Pills', when: 'every day at 8am' });
+  const due = () => { for (const x of [a, b]) updateSchedule(x.id, { next: new Date(2027, 0, 15, 8, 0, 0).toISOString() }); };
+  const at = new Date(2027, 0, 15, 8, 0, 30), of = (id) => loadSchedules().find((x) => x.id === id);
+  due(); pauseSchedule(a.id, true);
+  runDue(does, at);
+  check('a paused schedule does not run, one beside it does', ran.join() === 'Pills', ran.join());
+  check('it stays in the list, shown as paused', loadSchedules().length === 2 && /; paused\)/.test(describeSchedule(of(a.id))) && !/paused/.test(describeSchedule(of(b.id))), describeSchedule(of(a.id)));
+  pauseSchedule(a.id, false, new Date(2027, 0, 18, 9, 0, 0));
+  check('resumed three days later it goes on tomorrow at 8, and missed days are not made up', localYmdHm(new Date(of(a.id).next)) === '2027-01-19 08:00' && !of(a.id).paused, of(a.id).next);
+  runDue(does, new Date(2027, 0, 19, 8, 0, 30));
+  check('and it runs again', ran.filter((x) => x === 'Brief').length === 1, ran.join());
+  check('pausing one that does not exist says so', pauseSchedule('nope', true) === null);
+  const once = addSchedule({ kind: 'reminder', title: 'Once', when: 'in 30 minutes' });
+  pauseSchedule(once.id, true);
+  check('a one-time schedule whose time has passed is not turned on again', throws(() => pauseSchedule(once.id, false, new Date(Date.now() + 3600000))) && of(once.id).paused);
+  const file = path.join(dir, 'schedules.json'), cut = fs.readFileSync(file, 'utf8').slice(0, 60);
+  fs.writeFileSync(file, cut);
+  check('a damaged file is not wiped by the next change', throws(() => addSchedule({ kind: 'reminder', title: 'New', when: 'every day at 9am' })) && fs.readFileSync(file, 'utf8') === cut);
+}
+fs.rmSync(dir, { recursive: true, force: true });
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exit(failed ? 1 : 0);

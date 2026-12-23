@@ -3,6 +3,7 @@
 // today compares with earlier checks and with other dates on the same route. This computer only
 // (data/price-history.json); it grows with each user's own searches.
 import fs from 'node:fs';
+import { writeFileAtomic } from './savefile.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -30,7 +31,7 @@ export function recordPrice(key, price, source) {
   }
   try {
     fs.mkdirSync(path.dirname(file()), { recursive: true });
-    fs.writeFileSync(file(), JSON.stringify(all));
+    writeFileAtomic(file(), JSON.stringify(all));
   } catch { /* best effort */ }
 }
 

@@ -7,6 +7,7 @@
 // marked read, moved or deleted. State (where it left off, recent results) is in
 // data/email-watch.json.
 import fs from 'node:fs';
+import { writeFileAtomic } from './savefile.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chat } from './llm.js';
@@ -22,7 +23,7 @@ export function loadWatchState() {
 }
 function saveWatchState(s) {
   fs.mkdirSync(path.dirname(FILE), { recursive: true });
-  fs.writeFileSync(FILE, JSON.stringify(s, null, 1));
+  writeFileAtomic(FILE, JSON.stringify(s, null, 1));
 }
 export function setEmailWatch(patch) {
   const s = { ...loadWatchState(), ...patch };

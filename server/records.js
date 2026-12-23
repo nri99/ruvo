@@ -4,6 +4,7 @@
 // Stored in data/records.json on this PC. Account numbers, card numbers, balances, passwords and the
 // like are refused: a record says what is due and when, never how to get into an account.
 import fs from 'node:fs';
+import { writeFileAtomic } from './savefile.js';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -21,7 +22,7 @@ export function loadRecords() {
 function saveRecords(list) {
   const target = file();
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.writeFileSync(target, JSON.stringify(list, null, 1));
+  writeFileAtomic(target, JSON.stringify(list, null, 1));
 }
 
 export function normalizeEvery(v) {

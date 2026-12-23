@@ -556,11 +556,12 @@ async function isBinary(file) {
 // sessions and the first password. No agent tool may read, list, search or change them (a web page
 // could otherwise talk an agent into reading them).
 const APP_DATA = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
+// Copies of one count too (email.json.123.tmp, transactions.json.damaged-2026-12-23).
 export function isSecretPath(abs) {
   const rel = path.relative(APP_DATA, path.resolve(abs));
   // The master key that encrypts saved keys on Linux/macOS (chatgpt.js) lives outside data/.
   if (/[\\/]\.config[\\/]agent-studio[\\/]master\.key$/i.test(path.resolve(abs))) return true;
-  return !rel.startsWith('..') && !path.isAbsolute(rel) && /^(browser-state|agent-profile|auth\.json|sessions\.json|initial-password\.txt|email\.json|push\.json|chatgpt-auth\.dat(?:\.tmp)?|cloud-keys\.dat(?:\.tmp)?|transactions\.json|finance\.json)(?=$|[\\/])/i.test(rel);
+  return !rel.startsWith('..') && !path.isAbsolute(rel) && /^(browser-state|agent-profile|auth\.json|sessions\.json|initial-password\.txt|email\.json|push\.json|chatgpt-auth\.dat(?:\.tmp)?|cloud-keys\.dat(?:\.tmp)?|transactions\.json|finance\.json)(?=$|[\\/.])/i.test(rel);
 }
 // Commands and code that mention any of these always ask the user, even with auto-approve: Agent
 // Studio's secret files by name, its data folder by path (absolute, or reached with ".." from a

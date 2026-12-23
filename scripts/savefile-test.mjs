@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { renameRetry, renameRetrySync, saveErrorMessage } from '../server/savefile.js';
+import { looksCutOff, renameRetry, renameRetrySync, saveErrorMessage, writeFileAtomic } from '../server/savefile.js';
 
 let failed = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ` ${info}`}`); if (!ok) failed++; };
@@ -54,6 +54,19 @@ for (const code of ['EACCES', 'EBUSY']) {
   fs.writeFileSync(file, '[1]');
   fs.writeFileSync(`${file}.tmp`, '[2]');
   await renameRetry(`${file}.tmp`, file);
+  // A file cut off by a power cut reads as an empty list: what is left of it is set aside before the next save.
+  const set = () => fs.readdirSync(dir).filter((f) => /damaged/.test(f)), bills = path.join(dir, 'records.json'), whole = JSON.stringify([{ title: 'Power', amount: 90 }, { title: 'Water', amount: 40 }], null, 1);
+  writeFileAtomic(bills, whole); writeFileAtomic(bills, whole);
+  check('a sound file is replaced with no copy and no leftovers', !set().length && fs.readdirSync(dir).filter((f) => /tmp/.test(f)).length === 0 && fs.readFileSync(bills, 'utf8') === whole, fs.readdirSync(dir).join());
+  fs.writeFileSync(bills, whole.slice(0, 45));
+  writeFileAtomic(bills, '[]');
+  check('a cut-off file is set aside before it is replaced', set().length === 1 && /Power/.test(fs.readFileSync(path.join(dir, set()[0]), 'utf8')) && fs.readFileSync(bills, 'utf8') === '[]', set().join());
+  const mail = path.join(dir, 'email.json');
+  fs.writeFileSync(mail, '{"accounts":[{"pass');
+  writeFileAtomic(mail, '{}', { secret: true });
+  check('a file with sign-ins leaves no copy behind', set().length === 1, set().join());
+  const cut = (t) => { const f = path.join(dir, 'x.json'); fs.writeFileSync(f, t); return looksCutOff(f); };
+  check('whole, empty, spaced and BOM files are not called damaged; cut and zeroed ones are', ![' {"a":1}\n', '', '[]', '\uFEFF[1]\r\n'].some(cut) && ['{"a":1', '[1,', '\0\0\0\0'].every(cut) && !looksCutOff(path.join(dir, 'none.json')));
   check('a real save replaces the file', fs.readFileSync(file, 'utf8') === '[2]' && !fs.existsSync(`${file}.tmp`));
   fs.rmSync(dir, { recursive: true, force: true });
 }

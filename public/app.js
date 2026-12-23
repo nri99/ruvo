@@ -1290,7 +1290,7 @@ function renderWatches(list) {
 
 function renderSchedules(list) {
   const sorted = [...list].sort((a, b) => (a.next || '').localeCompare(b.next || ''));
-  $('#schedule-list').innerHTML = sorted.map((s) => `<li><b>${esc(s.title)}</b> <small class="muted">(${s.kind === 'task' ? 'task' : 'reminder'}, ${esc(s.spec?.label || s.when)})</small> <small class="muted">· next ${s.next ? esc(new Date(s.next).toLocaleString()) : 'none'}${s.text ? ` · ${esc(s.text.slice(0, 140))}` : ''}</small> <button type="button" class="btn ghost small danger" data-schedule="${esc(s.id)}" title="Delete this schedule">Delete</button></li>`).join('')
+  $('#schedule-list').innerHTML = sorted.map((s) => `<li><b>${esc(s.title)}</b> <small class="muted">(${s.kind === 'task' ? 'task' : 'reminder'}, ${esc(s.spec?.label || s.when)})</small> <small class="muted">· ${s.paused ? '<b>paused</b>' : `next ${s.next ? esc(new Date(s.next).toLocaleString()) : 'none'}`}${s.text ? ` · ${esc(s.text.slice(0, 140))}` : ''}</small> <button type="button" class="btn ghost small" data-pause="${esc(s.id)}" data-paused="${s.paused ? '' : '1'}" title="${s.paused ? 'Run this schedule again from its next time' : 'Keep this schedule but stop running it'}">${s.paused ? 'Resume' : 'Pause'}</button> <button type="button" class="btn ghost small danger" data-schedule="${esc(s.id)}" title="Delete this schedule">Delete</button></li>`).join('')
     || '<li>None yet. Ask an agent: "remind me Friday at 5pm to call the dentist" or "every weekday at 7am give me a briefing".</li>';
 }
 
@@ -1408,6 +1408,8 @@ $('#tool-list').addEventListener('click', (e) => {
   if (name) send({ type: 'delete_custom_tool', name });
 });
 $('#schedule-list').addEventListener('click', (e) => {
+  const pause = e.target.closest('[data-pause]');
+  if (pause) { send({ type: 'pause_schedule', id: pause.dataset.pause, paused: !!pause.dataset.paused }); return; }
   const id = e.target.closest('[data-schedule]')?.dataset.schedule;
   if (id) send({ type: 'delete_schedule', id });
 });

@@ -10,6 +10,7 @@
 // account ("2:4815": account 2, message 4815; a bare number is account 1).
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
+import { writeFileAtomic } from './savefile.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ImapFlow } from 'imapflow';
@@ -51,7 +52,7 @@ export function loadAccounts() {
 function saveAccounts(accounts) {
   fs.mkdirSync(path.dirname(FILE), { recursive: true });
   if (!accounts.length) { fs.rmSync(FILE, { force: true }); return; }
-  fs.writeFileSync(FILE, JSON.stringify({ accounts }, null, 1));
+  writeFileAtomic(FILE, JSON.stringify({ accounts }, null, 1), { secret: true });
 }
 
 // What the Settings dialog shows (never a password): one entry per account, in order (1, 2...).

@@ -5,6 +5,7 @@
 // retry: its approval says it was already done or may have gone through, so running it again is the user's explicit
 // new decision. Kept in data/claims.json (last 300).
 import fs from 'node:fs';
+import { writeFileAtomic } from './savefile.js';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -17,9 +18,7 @@ const VOLATILE = new Set(['ref', 'element', 'timeout', 'timeout_seconds', 'wait'
 const read = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return []; } };
 const write = (file, list) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(list.slice(-300), null, 1));
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, JSON.stringify(list.slice(-300), null, 1));
 };
 
 // One key per real-world action: the tool, what its approval said (for a click, the button it commits), the page

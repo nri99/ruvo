@@ -3,6 +3,7 @@
 // resale flip inventory + drafts, early-bird job leads, and a realized Savings/Profit ROI ledger.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { writeFileAtomic } from './savefile.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gasPrices } from './gas.js';
@@ -52,9 +53,7 @@ export function loadMoneyOps() {
 function saveMoneyOps(state) {
   const target = file();
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  const tmp = `${target}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(state, null, 1));
-  fs.renameSync(tmp, target);
+  writeFileAtomic(target, JSON.stringify(state, null, 1));
 }
 
 const uid = () => crypto.randomBytes(4).toString('hex');

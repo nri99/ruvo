@@ -15,6 +15,7 @@
 //    (no Ruvo or personal variables unless the owner names them), stdio only, and its results are marked as
 //    outside data, capped and never treated as instructions.
 import fs from 'node:fs';
+import { writeFileAtomic } from './savefile.js';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import dns from 'node:dns';
@@ -38,7 +39,7 @@ export function mcpConfig() {
 }
 function saveConfig(c) {
   fs.mkdirSync(path.dirname(MCP_FILE()), { recursive: true });
-  fs.writeFileSync(MCP_FILE(), JSON.stringify(c, null, 2));
+  writeFileAtomic(MCP_FILE(), JSON.stringify(c, null, 2));
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -6,6 +6,7 @@
 // facts with a source URL, and a fact is kept only if that page was read during the task and contains
 // the fact's numbers (see learnFacts in agent.js). Stored in data/facts.json.
 import fs from 'node:fs';
+import { writeFileAtomic } from './savefile.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -23,7 +24,7 @@ export function loadFacts() {
 }
 function saveFacts(facts) {
   fs.mkdirSync(path.dirname(file()), { recursive: true });
-  fs.writeFileSync(file(), JSON.stringify(facts, null, 1));
+  writeFileAtomic(file(), JSON.stringify(facts, null, 1));
 }
 
 const words = (s) => String(s).toLowerCase().match(/[a-z0-9$][a-z0-9$.']*/g)?.filter((w) => (w.length > 2 || /^\d+$/.test(w)) && !STOP.has(w)) || [];

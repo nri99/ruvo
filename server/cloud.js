@@ -35,7 +35,7 @@ export function setConsent(provider, granted, now = new Date()) {
   const all = consents();
   all[provider] = granted ? { granted: true, at: now.toISOString() } : { granted: false, revokedAt: now.toISOString() };
   fs.mkdirSync(path.dirname(CONSENT_FILE()), { recursive: true });
-  fs.writeFileSync(CONSENT_FILE(), JSON.stringify(all, null, 2));
+  writeFileAtomic(CONSENT_FILE(), JSON.stringify(all, null, 2));
   return all[provider];
 }
 

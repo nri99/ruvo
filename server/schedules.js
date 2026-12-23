@@ -9,17 +9,17 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { preferredLocalModel } from './modelpick.js';
 import { normalizeDate } from './records.js';
+import { readJsonForUpdate, writeFileAtomic } from './savefile.js';
 
-const FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'schedules.json');
+const FILE = path.join(process.env.AGENT_STUDIO_DATA || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data'), 'schedules.json');
 const DAY_NAMES = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 
 export function loadSchedules() {
   try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { return []; }
 }
-function saveSchedules(list) {
-  fs.mkdirSync(path.dirname(FILE), { recursive: true });
-  fs.writeFileSync(FILE, JSON.stringify(list, null, 1));
-}
+// For a change: a file that can't be read is an error here. Read as empty, the next save would have wiped every schedule.
+const forChange = () => readJsonForUpdate(FILE, []);
+const saveSchedules = (list) => writeFileAtomic(FILE, JSON.stringify(list, null, 1));
 
 // "7", "7am", "7:30 pm", "19:30", "noon" -> "HH:MM" (or null).
 function parseTime(s) {
@@ -135,7 +135,7 @@ export function addSchedule({ kind, title, text, when, agentId, role }) {
   const spec = parseWhen(when);
   const next = nextRun(spec);
   if (!next) throw new Error('That time has already passed.');
-  const list = loadSchedules();
+  const list = forChange();
   const s = { id: crypto.randomBytes(3).toString('hex'), kind, title, text, when: String(when).trim(), spec, next: next.toISOString(), agentId: agentId || null, role: role || null, created: new Date().toISOString(), runs: 0 };
   list.push(s);
   saveSchedules(list);
@@ -143,7 +143,7 @@ export function addSchedule({ kind, title, text, when, agentId, role }) {
 }
 
 export function updateSchedule(id, patch) {
-  const list = loadSchedules();
+  const list = forChange();
   const i = list.findIndex((x) => x.id === id);
   if (i < 0) return null;
   list[i] = { ...list[i], ...patch };
@@ -151,8 +151,19 @@ export function updateSchedule(id, patch) {
   return list[i];
 }
 
+// Paused, a schedule stays in the list and nothing of it runs; turned on again, it goes on from its next time (runs missed
+// meanwhile are not made up). null: no such schedule. A one-time schedule whose time passed can't be turned on again.
+export function pauseSchedule(id, paused, now = new Date()) {
+  const s = loadSchedules().find((x) => x.id === id);
+  if (!s) return null;
+  if (paused) return updateSchedule(id, { paused: true });
+  const next = nextRun(s.spec, now);
+  if (!next) throw new Error(`The time of "${s.title}" has passed. Add it again with a new time.`);
+  return updateSchedule(id, { paused: false, next: next.toISOString() });
+}
+
 export function removeSchedule(id) {
-  const list = loadSchedules();
+  const list = forChange();
   const kept = list.filter((x) => x.id !== id);
   if (kept.length === list.length) return null;
   saveSchedules(kept);
@@ -160,7 +171,7 @@ export function removeSchedule(id) {
 }
 
 export function describeSchedule(s) {
-  return `- [${s.id}] ${s.kind === 'task' ? 'task' : 'reminder'}: ${s.title} (${s.spec.label}; next ${s.next ? new Date(s.next).toLocaleString() : 'none'})${s.kind === 'task' ? `: ${s.text.slice(0, 120)}` : s.text ? `: ${s.text.slice(0, 120)}` : ''}`;
+  return `- [${s.id}] ${s.kind === 'task' ? 'task' : 'reminder'}: ${s.title} (${s.spec.label}; ${s.paused ? 'paused' : `next ${s.next ? new Date(s.next).toLocaleString() : 'none'}`})${s.kind === 'task' ? `: ${s.text.slice(0, 120)}` : s.text ? `: ${s.text.slice(0, 120)}` : ''}`;
 }
 
 // Resolves which model a scheduled task should run on without clearing prior output when a pinned
@@ -200,20 +211,21 @@ export function resolveScheduledRun({ schedule, agentModel = '', fallbackModel =
 // Runs due schedules every 30 s. remind(s, lateMs) and runTask(s, lateMs) are supplied by index.js.
 // Missed while the PC was off: reminders fire if less than a day late, tasks run once if less than
 // 12 hours late; older ones skip to their next time.
-export function startScheduler({ remind, runTask }) {
-  const tick = () => {
-    const now = new Date();
-    for (const s of loadSchedules()) {
-      if (!s.next || new Date(s.next) > now) continue;
-      const late = now - new Date(s.next);
-      const next = nextRun(s.spec, now);
-      if (next) updateSchedule(s.id, { next: next.toISOString(), last: now.toISOString(), runs: (s.runs || 0) + 1 });
-      else removeSchedule(s.id); // a one-time schedule is done
-      const limit = s.kind === 'task' ? 12 * 3600000 : 24 * 3600000;
-      if (late > limit) continue;
-      Promise.resolve(s.kind === 'task' ? runTask(s, late) : remind(s, late)).catch((e) => console.error(`Schedule ${s.title}: ${e.message}`));
-    }
-  };
+export function startScheduler(does) {
+  // An unreadable schedules file must not end the timer or the server: it is said, and tried again.
+  const tick = () => { try { runDue(does); } catch (e) { console.error(`Schedules: ${e.message}`); } };
   setTimeout(tick, 20000);
   setInterval(tick, 30000).unref();
+}
+export function runDue({ remind, runTask }, now = new Date()) {
+  for (const s of loadSchedules()) {
+    if (s.paused || !s.next || new Date(s.next) > now) continue;
+    const late = now - new Date(s.next);
+    const next = nextRun(s.spec, now);
+    if (next) updateSchedule(s.id, { next: next.toISOString(), last: now.toISOString(), runs: (s.runs || 0) + 1 });
+    else removeSchedule(s.id); // a one-time schedule is done
+    const limit = s.kind === 'task' ? 12 * 3600000 : 24 * 3600000;
+    if (late > limit) continue;
+    Promise.resolve(s.kind === 'task' ? runTask(s, late) : remind(s, late)).catch((e) => console.error(`Schedule ${s.title}: ${e.message}`));
+  }
 }

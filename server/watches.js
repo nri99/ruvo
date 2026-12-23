@@ -3,6 +3,7 @@
 // the agent when the cheapest price drops or a resale/flip profit target is met. Travel watches end once
 // the travel date has passed. Stored in data/watches.json (or AGENT_STUDIO_DATA/watches.json in tests).
 import fs from 'node:fs';
+import { writeFileAtomic } from './savefile.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cheapestOf, runDealSearch } from './deals.js';
@@ -22,7 +23,7 @@ export function loadWatches() {
 function saveWatches(list) {
   const target = file();
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.writeFileSync(target, JSON.stringify(list, null, 1));
+  writeFileAtomic(target, JSON.stringify(list, null, 1));
 }
 
 // The cheapest comparable store listing from comparePrices() output, skipping "[NOT the same item: ...]".

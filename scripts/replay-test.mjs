@@ -24,6 +24,9 @@ const good = { request: task.task, toolCalls: calls, drafts: [{ at: 1, text: '1.
 const sig = checkSignature(good);
 check('the same run gives the same signature', sig === checkSignature(JSON.parse(JSON.stringify(good))));
 check('a draft the checks judge differently changes it (an invented phone)', sig !== checkSignature({ ...good, drafts: [{ at: 1, text: '1. **Bright Smiles Dental**, 12 Main St: (850) 555-0199 https://a.example/dentist' }] }));
+const lostList = (n) => checkSignature({ request: `Give me ${n} names for my cat.`, toolCalls: [], drafts: [{ at: 0, text: '1. Miso\n2. Pepper\n3. Clover' }, { at: 0, text: 'Done.' }] });
+// Only the first is a finished list lost: 4 and 5 were never all there, so those two are judged the same.
+check('a full list replaced by "Done" is judged differently', lostList(3) !== lostList(4) && lostList(4) === lostList(5));
 check('a draft written before the page was read is judged on what it had then', sig !== checkSignature({ ...good, drafts: [{ at: 0, text: good.drafts[0].text }] }));
 check('self-check findings the filters treat differently change it', checkSignature({ ...good, findings: ['Total: the answer has no total'] }) !== checkSignature({ ...good, findings: ['Price: the agent states the fee is "unknown" and must be checked at the counter'] }));
 check('prices typed into Python count', checkSignature({ ...good, toolCalls: [...calls, { name: 'run_python', args: { code: 'price = 15.49' }, result: '' }] }) !== checkSignature({ ...good, toolCalls: [...calls, { name: 'run_python', args: { code: 'price = 2' }, result: '' }] }));

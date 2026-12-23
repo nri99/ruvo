@@ -47,6 +47,7 @@ export function cheapestProductOf(text) {
 const tripStart = (w) => w.args?.pickup?.slice(0, 10) || w.args?.depart || w.args?.checkin || null;
 const describe = (w) => (w.kind === 'car' ? `car rental at ${w.args.where}, ${w.args.pickup} to ${w.args.dropoff}`
   : w.kind === 'flight' ? `flights ${w.args.from} to ${w.args.to}, ${w.args.depart}${w.args.return ? ` to ${w.args.return}` : ''}`
+    : w.kind === 'anywhere' ? `the cheapest place to fly from ${w.args.from}${w.args.depart ? `, ${w.args.depart} to ${w.args.return}` : w.args.month ? `, ${w.args.month}` : ''}${Number(w.args.nights) > 0 ? `, about ${w.args.nights} nights` : ''}`
     : w.kind === 'product' ? `${w.args.query}${w.args.stores?.length ? ` (${w.args.stores.join(', ')})` : ''}`
       : w.kind === 'listing' ? `${w.args.query} listings (${w.args.source || 'both'}${w.args.city ? `, ${w.args.city}` : ''})`
         : `hotels in ${w.args.where}, ${w.args.checkin} to ${w.args.checkout}`);

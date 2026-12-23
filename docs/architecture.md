@@ -49,7 +49,7 @@ area: `browser`, `commands`, `control`, `desktop`, `everyday`, `files`, `jobs`, 
 `sitecheck.js`, `sitehealth.js`, `netcheck.js`, `lookup.js`, `security.js`, `localnetwork.js`, `readcommands.js`.
 
 **Deals and travel:** `deals.js`, `dealsweep.js`, `stays.js`, `gas.js`, `groceries.js`, `shopping.js`,
-`sizescan.js`, `pricehistory.js`, `watches.js`, `resale.js`, `moneyops.js`, `travelagent.js`, `daytrip.js`, `directions.js`, `places.js`,
+`sizescan.js`, `pricehistory.js`, `watches.js`, `resale.js`, `moneyops.js`, `travelagent.js`, `tripfinder.js`, `googlepace.js`, `daytrip.js`, `directions.js`, `places.js`,
 `weather.js`, `flightalerts.js`.
 
 **Jobs:** `jobs.js`, `jobhunt.js`, `bigtech.js`, `formfill.js`.

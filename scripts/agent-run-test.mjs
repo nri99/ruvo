@@ -138,6 +138,44 @@ try {
   check('output shown for code that never ran: sent back once to say so', sawNudge && coder.events.some((e) => e.type === 'notice' && /nothing ran/.test(e.content)), `turns=${t} ${JSON.stringify(coder.events.filter((e) => e.type === 'notice').map((e) => e.content))}`);
   check('...and the final answer is the honest one', r4 !== 'timeout' && /did not run it/.test(r4.answer) && !/All tests passed/.test(r4.answer), JSON.stringify(r4));
 
+  // Asked to answer now while a step has several calls: lookups not started stay unstarted, a file read still runs, and
+  // the answer comes (2026-12-23: seven travel searches ran on and the task ended with none).
+  const late = new Agent(hub, { name: 'Late Lookups', model: 'cloud:test/fake-model', workspace: ws, selfCheck: false });
+  let lateTurns = 0;
+  const outside = [];
+  globalThis.fetch = async (url, init) => {
+    const text = String(init?.body || '');
+    if (!text.includes('What does the late note say')) { if (!/fake-model/.test(text)) outside.push(String(url)); return sse([{ choices: [{ delta: { content: 'NONE' } }] }]); }
+    lateTurns++;
+    if (lateTurns === 1) {
+      late.finishNow();
+      return sse([{ choices: [{ delta: { tool_calls: [{ index: 0, id: 'l1', function: { name: 'read_file', arguments: '{"path":"note.txt"}' } }, { index: 1, id: 'l2', function: { name: 'web_search', arguments: '{"query":"blue heron"}' } }, { index: 2, id: 'l3', function: { name: 'deal_search', arguments: '{"kind":"gas","zip":"80202"}' } }] } }] }]);
+    }
+    return sse([{ choices: [{ delta: { content: 'The late note says Blue Heron 42.' } }] }]);
+  };
+  const lateDone = late.waitForIdle();
+  late.send('What does the late note say?');
+  const lateEnd = await Promise.race([lateDone, new Promise((r) => { setTimeout(() => r('timeout'), 15000); })]);
+  const lateTools = late.messages.filter((m) => m.role === 'tool').map((m) => String(m.content));
+  check('asked to answer now, lookups not started are skipped, the file is still read, and an answer comes', lateEnd !== 'timeout' && /Blue Heron 42/.test(lateEnd.answer) && lateTools.length === 3 && /Blue Heron 42/.test(lateTools[0]) && lateTools.slice(1).every((t) => /^Not run: the time/.test(t)) && !outside.length, JSON.stringify({ lateEnd, lateTools, outside }));
+
+  // A full answer, then the unfinished-plan note, then only "Done": the items come back (l6-interview, 2026-12-20).
+  const listed = '1. Miso\n2. Pepper\n3. Clover', short = 'Done. The 3 names are complete and ready to use.';
+  const lost = new Agent(hub, { name: 'Lost Answer', model: 'cloud:test/fake-model', workspace: ws, selfCheck: false });
+  const replies = [{ plan: 'in_progress' }, listed, { plan: 'done' }, short, listed];
+  let lostTurns = 0, planNote = '';
+  globalThis.fetch = async (url, init) => {
+    const text = String(init?.body || '');
+    if (!text.includes('names for my cat')) return sse([{ choices: [{ delta: { content: 'NONE' } }] }]);
+    planNote ||= JSON.parse(text).messages.map((m) => String(m.content)).find((c) => /plan still has unfinished steps/.test(c)) || '';
+    const r = replies[Math.min(lostTurns++, replies.length - 1)];
+    return sse([{ choices: [{ delta: typeof r === 'string' ? { content: r } : { tool_calls: [{ index: 0, id: `p${lostTurns}`, function: { name: 'update_plan', arguments: JSON.stringify({ steps: [{ step: 'Pick names', status: r.plan }] }) } }] } }] }]);
+  };
+  const lostDone = lost.waitForIdle();
+  lost.send('Give me 3 names for my cat.');
+  const lostEnd = await Promise.race([lostDone, new Promise((r) => { setTimeout(() => r('timeout'), 15000); })]);
+  check('"Done, they are ready" after the full list is sent back, and the list is the answer', lostEnd !== 'timeout' && /Miso[\s\S]*Clover/.test(lostEnd.answer) && lostTurns === 5 && /complete final answer again/.test(planNote), JSON.stringify({ lostEnd, lostTurns, planNote }));
+
   // Tools-only model (requires non-empty tools array): wrapRetry strips normal tools, so Agent falls back
   // to a synthetic final_answer tool instead of crashing with HTTP 400.
   const toolsOnlyAgent = new Agent(hub, { name: 'Tools Only Test', model: 'cloud:test/fake-model', workspace: ws, selfCheck: false });

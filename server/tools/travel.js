@@ -75,7 +75,7 @@ export default function travelTools(ctx) {
         // The travel agent's "anywhere" plan took 30 minutes even in quick mode (past this tool's
         // 15-minute limit) and paired a Fort Lauderdale trip with a Springfield hotel: don't run it.
         if (command === 'plan' && (!fields.to || /^any(where)?$/i.test(String(fields.to).trim()))) {
-          return 'Not run: the travel agent\'s "anywhere" search takes 30+ minutes. Instead: pick 4-6 likely cheap destinations from the home airport (big airline hubs and leisure cities), and for each run deal_search flight for the same dates (a Friday-to-Sunday or Thursday-to-Sunday in that month for the nights asked) and deal_search hotel for those nights. Then rank by flight + hotel total and answer with the 3 cheapest, giving the dates used.';
+          return 'Not run: the travel agent\'s "anywhere" search takes 30+ minutes. Instead run deal_search once: kind "trip" (flight + hotel totals for the cheapest places, ranked) or kind "anywhere" (flights only), with from (the home airport), travelers, and either month and nights or depart and return. Answer with the 3 cheapest, giving the dates used.';
         }
         // Several airports or months in one call: each pair×month combination scanned (at most 2 at a time, max 6), then ranked.
         if (['flight', 'trip'].includes(command)) {
@@ -155,7 +155,7 @@ export default function travelTools(ctx) {
 
     deal_search: {
       schema: fn('deal_search', 'Find car rental, flight, hotel, grocery, gas, store prices, eBay sold comps or Craigslist/eBay Buy-It-Now listings fast (product: one item\'s current price at each big store; comps: recent eBay sold listings with conservative P25 comp, median, shipping avg and sell-through pace; listing: live Craigslist and/or eBay newly-listed Buy-It-Now items, cheapest first with junk/parts filtered). Use this before browsing travel or store sites yourself.', {
-        kind: { type: 'string', enum: ['car', 'flight', 'hotel', 'rental', 'stay', 'grocery', 'product', 'size', 'gas', 'comps', 'listing'], description: 'car, flight, hotel, rental, stay, grocery, product, size, gas, comps (eBay Sold/Completed comps + sell-through pace), or listing (Craigslist and/or eBay newly-listed Buy-It-Now scanner for underpriced flips)' },
+        kind: { type: 'string', enum: ['car', 'flight', 'anywhere', 'trip', 'hotel', 'rental', 'stay', 'grocery', 'product', 'size', 'gas', 'comps', 'listing'], description: 'car, flight, anywhere ("where can I go cheaply": about 40 places from the home airport with their cheapest dates, in one search), trip (flight + hotel totals for the cheapest places, or the ones in to, ranked), hotel, rental, stay, grocery, product, size, gas, comps (eBay Sold/Completed comps + sell-through pace), or listing (Craigslist and/or eBay newly-listed Buy-It-Now scanner for underpriced flips)' },
         zip: { type: 'string', description: 'Grocery or gas: the 5-digit ZIP code' },
         stores: { type: 'string', description: 'Product: stores to check, comma-separated (walmart, target, bestbuy, amazon, costco, homedepot, lowes); default the first four' },
         query: { type: 'string', description: 'Product/comps/listing: the item, as specific as the user said it ("Sony WH-1000XM5"). Grocery: one item ("chicken", "eggs")' },
@@ -166,17 +166,23 @@ export default function travelTools(ctx) {
         pickup: { type: 'string', description: 'Car: pick-up as "YYYY-MM-DD HH:MM", 24-hour (5 PM = 17:00)' },
         dropoff: { type: 'string', description: 'Car: drop-off as "YYYY-MM-DD HH:MM", 24-hour (6 AM = 06:00)' },
         driver_age: { type: 'number', description: 'Car: the driver\'s age, if known (from the request or memory)' },
-        from: { type: 'string', description: 'Flight: origin airport code or city; several, comma-separated ("PNS,MOB,MSY"), to compare them in one call' },
+        from: { type: 'string', description: 'Flight: origin airport code or city; several, comma-separated ("ICT,TUL,OKC"), to compare them in one call. Anywhere or trip: up to 3, home first' },
         to: { type: 'string', description: 'Flight: destination airport code or city; several, comma-separated ("SFO,OAK,SJC")' },
-        depart: { type: 'string', description: 'Flight: departure date YYYY-MM-DD, or a range "YYYY-MM-DD..YYYY-MM-DD" with nights to find the cheapest dates (up to 8 searches, spread across the range, ranked)' },
+        depart: { type: 'string', description: 'Flight: departure date YYYY-MM-DD, or a range "YYYY-MM-DD..YYYY-MM-DD" with nights to find the cheapest dates (every day in the range compared at once, up to about 6 months)' },
         return: { type: 'string', description: 'Flight: return date YYYY-MM-DD (leave out for one way)' },
-        travelers: { type: 'number', description: 'Flight: number of travelers (default 1); each result then shows the total for everyone' },
+        month: { type: 'string', description: 'Anywhere or trip: the month to travel, "March" or "2027-03" (within 6 months), with nights; leave out for any time. For exact dates give depart and return' },
+        car: { type: 'boolean', description: 'Trip: true to add a rental car to each total (give driver_age if under 25)' },
+        carry_on: { type: 'boolean', description: 'Trip: true when each traveler brings a carry-on; the cheapest airlines charge extra for it, so the order can change' },
+        gas_price: { type: 'number', description: 'Trip with several home airports: dollars a gallon, for the drive to the farther ones' },
+        mpg: { type: 'number', description: 'Trip with several home airports: the user\'s car\'s miles per gallon' },
+        leave_on: { type: 'string', description: 'Flight with a date range: only these departure weekdays, "Thu, Fri"' },
+        travelers: { type: 'number', description: 'Flight, anywhere or trip: number of travelers (default 1); each result then shows the total for everyone' },
         checkin: { type: 'string', description: 'Hotel: check-in date YYYY-MM-DD, or a range "YYYY-MM-DD..YYYY-MM-DD" with nights' },
         nights: { type: 'number', description: 'With a date range: the trip length (flight) or nights to stay (hotel)' },
         every_days: { type: 'number', description: 'With a date range: check every Nth day (default every day, thinned to 8 searches)' },
         checkout: { type: 'string', description: 'Hotel: check-out date YYYY-MM-DD' },
         adults: { type: 'number', description: 'Hotel or rental: number of adults (default 2)' },
-        max_price: { type: 'number', description: 'Rental or listing: highest price to show' },
+        max_price: { type: 'number', description: 'Anywhere, trip (fare per person), rental or listing: highest price to show' },
         min_rating: { type: 'number', description: 'Hotel: only stays rated at least this on Booking.com\'s 10-point scale (7 = good, 8 = very good); use 7 when the user wants good reviews' },
         gender: { type: 'string', description: 'Size: women or men (it changes what width D means: women\'s D is wide, men\'s D is regular)' },
         sizes: { type: 'string', description: 'Size: the sizes to accept, comma-separated ("7,7.5")' },
@@ -184,6 +190,15 @@ export default function travelTools(ctx) {
         exclude: { type: 'string', description: 'Size: model names to skip, comma-separated ("lone peak,olympus" for no trail shoes)' },
       }, ['kind']),
       async run(args) {
+        // "Flights to anywhere" is the Explore page's question (tripfinder.js), whichever kind was named.
+        if (/^flight$/i.test(args?.kind || '') && /^\W*(any|anywhere|everywhere)\W*$/i.test(String(args.to || ''))) args = { ...args, kind: 'anywhere' };
+        // Flights with a month or a trip length and no destination: the same question (an agent's first try, 2026-12-23).
+        if (/^flight$/i.test(args?.kind || '') && args.from && !args.to && (args.month || args.nights)) args = { ...args, kind: 'anywhere' };
+        if (/^(anywhere|trip)$/i.test(args?.kind || '')) {
+          const { wantsHotelToo, peopleIn } = await import('../tripfinder.js'), asked = agent.currentRequest?.() || '', people = peopleIn(asked);
+          args = { ...args, kind: String(args.kind).toLowerCase(), ...(people && !args.travelers && !args.adults ? { travelers: people } : {}) };
+          if (args.kind === 'anywhere' && wantsHotelToo(asked) && (args.nights || (args.depart && args.return))) args.kind = 'trip';
+        }
         if (String(args?.kind || '').toLowerCase() === 'flight') {
           const { expandTravelDestination } = await import('../travelagent.js');
           args = { ...args };
@@ -199,11 +214,20 @@ export default function travelTools(ctx) {
         // identical car search (a minute) to re-check it after a review (2026-10-23).
         // Several places or a date range in one call: each combination searched, then ranked (dealsweep.js).
         const { expandDealSweep, runAll, sweepSummary, keepForFactCheck } = await import('../dealsweep.js');
+        // A date range with a trip length: Google's calendar has every day's price at once (tripfinder.js).
+        const span = String(args.depart || '').match(/^(\d{4}-\d\d-\d\d)\s*\.\.\s*(\d{4}-\d\d-\d\d)$/);
+        if (String(args.kind).toLowerCase() === 'flight' && span && Number(args.nights) > 0 && args.from && args.to) {
+          const { cheapestDates, leaveDays } = await import('../tripfinder.js'); // here, not at the top: it belongs to this tool
+          const { places } = await import('../dealsweep.js');
+          const dates = await cheapestDates(agent.browser, { from: places(args.from), to: places(args.to), start: span[1], end: span[2], nights: Number(args.nights), leave: leaveDays(args.leave_on), travelers: args.travelers }, { flight: (a) => runDealSearch(agent.browser, 'flight', a) });
+          if (dates) return dates;
+        }
         const sweep = expandDealSweep(args);
+        const few = span && sweep ? `Google's price calendar could not be read, so only the ${new Set(sweep.map((x) => x.depart)).size} departure days below were checked: another day may be cheaper.\n` : '';
         if (sweep) {
           const runs = await runAll(sweep, (one) => this.run(one), { freeMem: os.freemem(), each: 4 * 60000, total: 6 * 60000 }); // a stuck search is skipped
           keepForFactCheck(agent, 'deal_search', runs);
-          return sweepSummary(runs);
+          return few + sweepSummary(runs);
         }
         const key = dealKey(args);
         const done = (memo().deals ||= new Map());
@@ -219,6 +243,12 @@ export default function travelTools(ctx) {
         if (args.kind === 'rental') {
           const { rentalDeals } = await import('../stays.js'); // here, not at the top: it belongs to this tool
           return rentalDeals(agent.browser, args);
+        }
+        if (args.kind === 'anywhere' || args.kind === 'trip') {
+          const { anywhereDeals, tripDeals, carFor } = await import('../tripfinder.js'); // here, not at the top: it belongs to this tool
+          if (args.kind === 'anywhere') return anywhereDeals(agent.browser, args);
+          const { places } = await import('../dealsweep.js');
+          return tripDeals(agent.browser, args, { places, hotel: (a) => runDealSearch(agent.browser, 'hotel', a), flight: (a) => runDealSearch(agent.browser, 'flight', a), route: (await import('../directions.js')).route, car: args.car ? async (r) => carFor(await runDealSearch(agent.browser, 'car', { where: r.to, pickup: `${r.depart} 12:00`, dropoff: `${r.return} 12:00`, driver_age: args.driver_age }), { young: Number(args.driver_age) > 0 && Number(args.driver_age) < 25, days: Math.max(1, Math.round((new Date(r.return) - new Date(r.depart)) / 86400000)) }) : null });
         }
         // Hotels and Airbnb together, with one verdict on the whole stay (stays.js).
         if (args.kind === 'stay') {
@@ -298,7 +328,7 @@ export default function travelTools(ctx) {
     watch_price: {
       schema: fn('watch_price', 'Watch a car rental, flight, hotel, product or Craigslist/eBay Buy-It-Now listing search and alert the user when the cheapest price drops, a new underpriced listing appears, or a resale flip profit target is hit (checked automatically on schedule without you). action "add" with the same fields as deal_search (for product: query, optional stores; for listing: query, source [craigslist|ebay_bin|both], optional city, max_price, condition, every_hours down to 0.25; plus optional below = target buy price and optional resale_price + min_profit + platform/fee_percent/buy_tax_percent/sell_shipping for flip alerts); "list" to see watches; "remove" with id.', {
         action: { type: 'string', enum: ['add', 'list', 'remove'], description: 'add, list or remove' },
-        kind: { type: 'string', enum: ['car', 'flight', 'hotel', 'product', 'listing'], description: 'add: car, flight, hotel, product, or listing (Craigslist / eBay newly-listed BIN sniping)' },
+        kind: { type: 'string', enum: ['car', 'flight', 'anywhere', 'hotel', 'product', 'listing'], description: 'add: car, flight, anywhere (the cheapest place to fly from home: from, and month + nights or depart + return; use below for "tell me when I can fly somewhere for under $100"), hotel, product, or listing (Craigslist / eBay newly-listed BIN sniping)' },
         query: { type: 'string', description: 'add (product/listing): the exact item to watch ("Sony WH-1000XM5")' },
         stores: { type: 'string', description: 'add (product): comma-separated stores (walmart, target, bestbuy, amazon, costco, homedepot, lowes); default the first four' },
         source: { type: 'string', enum: ['craigslist', 'ebay_bin', 'both', 'ebay_typo', 'shopgoodwill', 'mercari', 'fb_marketplace', 'all'], description: 'add (listing): craigslist, ebay_bin, both, ebay_typo, shopgoodwill, mercari, fb_marketplace, or all' },
@@ -311,6 +341,8 @@ export default function travelTools(ctx) {
         driver_age: { type: 'number', description: 'add (car): driver age' },
         from: { type: 'string', description: 'add (flight): origin' },
         to: { type: 'string', description: 'add (flight): destination' },
+        month: { type: 'string', description: 'add (anywhere): "March" or "2027-03"; leave out for any time' },
+        nights: { type: 'number', description: 'add (anywhere): trip length' },
         depart: { type: 'string', description: 'add (flight): YYYY-MM-DD' },
         return: { type: 'string', description: 'add (flight): YYYY-MM-DD' },
         checkin: { type: 'string', description: 'add (hotel): YYYY-MM-DD' },

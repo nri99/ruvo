@@ -4,6 +4,15 @@ Versions follow `MAJOR.MINOR.PATCH`: a new minor version for new abilities, a pa
 release is tagged in git (`git tag -l`); the running version shows at the bottom of the sidebar.
 
 ## Unreleased
+- **A finished answer is not lost.** Sent back to finish its plan, an agent could end with only "Done, they are ready"; the
+  full answer is asked for again. When time is nearly up, lookups not started yet stay unstarted, so an answer always comes.
+- **Security updates** for 16 libraries with known flaws (web server connections, email addresses, Excel files, web pages).
+- **Travel deals: where can I go for cheap?** One search now lists the cheapest places to fly from your airport, ranks
+  whole trips by flight plus hotel (with a rental car, a carry-on, or the drive to a farther airport if you ask), and
+  compares every departure day of a date range at once. The best fares are looked up again before they are shown.
+- **An alert for a cheap trip anywhere,** not only on one route.
+- **Ruvo eases off Google Flights.** It keeps to 40 searches an hour, and when Google asks it to slow down it rests for
+  3 hours and says nothing was searched, instead of reporting "no flights".
 
 ## v0.31.1 (2026-12-22)
 - **The city of a ZIP is checked.** Asked for gyms near ZIP 32401 (Panama City), Ruvo listed gyms in a city 90 miles away. The place and weather lookups now say when a ZIP isn't in the city written with it, and an answer whose addresses are far from the one ZIP you asked about is sent back with the right city (distances between ZIP centers; only the ZIPs are sent).

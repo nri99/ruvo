@@ -44,7 +44,7 @@
     "mailparser": "^3.9.37",
     "mammoth": "^1.13.0",
     "marked": "^18.1.0",
-    "nodemailer": "^10.0.16",
+    "nodemailer": "^10.6.11",
     "patchright": "^1.64.3",
     "playwright": "^1.63.0",
     "undici": "^8.11.2",
@@ -55,5 +55,14 @@
   "devDependencies": {
     "eslint": "^9.39.5",
     "globals": "^15.15.0"
+  },
+  "overrides": {
+    "exceljs": {
+      "unzipper": "^0.12.5",
+      "uuid": "^11.1.1"
+    },
+    "htmlparser2": {
+      "domutils": "^4.1.2"
+    }
   }
 }

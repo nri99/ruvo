@@ -26,7 +26,7 @@ const ALIASES = {
 // enum value synonyms (after lowercasing): { param: { synonym: value } }
 const VALUE_SYNONYMS = {
   level: { junior: 'entry', 'entry-level': 'entry', 'entry level': 'entry', beginner: 'entry', intern: 'entry', graduate: 'entry', 'mid-level': 'mid', intermediate: 'mid', all: 'any', senior: 'any' },
-  kind: { flights: 'flight', airfare: 'flight', plane: 'flight', hotels: 'hotel', lodging: 'hotel', cars: 'car', 'car rental': 'car', 'rental car': 'car', 'vacation rental': 'rental', airbnb: 'rental', groceries: 'grocery', food: 'grocery', gasoline: 'gas', fuel: 'gas', products: 'product', item: 'product' },
+  kind: { explore: 'anywhere', destinations: 'anywhere', destination: 'anywhere', trips: 'trip', vacation: 'trip', getaway: 'trip', package: 'trip', 'flight and hotel': 'trip', 'flight+hotel': 'trip', flights: 'flight', airfare: 'flight', plane: 'flight', hotels: 'hotel', lodging: 'hotel', cars: 'car', 'car rental': 'car', 'rental car': 'car', 'vacation rental': 'rental', airbnb: 'rental', groceries: 'grocery', food: 'grocery', gasoline: 'gas', fuel: 'gas', products: 'product', item: 'product' },
 };
 
 // One tool's arguments for its schema: { args, missing } (missing: required names still absent).

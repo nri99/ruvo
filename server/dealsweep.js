@@ -14,11 +14,11 @@ const list = (s) => String(s || '').split(/\s*;\s*/).flatMap((group) => group.sp
 const RANGE = /^(\d{4}-\d{2}-\d{2})\s*\.\.\s*(\d{4}-\d{2}-\d{2})$/;
 
 // The dates in a range, every `every` days, then thinned evenly to at most n (first and last kept).
-export function spreadDates(from, to, n, every = 1) {
+export function spreadDates(from, to, n, every = 1, ok = () => true) {
   const a = Date.parse(`${from}T00:00:00Z`), b = Date.parse(`${to}T00:00:00Z`);
   if (!(a <= b) || n < 1) return [];
   const all = [];
-  for (let t = a; t <= b && all.length < 400; t += every * DAY) all.push(iso(t));
+  for (let t = a; t <= b && all.length < 400; t += every * DAY) if (ok(iso(t))) all.push(iso(t));
   if (all.length <= n) return all;
   if (n === 1) return [all[0]];
   return [...new Set(Array.from({ length: n }, (_, i) => all[Math.round((i * (all.length - 1)) / (n - 1))]))];
@@ -28,6 +28,8 @@ export function spreadDates(from, to, n, every = 1) {
 // Throws with a clear message when a range is given without the length of the stay.
 export function expandDealSweep(args = {}) {
   const kind = String(args.kind || '').toLowerCase();
+  // leave_on "Thu, Fri": only those departure days (checked by tripfinder.js leaveDays).
+  const days = String(args.leave_on || '').toLowerCase().match(/\b(sun|mon|tue|wed|thu|fri|sat)/g) || [], leaves = (d) => !days.length || days.includes(['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date(`${d}T00:00:00Z`).getUTCDay()]);
   if (kind === 'flight') {
     const froms = list(args.from), tos = list(args.to), range = String(args.depart || '').match(RANGE);
     if (froms.length < 2 && tos.length < 2 && !range) return null;
@@ -35,7 +37,7 @@ export function expandDealSweep(args = {}) {
     if (!tos.length) throw new Error('Flight search needs a destination (to): give one or more airport codes or cities, e.g. "SFO, OAK, DEN".');
     if (range && args.return && !args.nights) throw new Error('With a date range, give nights (the trip length) instead of return.');
     const places = froms.flatMap((f) => tos.map((t) => [f, t]));
-    const dates = range ? spreadDates(range[1], range[2], Math.max(1, Math.floor(MAX / places.length)), Number(args.every_days) || 1) : [args.depart];
+    const dates = range ? spreadDates(range[1], range[2], Math.max(1, Math.floor(MAX / places.length)), Number(args.every_days) || 1, leaves) : [args.depart];
     const nights = Number(args.nights) || 0;
     return places.flatMap(([from, to]) => dates.map((d) => ({ ...args, from, to, depart: d, ...(range && nights ? { return: iso(Date.parse(`${d}T00:00:00Z`) + nights * DAY) } : {}) }))).slice(0, MAX).map(clean);
   }
@@ -50,7 +52,7 @@ export function expandDealSweep(args = {}) {
   }
   return null;
 }
-const clean = ({ nights, every_days, ...a }) => a;
+const clean = ({ nights, every_days, leave_on, ...a }) => a;
 
 // The cheapest price a single search's result showed (results are listed cheapest first), or null.
 export function firstPrice(text) {

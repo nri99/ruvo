@@ -1,6 +1,7 @@
 // The answer checks that send an agent back once: links the user asked for (missingLinks), the text
 // itself (missingDraft), a list only in a file (onlyInFile). Run: node scripts/answer-checks-test.mjs
 import { missingLinks, missingDraft, onlyInFile } from '../server/agent.js';
+import { onlyInDraft } from '../server/answerchecks.js';
 
 let failed = 0;
 const check = (name, ok) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}`); if (!ok) failed++; };
@@ -17,6 +18,10 @@ check('"linked" or "LinkedIn" alone isn\'t asking for links', !missingLinks('Upd
 
 check('missingDraft: an answer only about the text is sent back', missingDraft('Write a text to my landlord about the leak', 'This is 124 characters, 3 sentences.'));
 check('missingDraft: the text itself passes', !missingDraft('Write a text to my landlord about the leak', 'Hi Sam, the kitchen sink has been leaking since Monday. Could someone come take a look this week? Thanks, Alex'));
+{
+  const eight = Array.from({ length: 8 }, (_, i) => `**${i + 1}. Tell me about topic ${i + 1}.**\nAnswer: I did it.`).join('\n\n'), ask8 = 'Give me 8 likely interview questions with a short answer for each.';
+  check('onlyInDraft: the list only in an earlier draft is sent back; a full answer, a shorter draft or another kind of request is not', onlyInDraft(ask8, 'Done. The 8 interview questions and answers are complete and ready to use.', [eight]) && !onlyInDraft(ask8, eight, [eight]) && !onlyInDraft(ask8, 'Done.', ['1. One\n2. Two']) && !onlyInDraft('What is my deadline?', 'June 1.', [eight]));
+}
 check('onlyInFile: 8 questions only in the file is sent back', onlyInFile('Give me 8 likely interview questions', 'Done. Saved interview.md.', Array.from({ length: 8 }, (_, i) => `${i + 1}. Question ${i + 1}?`).join('\n')));
 
 // A reply that stops at its next step (l4-dentists' first try, 2026-10-22) vs finished answers.

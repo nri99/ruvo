@@ -8,6 +8,7 @@
 // whether its site could be read (sitehealth.js), so a site that changes shows up the same day.
 import { describeFact, factsAbout } from './facts.js';
 import { checked } from './sitehealth.js';
+import { googleRests, countGoogle, noteGoogleBlock } from './googlepace.js';
 import { recordPrice, priceContext } from './pricehistory.js';
 import { groceryDeals } from './groceries.js';
 import { STATES } from './weather.js';
@@ -343,9 +344,14 @@ export async function flightDeals(browser, { from, to, depart, return: ret, trav
   if (!from || !to || !/^\d{4}-\d{2}-\d{2}$/.test(String(depart || ''))) throw new Error('Give from and to (airport codes or cities) and depart as YYYY-MM-DD (plus return for a round trip).');
   const q = `flights from ${from} to ${to} on ${depart}${ret ? ` returning ${ret}` : ''}`;
   const url = `https://www.google.com/travel/flights?q=${encodeURIComponent(q)}`;
+  const kayak = `https://www.kayak.com/flights/${from}-${to}/${depart}${ret ? `/${ret}` : ''}?sort=price_a`;
+  const rest = googleRests();
+  if (rest) return `Not searched: ${rest}. For this one trip use Kayak instead with browser_open: ${kayak}`;
+  countGoogle();
   const res = await browser.extract(url, readGoogleFlights, null, {}).catch((e) => ({ items: [], error: e.message }));
   checked('google-flights', res.items.length > 0, res.error);
-  if (!res.items.length) return `No flights could be read from Google Flights (${url})${res.error ? `: ${res.error}` : ''}. Try Kayak instead with browser_open: https://www.kayak.com/flights/${from}-${to}/${depart}${ret ? `/${ret}` : ''}?sort=price_a`;
+  if (!res.items.length && noteGoogleBlock(res.error)) return `Not searched: ${googleRests()}. For this one trip use Kayak instead with browser_open: ${kayak}`;
+  if (!res.items.length) return `No flights could be read from Google Flights (${url})${res.error ? `: ${res.error}` : ''}. Try Kayak instead with browser_open: ${kayak}`;
   const rows = res.items.map((l) => {
     const price = Number(l.match(/^From ([\d,]+) US dollars/)[1].replace(/,/g, ''));
     const kind = /round trip/i.test(l) ? 'round trip' : 'one way';
@@ -461,7 +467,7 @@ export function bookingPlace(where) {
   const name = STATES[st.toUpperCase()] || Object.values(STATES).find((s) => s.toLowerCase() === st.toLowerCase());
   return name && name !== STATES.DC ? `${m[1].trim()}, ${name}, United States` : w;
 }
-export async function hotelDeals(browser, { where: whereArg, city, location, checkin, checkout, adults = 2, rooms = 1, min_rating: minRating }) {
+export async function hotelDeals(browser, { where: whereArg, city, location, checkin, checkout, adults = 2, rooms = 1, min_rating: minRating, quick = false }) {
   const where = whereArg || city || location; // agents pass "city" too (l3-drive-or-fly, 2026-12-18)
   const iso = /^\d{4}-\d{2}-\d{2}$/;
   if (!where || !iso.test(String(checkin || '')) || !iso.test(String(checkout || ''))) throw new Error('Give where (a city or area) and checkin and checkout as YYYY-MM-DD.');
@@ -469,7 +475,8 @@ export async function hotelDeals(browser, { where: whereArg, city, location, che
   const r = Math.max(1, Number(rooms) || 1);
   const url = `https://www.booking.com/searchresults.html?ss=${encodeURIComponent(bookingPlace(where))}&checkin=${checkin}&checkout=${checkout}&group_adults=${n}&no_rooms=${r}&group_children=0&order=price${Number(minRating) > 0 ? `&nflt=review_score%3D${Math.min(90, Math.round(Number(minRating) * 10))}` : ''}`;
   const nights = Math.round((new Date(checkout) - new Date(checkin)) / 86400000);
-  const google = googleHotels(browser, { where, checkin, checkout, nights }).catch(failed('deals:google-hotels', ''));
+  // quick: Booking.com only, for pricing several places in one call (kind "trip").
+  const google = quick ? Promise.resolve('') : googleHotels(browser, { where, checkin, checkout, nights }).catch(failed('deals:google-hotels', ''));
   const res = await browser.extract(url, readBookingHotels, null, { scroll: true }).catch((e) => ({ items: [], error: e.message }));
   checked('booking-hotels', res.items.length > 0, res.error);
   if (!res.items.length) {
@@ -518,7 +525,7 @@ export async function hotelDeals(browser, { where: whereArg, city, location, che
   // The cheapest stay and the three cheapest rated good: their own sites; and hotels nobody listed.
   const picks = [...new Set([sorted[0], ...sorted.filter((h) => scoreOf(h) >= 7).slice(0, 3)].filter(Boolean))];
   const known = [...sorted.map((h) => h.name), ...String(g || '').split('\n').map((l) => (l.match(/— ([^,]+)/) || [])[1]).filter(Boolean)];
-  const web = await webHotels(browser, String(where).trim(), picks, known).catch(failed('deals:web-hotels', ''));
+  const web = quick ? '' : await webHotels(browser, String(where).trim(), picks, known).catch(failed('deals:web-hotels', ''));
   const key = `hotel ${String(where).trim().toLowerCase()} ${checkin}..${checkout} ${n}a${r}r`;
   const best = Math.min(...res.items.map((h) => h.price));
   recordPrice(key, best, 'Booking.com');
@@ -619,6 +626,7 @@ export function runDealSearch(browser, kind, args) {
   if (k === 'car') return carDeals(browser, args);
   if (k === 'flight') return flightDeals(browser, args);
   if (k === 'hotel') return hotelDeals(browser, args);
+  if (k === 'anywhere') return import('./tripfinder.js').then((t) => t.anywhereDeals(browser, args)); // here, not at the top: few searches need it
   if (k === 'grocery') return groceryDeals(args);
   throw new Error('kind must be "car", "flight", "hotel" or "grocery".');
 }

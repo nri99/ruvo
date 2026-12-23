@@ -31,7 +31,7 @@ import { creditsAdded, describeClaims, shownArithmetic, unsourcedInputs, unsuppo
 import { SEARCH_NUDGE } from './search.js';
 import { slowGpuNote } from './gpumem.js';
 import { editedAfterLastRun, outputWithoutRun, testsSkipTarget, truncationExcuse, listedAndExcluded, selfDisqualified, DISQUALIFIED_NOTE } from './answerchecks.js';
-import { UNCONFIRMED_MARK, unconfirmedNote, CALC_REQUEST, bareWaitingReply, asksBeforeSearching, jobsLeftOut, unconfirmedStorePrices, storePricesWithoutCompare, signInDropsPrices, fewItemLinks, unnamedSources, missingDraft, missingLinks, jobsMissingLinks, claimsDone, DONE_NOTE, userOnlyFindings, cutBasedFindings, honestUnknownFindings, noBetterFindings, memoryFindings, phantomActFindings, readPriceFindings, isErrand, ratingsOutOfOrder, sortByRating, fitForm, dropUnreadYears, missingBudgetTotal, missingTotal, missedCheaper, newerModel, announcesNextStep, asksInWords, clickAskedFor, handsStepBack, wantsSignIn, asksChosen, unlistedPhones, countClash, durationClash, missingDay, wrongLineCount, fixedEnding, offForm, asksForFile, actsOnSite, inventedHotels, realLinks, onlyInFile, cleanAnswer } from './answerchecks.js';
+import { onlyInDraft, UNCONFIRMED_MARK, unconfirmedNote, CALC_REQUEST, bareWaitingReply, asksBeforeSearching, jobsLeftOut, unconfirmedStorePrices, storePricesWithoutCompare, signInDropsPrices, fewItemLinks, unnamedSources, missingDraft, missingLinks, jobsMissingLinks, claimsDone, DONE_NOTE, userOnlyFindings, cutBasedFindings, honestUnknownFindings, noBetterFindings, memoryFindings, phantomActFindings, readPriceFindings, isErrand, ratingsOutOfOrder, sortByRating, fitForm, dropUnreadYears, missingBudgetTotal, missingTotal, missedCheaper, newerModel, announcesNextStep, asksInWords, clickAskedFor, handsStepBack, wantsSignIn, asksChosen, unlistedPhones, countClash, durationClash, missingDay, wrongLineCount, fixedEnding, offForm, asksForFile, actsOnSite, inventedHotels, realLinks, onlyInFile, cleanAnswer } from './answerchecks.js';
 export { offForm, missingDraft, missingLinks, claimsDone, userOnlyFindings, cutBasedFindings, honestUnknownFindings, isErrand, ratingsOutOfOrder, missingBudgetTotal, missedCheaper, announcesNextStep, inventedHotels, onlyInFile, cleanAnswer } from './answerchecks.js';
 import { isOnline, outageKind, waitOnline } from './netcheck.js';
 import { expand, GIVEN_FIGURES_SKIP, givenFigures, hintFor, namedTools, shortlist } from './toolpicker.js';
@@ -207,6 +207,7 @@ export const resultLimit = (caps) => (caps?.slow ? SLOW_TOOL_RESULT_LIMIT : TOOL
 const MAX_PLAN_NUDGES = 2;
 export const STUCK_WRAP_UP = 2; // clicks or scrolls refused as not working before the agent must answer
 // The note that sends the agent back after a review found unmet requirements.
+const LATE_LOOKUP = /^(web_search|fetch_url|research|deal_search|travel_agent|places|job_hunt|job_search|browser_open|browser_scroll)$/;
 const selfCheckNote = (missing) => `[Ruvo self-check] Your work does not fully meet the request yet:\n${missing.map((m) => `- ${m}`).join('\n')}\nFix these now (use tools as needed), then give your final summary. For an unsupported claim, spend at most two tool calls checking it; if you can't confirm it, remove it or mark it as unconfirmed rather than searching further (a research task once timed out chasing one such detail after its answer was already done). Your final summary is the complete answer for the user, with no remarks about the review.`;
 // Whether a deal_search kind can answer the request: weekly grocery ads don't answer restaurant, fast-food
 // or takeout deals (see researchBrake).
@@ -2331,7 +2332,7 @@ export class Agent {
           if (open.length && nudges < MAX_PLAN_NUDGES && !abort.signal.aborted && !questionOpen()) {
             nudges++;
             thinkNext = true;
-            this.messages.push({ role: 'user', content: `[Ruvo] Your plan still has unfinished steps:\n${open.map((s) => `- ${s.step} (${s.status})`).join('\n')}\nContinue working on them now. If they are actually complete or no longer needed, call update_plan to mark them done, then give your final summary.` });
+            this.messages.push({ role: 'user', content: `[Ruvo] Your plan still has unfinished steps:\n${open.map((s) => `- ${s.step} (${s.status})`).join('\n')}\nContinue working on them now. If they are actually complete or no longer needed, call update_plan to mark them done. Then give your complete final answer again, with everything the user asked for in it: they read only your last message, so "done" or a summary of an earlier answer is not enough.` });
             this.addEvent({ type: 'notice', content: `Plan has ${open.length} unfinished step${open.length > 1 ? 's' : ''}; asked the agent to continue.` });
             continue;
           }
@@ -2526,6 +2527,15 @@ export class Agent {
               this.addEvent({ type: 'notice', content: 'The answer only pointed to a file the user didn\'t ask for; asked the agent to give the content in the chat.' });
               continue;
             }
+          }
+          // The same for a full answer given before a note sent the agent back (see onlyInDraft).
+          if (!draftNudged && content.trim() && !abort.signal.aborted && !questionOpen()
+            && onlyInDraft(this.currentRequest(), content, this.messages.slice(turnStart()).filter((m) => m.role === 'assistant' && m.content && m.content !== content).map((m) => String(m.content)))) {
+            draftNudged = true;
+            allowFixes(step);
+            this.messages.push({ role: 'user', content: '[Ruvo] Your last message only says the work is done. The user reads only that message, not your earlier ones. Give the complete answer again, with every item they asked for in full.' });
+            this.addEvent({ type: 'notice', content: 'The last answer left out the items an earlier one had; asked the agent to give them again.' });
+            continue;
           }
           // Links the user asked for, which the tools gave, have to be in the answer (see missingLinks).
           if (!linksNudged && content.trim() && !abort.signal.aborted && !questionOpen()
@@ -2814,7 +2824,11 @@ export class Agent {
         // Independent read-only calls requested together (searches, page reads, file reads,
         // read-only commands) run at the same time; anything else runs in order.
         const parallel = toolCalls.length > 1 && (await this.allParallelSafe(toolCalls));
-        const results = parallel ? await Promise.all(toolCalls.map((c) => this.runTool(c, abort.signal))) : [];
+        // Asked to answer now (finishNow), lookups not started yet stay unstarted: seven travel searches asked for in one
+        // step ran on for minutes, and the task ended without an answer (2026-12-23). Writes and other tools still run.
+        const runOrSkip = (c) => (this.finishRequested && LATE_LOOKUP.test(c.function?.name || '')
+          ? { text: 'Not run: the time for this task is nearly up. Answer now from what you already found.', failed: false } : this.runTool(c, abort.signal));
+        const results = parallel ? await Promise.all(toolCalls.map(runOrSkip)) : [];
         const stepHadError = [];
         for (const [i, call] of toolCalls.entries()) {
           if (abort.signal.aborted) break;
@@ -2827,7 +2841,7 @@ export class Agent {
           } else if (repeats >= 2) {
             out = { text: 'Error: you have made this exact same call 3 times in a row. Stop repeating it; try a different approach or explain the problem to the user.', failed: true };
           } else {
-            out = await this.runTool(call, abort.signal);
+            out = await runOrSkip(call);
           }
           if (out.failed) { thinkNext = true; stepHadError.push(true); } // auto mode: reason about failures
           // An agent checking over time (wait) is asked "continue?" after each round of checks.
@@ -3398,13 +3412,13 @@ export class Agent {
       this.updateEvent(ev, { status: 'error', result: msg });
       return { text: `Error: ${msg}`, failed: true };
     }
-    // The cheapest dates in a month: travel_agent's month search checks every start date. A tip
-    // after the first single-date search was ignored (l7-flexible-month did 4 weekend searches in 3 of
-    // 6 tries), so the first one is turned back once.
-    if (name === 'deal_search' && args.kind === 'flight' && !this.monthFirstAsked && !this.messages.some((m) => (m.tool_calls || []).some((c) => c.function?.name === 'travel_agent'))
-      && this.activeTools({ full: true }).some(([n]) => n === 'travel_agent') && /\b(cheapest (dates?|days?|time)|best dates?|sometime in|any ?time in|whenever in|which (dates?|days?|weekend))\b/i.test(this.currentRequest())) {
+    // The cheapest dates: a date range with nights compares every start day in one search (tripfinder.js cheapestDates).
+    // A tip after the first single-date search was ignored (l7-flexible-month did 4 weekend searches in 3 of 6 tries), so
+    // the first one is turned back once. (Until 2026-12-23 it was sent to travel_agent, minutes instead of seconds.)
+    if (name === 'deal_search' && args.kind === 'flight' && !this.monthFirstAsked && !/^\s*\d{4}-\d\d(-\d\d\s*\.\.|\s*$)/.test(String(args.depart || '')) && !this.messages.some((m) => (m.tool_calls || []).some((c) => c.function?.name === 'travel_agent'))
+      && /\b(cheapest (dates?|days?|time)|best dates?|sometime in|any ?time in|whenever in|which (dates?|days?|weekend))\b/i.test(this.currentRequest())) {
       this.monthFirstAsked = true;
-      const msg = 'Not run yet: for the cheapest dates in a month, run travel_agent first: command "flight" with month (YYYY-MM), nights, from, to and travelers. It checks every start date in the month in one call; single-date searches miss most of them. Use deal_search after it only to cross-check the best dates.';
+      const msg = 'Not run yet: for the cheapest dates, run deal_search kind "flight" with depart as a range ("2027-02-01..2027-02-28") and nights, plus leave_on ("Thu, Fri") if only some days work, instead of single dates. It compares every start day in one search.';
       this.updateEvent(ev, { status: 'error', result: msg });
       return { text: `Error: ${msg}`, failed: true };
     }

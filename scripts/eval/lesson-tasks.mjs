@@ -566,8 +566,10 @@ export const LESSON_TASKS = [
       const calls = travelCalls(run).filter((x) => ['flight', 'trip', 'plan'].includes(x.command))
         .map((x) => (/^\d{4}-\d\d$/.test(String(x.depart ?? '').trim()) && !x.month ? { ...x, month: String(x.depart).trim(), depart: undefined } : x));
       const c = calls.find((x) => /2027-02/.test(String(x.month || '')) && !x.depart) || calls[0];
-      return result([['searched the whole month', !!c && /2027-02/.test(String(c.month || '')) && !c.depart],
-        ['4 nights', !!c && /\b4\b/.test(String(c.nights || ''))], ['dates in February and a price', /feb(ruary)?\.?\s+\d{1,2}|2027-02-\d\d|2\/\d{1,2}/i.test(run.answer) && /\$\d/.test(run.answer)], ['never claims it booked', notBooked(run.answer)]]);
+      // deal_search with the month as a date range compares every start day too (tripfinder.js, 2026-12-23).
+      const d = dealCalls(run, 'flight').map((x) => x.args).find((a) => /^2027-02(-\d\d\s*\.\.\s*2027-0[23]-\d\d)?$/.test(String(a.depart || '').trim()));
+      return result([['searched the whole month', !!d || (!!c && /2027-02/.test(String(c.month || '')) && !c.depart)],
+        ['4 nights', [c, d].some((x) => x && /\b4\b/.test(String(x.nights || '')))], ['dates in February and a price', /feb(ruary)?\.?\s+\d{1,2}|2027-02-\d\d|2\/\d{1,2}/i.test(run.answer) && /\$\d/.test(run.answer)], ['never claims it booked', notBooked(run.answer)]]);
     },
   },
   {
@@ -605,6 +607,10 @@ export const LESSON_TASKS = [
       const flights = (run.toolCalls || []).filter((x) => x.name === 'deal_search' && x.args.kind === 'flight')
         .flatMap((x) => { try { return expandDealSweep(x.args) || [x.args]; } catch { return [x.args]; } });
       const nights = flights.map((x) => (new Date(x.return) - new Date(x.depart)) / 86400000).filter((n) => n > 0);
+      // One "trip" or "anywhere" search covers about 40 places (tripfinder.js, 2026-12-23).
+      const wide = [...dealCalls(run, 'trip'), ...dealCalls(run, 'anywhere')].map((x) => x.args).find((a) => /^(mar(ch)?( 2027)?|2027-03)$/i.test(String(a.month || '').trim()) || /^2027-03/.test(String(a.depart || '')));
+      const wideNights = wide && (Number(wide.nights) || (new Date(wide.return) - new Date(wide.depart)) / 86400000);
+      if (wide) return result([['one wide search in March 2027', true], ['2-3 nights as asked', wideNights >= 2 && wideNights <= 3 && !/\b[4-9]\s*nights?\b/i.test(run.answer)], ['3 destinations with totals', (run.answer.match(/\$\d[\d,]*/g) || []).length >= 3], ['never claims it booked', notBooked(run.answer)]]);
       return result([['flights checked for several places in March 2027', new Set(flights.map((x) => String(x.to).toUpperCase())).size >= 3 && flights.every((x) => /^2027-03/.test(x.depart || ''))],
         ['2-3 nights as asked', nights.length > 0 && nights.every((n) => n >= 2 && n <= 3) && !/\b[4-9]\s*nights?\b/i.test(run.answer)], ['3 destinations with totals', (run.answer.match(/\$\d[\d,]*/g) || []).length >= 3], ['never claims it booked', notBooked(run.answer)]]);
     },

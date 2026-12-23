@@ -20,6 +20,8 @@ export const GROUPS = [
   // directions and money join when the task's words ask for them (a rental car search carried ~2,900
   // tokens of them on every step, 2026-11-07).
   ['travel', /\b(flights?|fly|airfare|airport|hotels?|motels?|lodging|stay|rental car|rent a car|car rental|turo|trip|vacation|getaway|itinerary|travel|cruise|airbnb)\b/i, ['deal_search', 'travel_agent']],
+  // "Where can I go for cheap in March?" named no flight, hotel or trip, so no travel tool was offered (2026-12-23).
+  ['somewhere to go', /\bwhere (can|could|should|to) (i |we )?(go|fly|travel|visit)\b|\b(go|get away|escape|take (me|us|my \w+)) somewhere\b|\b(places?|somewhere|destinations?) to (go|visit|fly|travel)\b|\b(weekend|week|few days) (away|off somewhere)\b|\bsurprise me with\b|\banniversary\b/i, ['deal_search', 'travel_agent']],
   ['trip plan', /\b(itinerar\w*|plan (my|a|the|our) (\d+ |two |three |four |five )?(trip|day|days|weekend|visit|stay|time)|fits? around|flight times|day trips?|things to do|what to do|activities|sightseeing|schedule for|\d+[- ]days? (in|at)|visit\w*)\b/i, ['itinerary', 'day_trip', 'dates', 'weather', 'directions']],
   ['groceries', /\b(free (food|meals?|items?)|freebies?|food deals?|bogo|buy one get one|coupons?|weekly ads?|grocer(y|ies)|supermarkets?|publix|winn-?dixie|aldi|kroger|safeway|walmart|target|on sale)\b/i, ['deal_search', 'places', 'dates']],
   // Gas prices near a place: deal_search kind gas (gas.js).
@@ -121,9 +123,6 @@ const HINTS = [
   // A first look is fine, but "make sure" and booked flights are the travel agent's job (an agent asked to
   // double-check the cheapest flight spent 12 minutes re-reading Kayak and Google Flights instead).
   ['travel_agent', (n, a, req) => n === 'deal_search' && /\b(make sure|for sure|definitely|double[- ]check|already booked|flights? (are|is) (already )?booked|whole trip|plan (my|a|the) trip)\b/i.test(req), 'This request wants the thorough search: run travel_agent now (stay with car=true for booked flights; flight or trip for the cheapest for sure), then answer from both.'],
-  // A flexible-month search done as a few weekend searches misses most start dates (l7-flexible-month
-  // failed 3 of 5 tries this way, 2026-10-17).
-  ['travel_agent', (n, a, req) => n === 'deal_search' && a.kind === 'flight' && /\b(cheapest (dates?|days?|time)|best dates?|sometime in|any ?time in|whenever in|flexible|which (dates?|days?|weekend))\b/i.test(req), 'For the cheapest dates in a month, travel_agent flight with month (YYYY-MM) and nights checks every start date in one call. Run it now instead of more single-date searches.'],
   ['deal_search', (n, a) => n === 'browser_open' && /kayak\.com\/(cars|flights)|google\.com\/travel\/flights|booking\.com\/searchresults/i.test(a.url || ''), 'deal_search reads this same search (and a second site) as a ready table in seconds; use the browser for booking pages and sites it doesn\'t cover.'],
   // "The newest iPhone" priced by a model number from memory: goal-5 priced the iPhone 15 and Pixel 8 when
   // the stores sold the 18 and 11, and found out only after its page limit (2026-10-31).

@@ -913,6 +913,11 @@ export function onlyInFile(request, answer, written) {
   return n >= 3 && itemCount(answer) < n && itemCount(written) >= n;
 }
 
+// The same, lost another way: the full answer was given, a note sent the agent back (an unfinished plan), and its last
+// answer was only "Done. The 8 interview questions and answers are complete and ready to use." (l6-interview, 2026-12-20).
+// The user reads the last answer. 1 of 2,911 saved answers had this, and that one was wrong.
+export const onlyInDraft = (request, answer, drafts = []) => drafts.some((d) => onlyInFile(request, answer, d));
+
 // A final answer is for the user: reasoning that leaked into it ("Let me compile a corrected
 // summary… </think>") and a lead-in about the revision ("Now I have the correct information. Let me
 // update the summary:") are removed when real content follows.

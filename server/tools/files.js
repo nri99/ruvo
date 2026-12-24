@@ -10,7 +10,7 @@ import { staticBugCheck } from '../syntaxcheck.js';
 
 // Asked to "read lease.txt in your workspace", an agent searched the whole computer for that name, opened the user's real
 // 56-page lease and answered from it (2026-12-24). A file name that is in the workspace is answered with that file.
-export function inWorkspace(query, workspace) {
+export function namedInWorkspace(query, workspace) {
   const names = String(query || '').match(/[\w()-][\w .()-]*\.[a-z0-9]{2,5}\b/gi) || [];
   for (const name of names.flatMap((n) => [n, n.split(/\s+/).at(-1)])) {
     const file = path.join(workspace || '.', path.basename(name));
@@ -324,7 +324,7 @@ export default function filesTools(ctx) {
         query: { type: 'string', description: 'Keywords, e.g. "lease pets deposit"' },
         limit: { type: 'number', description: 'Maximum files to return (default 8)' },
       }, ['query']),
-      run: ({ query, limit }) => inWorkspace(query, agent.workspace) || fileSearchResult('search_my_files', searchFiles(String(query || ''), Math.min(20, Number(limit) || 8)), { workspace: agent.workspace, showAuthored: true }),
+      run: ({ query, limit }) => namedInWorkspace(query, agent.workspace) || fileSearchResult('search_my_files', searchFiles(String(query || ''), Math.min(20, Number(limit) || 8)), { workspace: agent.workspace, showAuthored: true }),
     },
 
     read_document: {

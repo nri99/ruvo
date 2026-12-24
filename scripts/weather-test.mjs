@@ -12,6 +12,18 @@ try{
  check('the actual forecast values are unchanged',/high 52°F, low 34°F/.test(out)&&/high 47°F, low 30°F/.test(out));
  check('forecast data is not advertised as climate normals',/not monthly climate normals/.test(out));
 }finally{globalThis.fetch=saved;}
+// 2026-12-24: the ten biggest places called Springfield hold none in Florida, and Missouri's weather was given for it.
+{const {findPlace}=await import('../server/weather.js');const town=(admin1,name='Springfield',country_code='US')=>({name,admin1,country_code,latitude:1,longitude:1});
+ globalThis.fetch=async url=>{const q=new URL(url).searchParams.get('name');return{ok:true,json:async()=>({results:q==='Springfield, Florida'?[town('Florida','Springfield Park'),town('Florida')]:q==='Toronto'?[town('Ontario','Toronto','CA')]:q.includes(',')?[]:[town('Missouri'),town('Illinois')]})};};
+ try{const fl=await findPlace('Springfield, FL');
+  check('a town is found in the state given, not in a bigger one elsewhere',fl.admin1==='Florida'&&fl.name==='Springfield');
+  const none=await findPlace('Springfield, AK').catch(e=>e);
+  check('no such town in that state is said, with where there is one',none instanceof Error&&/in Alaska/.test(none.message)&&/Missouri/.test(none.message));
+  check('a province that can\'t be compared still finds the city',(await findPlace('Toronto, ON')).admin1==='Ontario'&&(await findPlace('Springfield')).admin1==='Missouri');
+  globalThis.fetch=async url=>String(url).includes('%2C')||String(url).includes('%20')?{ok:false,status:503}:{ok:true,json:async()=>({results:[town('Missouri')]})};
+  const down=await findPlace('Springfield, FL').catch(e=>e);
+  check('a lookup that failed is not told as "no such town"',down instanceof Error&&/service error 503/.test(down.message)&&!/No place/.test(down.message));
+ }finally{globalThis.fetch=saved;}}
 // 2026-11-12: "Springfield FL 32401" and "Springfield FL" failed ten places calls in a food-deals run.
 {const {parseLocation}=await import('../server/weather.js');
  const same=(s,want)=>JSON.stringify(parseLocation(s))===JSON.stringify(want);

@@ -126,6 +126,17 @@ check('late-line values survive excerpting',/River Hotel.*\$176/.test(evidencePa
  check('the finding names the sentence and the action evidence sought',claim?.value==='I rewrote the summary.'&&claim.actual.includes('successful write/edit/create'));
 }
 
+// 2026-12-24: field names taken for owners, and an identifier taken for a year; swapped and wrong-state values stay doubted.
+{ const { groundingIssues } = await import('../server/grounding.js');
+  const wx = (place) => [{ name: 'weather', args: { location: 'Springfield, FL' }, result: `Weather for ${place} (local time zone America/Chicago), from Open-Meteo at Oct 30, 2026, 9:00 AM:\nTomorrow (Sat, Oct 31): high 78°F, low 69°F, cloudy, chance of rain 26%, rain 0 in` }];
+  const say = '- **Chance of rain**: 26%', ask = 'What will the weather be in Springfield, FL tomorrow?';
+  check('"Chance of rain" is a field, not a place', !groundingIssues(say, wx('Springfield, Florida'), { request: ask }).length);
+  check('the same line for the same town name in another state is doubted', groundingIssues(say, wx('Springfield, Missouri'), { request: ask }).some((i) => i.value === '26%'));
+  const cars = [{ name: 'fetch_url', args: { url: 'https://x.test/a' }, result: 'Young driver charges: Budget: $27 per day, Dollar: $30 per day' }];
+  check('a price moved to the company next to it is still doubted', groundingIssues('- **Dollar:** $27 per day', cars, { request: 'young driver charge?' }).some((i) => i.value.includes('27')) && !groundingIssues('- **Dollar:** $30 per day', cars, { request: 'young driver charge?' }).length);
+  const { dateScope } = await import('../server/grounding.js');
+  check('a CVE number is no year', !dateScope('CVE-2021-44228 is critical').year && dateScope('in October 2026').year === 2026); }
+
 { const { evidencePacket } = await import("../server/grounding.js");
 const long = 'Facts this page publishes (its structured data): ' + 'x '.repeat(400) + '- Restaurant: Taqueria El Asador · 7955 N Davis Hwy, Springfield, FL, 32401 · (850) 696-3232 · hours Monday 10:30-20:30';
 const p = evidencePacket([{ name: 'fetch_url', args: { url: 'https://www.yelp.com/biz/x' }, result: 'URL: https://www.yelp.com/biz/x\nTitle: Taqueria El Asador\n' + long }], 'Address: 7955 N Davis Hwy\nPhone: (850) 696-3232');

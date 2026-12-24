@@ -80,6 +80,7 @@ function correctedRuns(records) {
   return new Set(records.filter((_, i) => runs[i] && runs.some((later, j) => j > i && later && [...runs[i]].some(([k, line]) => later.has(k) && later.get(k) !== line))));
 }
 
+const MONTH_DAY = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?\b/gi;
 const pieces = (text) => String(text).split(/\n|(?<=[.;!?])\s+|\s*\|\s*(?=\n)/).map((s) => s.trim()).filter(Boolean);
 const labels = (s) => new Set((String(s).toLowerCase().match(/[a-z][a-z-]{2,}/g) || []).filter((w) => !/^(the|and|for|you|your|are|with|from|that|this|total|per|each|year|month|day|days|pay|paid|price|cost|amount|plus|after|before|first|file|rule|not)$/.test(w)));
 const holds = (s, n) => numbersIn(s).some((x) => near(x, n));
@@ -147,4 +148,27 @@ export function provenValues(answer, records = [], request = '') {
     const step = 10 ** -(m[1].split('.')[1]?.length || 0), v = toNum(m[1]);
     return proven.some((p) => Math.abs(p - v) <= (step < 1 ? step / 2 + 1e-9 : 1e-6 * Math.max(1, v)));
   };
+}
+
+/**
+ * Numbers the user gave that no calculation used: "I took 4 days off" was left out, with "does not reduce PTO" as the reason,
+ * and 6.25 days were called forfeited instead of 2.25 (2026-12-24, live 9B). Returns [{ value, said }]. Dates, years, times,
+ * ZIP codes and file names are no amounts, and a number used in another form (2 years as 24 months, 20% as 0.2) counts as used.
+ */
+export function ignoredInputs(request, answer, records) {
+  if (!ownNumbersOnly(records)) return [];
+  const sums = records.filter((r) => (r.name === 'run_python' || CALCULATORS.has(r.name)) && r.kind !== 'error');
+  if (!sums.length) return [];
+  const code = sums.map((r) => (r.name === 'run_python' ? String(r.args?.code || '').replace(/#[^\n]*/g, ' ').replace(/\bprint\s*\((?:[^()]|\([^()]*\))*\)/g, (p) => p.replace(/(["'])(?:(?!\1).)*\1/g, (q) => (q.match(/\{[^}]*\}/g) || []).join(' '))) : JSON.stringify(r.args || {}))).join('\n');
+  const used = [...numbersIn(code), ...sumsIn(answer).flatMap((s) => s.inputs || [])];
+  const text = String(request).replace(/https?:\S+|[\w-]+\.[a-z]{2,5}\b/gi, ' ').replace(MONTH_DAY, ' ').replace(/\b(?:19|20)\d\d\b|\b\d{1,2}:\d\d\b|\b\d{1,2}\s?[ap]\.?m\b|\b\d+(?:st|nd|rd|th)\b|\b\d{5}\b/gi, ' ');
+  const out = [];
+  for (const m of text.matchAll(new RegExp(NUM, 'g'))) {
+    const n = toNum(m[0]);
+    if (!Number.isFinite(n) || n === 0 || n === 1) continue;
+    if ([n, n / 100, n * 12, n * 7, n * 52, n * 24, n * 60, n * 365, 1 + n / 100, 1 - n / 100, n * 100].some((x) => used.some((u) => near(u, x)))) continue;
+    if (!/\b(?:took|taken|used|spent|paid|owe|owed|already|deposited|borrowed|sold|returned|lost|gave|received|got|earned|worked)\b[^.;?!]{0,40}$/i.test(text.slice(0, m.index))) continue;
+    out.push({ value: m[0], said: text.slice(Math.max(0, m.index - 30), m.index + m[0].length + 30).replace(/\s+/g, ' ').trim() });
+  }
+  return out;
 }

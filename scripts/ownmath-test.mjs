@@ -3,8 +3,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { evaluate, ownNumbersOnly, provenValues, saidInFile } from '../server/ownmath.js';
-import { inWorkspace } from '../server/tools/files.js';
+import { evaluate, ignoredInputs, ownNumbersOnly, provenValues, saidInFile } from '../server/ownmath.js';
+import { namedInWorkspace } from '../server/tools/files.js';
 import { doubtList, lineOf, ownNumbersNote, sourceLines } from '../server/claimsources.js';
 import { Agent } from '../server/agent.js';
 
@@ -58,8 +58,15 @@ const plan = file('Health plan 2026. Deductible: $1,500 a year. Emergency room c
 { const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'ruvo-named-'));
   try {
     fs.writeFileSync(path.join(ws, 'lease.txt'), 'x');
-    check('a named file in the workspace is not looked for in the user\'s own documents', /is in your workspace/.test(inWorkspace('lease.txt', ws)) && /is in your workspace/.test(inWorkspace('read lease.txt', ws)) && inWorkspace('lease pets deposit', ws) === '' && inWorkspace('other.txt', ws) === '' && inWorkspace('lease.txt', '') === '');
+    check('a named file in the workspace is not looked for in the user\'s own documents', /is in your workspace/.test(namedInWorkspace('lease.txt', ws)) && /is in your workspace/.test(namedInWorkspace('read lease.txt', ws)) && namedInWorkspace('lease pets deposit', ws) === '' && namedInWorkspace('other.txt', ws) === '' && namedInWorkspace('lease.txt', '') === '');
   } finally { fs.rmSync(ws, { recursive: true, force: true }); } }
+
+// ---- numbers the user gave and no calculation used
+{ const rules = file('You earn 1.25 PTO days a month. Up to 5 unused days carry over.'), ask = 'I was hired on March 16, 2026 and took 4 days off. How many carry over?';
+  const without = py('earned = 9 * 1.25  # 4 days off do not count\nprint("4 days", earned - 5)', '6.25'), withIt = py('print(9 * 1.25 - 4 - 5)', '2.25');
+  check('days off left out of the calculation are found, also when only a comment or a text names them', ignoredInputs(ask, '6.25 forfeited', [rules, without]).map((x) => x.value).join() === '4');
+  check('used in the script, or in a sum in the answer, they are not', !ignoredInputs(ask, '2.25', [rules, withIt]).length && !ignoredInputs(ask, '11.25 - 4 = 7.25', [rules, without]).length);
+  check('a condition, a date or a changed unit is no left-out number', !ignoredInputs('Shipping is free on orders over $25. I paid 20% over 2 years since May 4.', 'x', [rules, py('print(50 * 0.2 * 24)', '240')]).length); }
 
 // ---- the note that sends an answer back (2026-12-24: 20 of 22 saved answers about the user's own numbers were followed by a web search)
 const lease = file('Late fee: $75 after the 5th day, plus $10 for each additional day.\nMonthly rent is $1,450.');

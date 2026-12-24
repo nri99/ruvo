@@ -111,6 +111,17 @@ export async function findPlace(location) {
   const j = await getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=10&language=en&format=json`);
   const match = (p) => !state || [p.admin1, p.country, p.country_code].some((x) => x && (x.toLowerCase() === state || x.toLowerCase().startsWith(state)));
   let places = j.results || [];
+  // The first ten are the biggest worldwide: "Springfield, FL" wasn't among them, and the user was told Missouri's weather
+  // (2026-12-24). With a state or country given and no match, ask for the name with it.
+  const usState = Object.values(STATES).find((s) => s.toLowerCase() === state);
+  if (state && places.length && !places.some(match)) {
+    const more = await getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(`${name}, ${usState || qualifier}`)}&count=20&language=en&format=json`); // a failed lookup is said, never told as "no such town"
+    // Another town of that state can come back too: only the same name counts.
+    const same = (more.results || []).filter((p) => match(p) && String(p.name).toLowerCase() === name.toLowerCase());
+    if (same.length) places = same;
+    // A town in another state is a wrong answer, not a near one. (Provinces like "ON" can't be compared, so those stay.)
+    else if (usState) throw new Error(`No place called "${name}" was found in ${usState} (there is one in ${[...new Set(places.map((p) => p.admin1 || p.country).filter(Boolean))].slice(0, 3).join(', ')}). Check the state, or give the ZIP code or a larger city nearby.`);
+  }
   // A misspelled name ("Sprngfield FL" found nothing, 2026-11-19 tool tour): places starting with its first letters
   // (in its state, when given), and the closest spelling within 2 letters.
   if (!places.length && name.length >= 5) {

@@ -3,7 +3,7 @@ import { correctedOrNoted, cleanRunFindings, codeRateBacked, farZipCandidates, r
 import { BOOKING_CHANNEL_RULE, bookingChannelIssue, budgetMismatchIssues, expertCorrection, expertTiming, timingParts, logReview, wrongAreaIssues } from './expertcheck.js';
 import { knownZipCenters, loadZipCenters } from './weather.js';
 import { ownNumbersNote } from './claimsources.js';
-import { ownNumbersOnly, provenValues, saidInFile } from './ownmath.js';
+import { ignoredInputs, ownNumbersOnly, provenValues, saidInFile } from './ownmath.js';
 import { evidenceRecords, fileTotals, factEvidence, groundingIssues, assessGrounding, calculatedFacts, evidencePacket, REVIEW_GROUNDING_RULES } from './grounding.js';
 import { readOwnItems } from './ownitems.js';
 import {markAuthored,safeRecall,safePastMessages,rejectedAnswers} from './provenance.js';
@@ -1785,6 +1785,7 @@ export class Agent {
     let emptyWraps = 0;
     let emptyRetried = false;
     let computeNudged = false;
+    let inputsNudged = false; // a number the user gave was left out of the calculation: said once
     let statementNudged = false;
     let draftNudged = false;
     let linksNudged = false, jobLinksNudged = false; // asked once to add the links the user wanted (missingLinks)
@@ -2524,6 +2525,18 @@ export class Agent {
               allowFixes(step);
               this.messages.push({ role: 'user', content: `[Ruvo] Your category totals don't match Ruvo's categorization of the statement file. For ${target.month} it found:\n${target.lines.join('\n')}\nUse these totals (Dining = restaurants, Gas and auto = gas, Housing = rent; rebuild any chart from them) instead of your own categories, then give the final answer for the user only.` });
               this.addEvent({ type: 'notice', content: 'Spending totals differed from Ruvo\'s categorization of the file; sent the agent back with the categorized totals.' });
+              continue;
+            }
+          }
+          // "I took 4 days off", and the calculation never used the 4 (ownmath.js).
+          if (!inputsNudged && this.role !== 'coder' && content.trim() && !abort.signal.aborted && !questionOpen()) {
+            const left = ignoredInputs(this.currentRequest(), content, evidenceRecords(this.evidence || [], this.groundingOptions()));
+            if (left.length) {
+              inputsNudged = true;
+              allowFixes(step);
+              thinkNext = true;
+              this.messages.push({ role: 'user', content: `[Ruvo] The user gave ${left.map((x) => `${x.value} ("…${x.said}…")`).join(' and ')}, but your calculation doesn't use it. Read the rule again: does it change the result (something already used or paid is usually subtracted before a limit is applied)? If so, calculate again with it and correct the answer; if not, say in one short sentence why. Then give the final answer for the user only.` });
+              this.addEvent({ type: 'notice', content: `The calculation left out a number you gave (${left.map((x) => x.value).join(', ')}); asked the agent to check it.` });
               continue;
             }
           }

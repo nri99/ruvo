@@ -247,6 +247,42 @@ try {
     r7 !== 'timeout' && /\$115/.test(doubtNote) && /Late fee: \$75/.test(doubtNote) && /do not search the web/.test(doubtNote) && /\$85/.test(r7.answer) && !/not confirmed|Unconfirmed/i.test(r7.answer),
     JSON.stringify({ doubtNote, r7 }).slice(0, 900));
   check('...and names only tools it offered', ['money', 'dates', 'run_python'].every((t) => !new RegExp(`with ${t}\\b`).test(doubtNote) || offered.includes(t)), offered.join());
+
+  // A file named in the request is in the workspace: the real tool answers with it and doesn't search the PC (2026-12-24: the
+  // first version of this was shadowed by another helper of the same name, and only a call through the tool shows that).
+  let step8 = 0, found = '';
+  globalThis.fetch = async (url, init) => {
+    const all = (JSON.parse(init?.body || '{}').messages || []).map((m) => String(m.content));
+    if (!all.some((c) => c.includes('codeword-lease'))) return sse([{ choices: [{ delta: { content: 'NONE' } }] }]);
+    step8++;
+    if (step8 === 1) return sse([{ choices: [{ delta: { tool_calls: [{ index: 0, id: 's1', function: { name: 'search_my_files', arguments: '{"query":"lease.txt","limit":3}' } }] } }] }]);
+    found ||= all.find((c) => /is in your workspace/.test(c)) || '';
+    return sse([{ choices: [{ delta: { content: 'It is there.' } }] }]);
+  };
+  const finder = new Agent(hub, { name: 'Finder', model: 'cloud:test/fake-model', workspace: ws, selfCheck: false, effort: 'medium' });
+  const r8done = finder.waitForIdle();
+  finder.send('codeword-lease: find lease.txt on my computer in my documents.');
+  await Promise.race([r8done, new Promise((r) => { setTimeout(r, 15000); })]);
+  check('search_my_files answers with the named file in the workspace', found.includes(path.join(ws, 'lease.txt')), JSON.stringify(finder.events.filter((e) => e.type === 'tool')).slice(0, 500));
+
+  // A number the user gave and the calculation left out is asked about once.
+  fs.writeFileSync(path.join(ws, 'handbook.txt'), 'You earn 1.25 PTO days a month. Up to 5 unused days carry over; the rest are forfeited.\n');
+  let step9 = 0, leftNote = '';
+  globalThis.fetch = async (url, init) => {
+    const all = (JSON.parse(init?.body || '{}').messages || []).map((m) => String(m.content));
+    if (!all.some((c) => c.includes('took 4 days off'))) return sse([{ choices: [{ delta: { content: 'NONE' } }] }]);
+    const note = all.find((c) => /your calculation doesn't use it/.test(c));
+    if (note) { leftNote ||= note; return sse([{ choices: [{ delta: { content: '9 × 1.25 = 11.25 days earned. 11.25 - 4 = 7.25 unused, so 5 carry over and 7.25 - 5 = 2.25 are forfeited.' } }] }]); }
+    step9++;
+    if (step9 === 1) return sse([{ choices: [{ delta: { tool_calls: [{ index: 0, id: 'h1', function: { name: 'read_file', arguments: '{"path":"handbook.txt"}' } }] } }] }]);
+    if (step9 === 2) return sse([{ choices: [{ delta: { tool_calls: [{ index: 0, id: 'h2', function: { name: 'money', arguments: '{"action":"percent","from":"11.25","to":"5"}' } }] } }] }]);
+    return sse([{ choices: [{ delta: { content: '9 × 1.25 = 11.25 days earned, 5 carry over and 11.25 - 5 = 6.25 are forfeited. Days taken off do not reduce it.' } }] }]);
+  };
+  const worker = new Agent(hub, { name: 'Worker', model: 'cloud:test/fake-model', workspace: ws, selfCheck: false, effort: 'medium' });
+  const r9done = worker.waitForIdle();
+  worker.send('Read handbook.txt. I worked 9 full months and took 4 days off. How many PTO days carry over and how many are forfeited?');
+  const r9 = await Promise.race([r9done, new Promise((r) => { setTimeout(() => r('timeout'), 15000); })]);
+  check('days off the calculation left out are asked about, and the corrected answer goes through', r9 !== 'timeout' && /gave 4 \(/.test(leftNote) && /2\.25/.test(r9.answer), JSON.stringify({ leftNote, r9 }).slice(0, 700));
 } finally {
   globalThis.fetch = origFetch;
   fs.rmSync(tmp, { recursive: true, force: true });

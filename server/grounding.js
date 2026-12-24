@@ -6,6 +6,7 @@ import {authoredFile,fileSearchResult} from './provenance.js';
 import {skippedJobsClaims,unverifiedJobClaims} from './jobstatus.js';
 import {feeInclusionClaims} from './offerchecks.js';
 import {networkScopeClaims} from './localnetwork.js';
+import { STATES } from './weather.js';
 const AUTHORED = new Set(['run_python','run_command','write_file','edit_file','create_document','update_plan','remember','delegate','save_tool','recall']);
 const STRUCTURED = new Set(['security','weather','places','deal_search','travel_agent','transactions','records','pc_health','watch_price']);
 const clean = s => String(s||'').replace(/\*\*|__/g,'').trim();
@@ -15,6 +16,8 @@ const words = s => fold(s).split(' ').filter(w=>w.length>1&&!/^(the|and|for|with
 const MONTHS=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
 const statedContext = context => String(context||'');
 export function dateScope(s) {
+  // An identifier is no date: CVE-2021-44228 made a line about 2026 one about 2021.
+  s=String(s||'').replace(/\b[A-Z]{2,}-\d{4}-\d+\b/g,' ');
   const iso=String(s).match(/\b(20\d\d)-(\d\d)-(\d\d)\b/);
   if(iso)return {year:+iso[1],month:+iso[2],day:+iso[3]};
   // 2026-11-09: "Cancellation fees may apply" on a real car listing was read as the month of May, so a
@@ -235,7 +238,7 @@ function role(s) {
   return '';
 }
 const unit=s=>String(s).match(/°\s*([FC])\b/i)?.[1]?.toUpperCase()||String(s).match(/(?:\bper\s+|\/)(night|day|person|hour|month|year)\b/i)?.[1]?.toLowerCase()||'';
-const ownerWords=s=>words(s).filter(w=>!/^\d+$/.test(w)&&!/^(cheapest|option|options|compact|intermediate|suv|crossover|rental|company|car|cars|via|kayak|expedia|daily|temperatures|temperature|weather|climate|normals|forecast|snow|chance|per|day|late|early|mid|highs|lows|return|total|base|costs|pickup|pick|up|dropoff|drop|off|requested)$/.test(w));
+const ownerWords=s=>words(s).filter(w=>!/^\d+$/.test(w)&&!/^(cheapest|option|options|compact|intermediate|suv|crossover|rental|company|car|cars|via|kayak|expedia|daily|temperatures|temperature|weather|climate|normals|forecast|snow|chance|per|day|late|early|mid|highs|lows|return|total|base|costs|pickup|pick|up|dropoff|drop|off|requested|included|including|known)$/.test(w));
 const subjectMatches=(a,b)=>!ownerWords(a).length||!ownerWords(b).length||ownerWords(a).some(w=>ownerWords(b).includes(w));
 // 2026-11-17: a weekly-ad row "Rouses Supermarkets: Chicken Drumsticks or Thighs — $1.29 lb" names the store before the
 // colon and the item after it; an answer's "Chicken drumsticks: 2 lbs @ $1.29/lb" names the item. Either side's item
@@ -296,6 +299,7 @@ function frames(text,{request='',source=false,name=''}={}) {
   // A navigation link or "not a forecast" in a climate page is not forecast provenance.
   const forecast=name==='weather'||(source?/^(?:Title:[^\n]*\bforecast\b|Forecast (?:period|for)\b)/im.test(climateText):/\bforecast\b/i.test(request));
   const weather=name==='weather'||/weather|climate|forecast|temperature|highs?\s*\/\s*lows?/i.test(request+'\n'+text.slice(0,250));
+  const asked=source?'':stateIn(request);
   let period=source?dateScope(text.match(/Forecast period:[^\n]+/)?.[0]||''):dateScope(request);
   const requestedPlace=!source&&weather?request.match(/\b(?:in|for)\s+([A-Z][A-Za-z .'-]+?)(?=\s+(?:in|on|during|for|late|early|January|February|March|April|May|June|July|August|September|October|November|December)\b|[?,;\n]|$)/)?.[1]?.trim():'';
   if(requestedPlace&&!/\band\b/i.test(requestedPlace)){current=requestedPlace;knownOwner=true;}
@@ -314,7 +318,7 @@ function frames(text,{request='',source=false,name=''}={}) {
       if(!headers){headers=cells.map(clean);continue;}
       const first=clean(cells[0]||''),rowDate=dateScope(first),dated=!!rowDate.month;
       const subject=dated?current:first;
-      for(let i=1;i<cells.length;i++)out.push(...values(cells[i],{subject,knownOwner:dated?knownOwner:!!ownerWords(first).length,date:dated?mergeDate(period,rowDate):date,role:role(headers[i]),header:headers[i]||'',unit:unit(headers[i]||''),table:true,weather,climate,forecast,source,userGiven,explicitDate:dated}));
+      for(let i=1;i<cells.length;i++)out.push(...values(cells[i],{subject,knownOwner:dated?knownOwner:!!ownerWords(first).length,date:dated?mergeDate(period,rowDate):date,role:role(headers[i]),header:headers[i]||'',unit:unit(headers[i]||''),table:true,weather,climate,forecast,asked,source,userGiven,explicitDate:dated}));
       continue;
     }
     if(line.trim())headers=null;
@@ -334,7 +338,7 @@ function frames(text,{request='',source=false,name=''}={}) {
     // The item between the label's colon and the first price ("Chicken Drumsticks or Thighs"), see itemMatches.
     const item=labelled&&prefix?clean(line.slice(line.indexOf(prefix)+prefix.length).replace(/^\**\s*:\s*/,'').split(/\$\s?\d/)[0].replace(/\s[—–-]\s.*$|[—–]/g,' ')).trim():'';
     const owner=!!company||labelled||knownOwner,start=out.length;
-    for(const part of line.split(/;\s*|,(?=\s*[A-Za-z])|\.(?=\s+[A-Z])/))out.push(...values(part,{subject,item,knownOwner:owner,date,role:role(part),header:part,unit:unit(part),table:false,weather,climate,forecast,source,userGiven,explicitDate:!!lineDate.month}));
+    for(const part of line.split(/;\s*|,(?=\s*[A-Za-z])|\.(?=\s+[A-Z])/))out.push(...values(part,{subject,item,knownOwner:owner,date,role:role(part),header:part,unit:unit(part),table:false,weather,climate,forecast,asked,source,userGiven,explicitDate:!!lineDate.month}));
     // 2026-11-10: "picking up January 23, 2027 at 5:00 PM and returning January 26, 2027 at 7:00 AM" gave
     // both times the first date, so the user's own 7:00 AM return was shown as not confirmed. On a line
     // with several dates, a time belongs to the date written last before it. Times only: a price after
@@ -393,8 +397,24 @@ function valueMatches(a,b) {
 // reported as "not confirmed" and sent back for ten minutes: the label was read as the owner although the
 // line names the company the source gives $40 to. A line that names the source's owner is about that owner.
 const namesOwner=(claim,fact)=>{const line=words(claim.header||'');return ownerWords(fact.subject).some(w=>line.includes(w));};
+// 2026-12-24: "Chance of rain: 26%" was read as a place called "Chance of rain", and "EPSS 99.999%" under a CVE as another
+// owner, so right values straight from a tool's own line were sent back. A label whose words all stand in the part of the
+// source line that holds the value names a field; so does a source label right beside the value in the answer. Only that part
+// counts: in "Budget $27 a day, Dollar $30 a day" the label Dollar still doesn't get Budget's $27.
+// "Springfield, FL" asked, "Weather for Springfield, Missouri" read: the same town name, another state.
+const stateIn=s=>{const t=String(s||'').match(/,\s*([A-Z]{2}|[A-Z][a-z]+(?: [A-Z][a-z]+)?)\b/)?.[1]||'';return STATES[t]||Object.values(STATES).find(x=>x===t)||'';};
+const otherState=(a,b)=>!!a.asked&&!!stateIn(b.subject)&&stateIn(b.subject)!==a.asked;
+const partWith=(text,raw)=>{const n=String(raw).match(/\d[\d,.]*/)?.[0]||String(raw);return String(text||'').split(/[;|]|,(?!\d)|\s(?:and|vs\.?|versus|than|but|while)\s/i).find(p=>p.includes(n))||'';};
+const escaped=s=>String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+function fieldLabel(a,b) {
+  const label=ownerWords(a.subject),part=words(partWith(b.fragment,b.raw));
+  if(label.length&&label.every(w=>part.includes(w)))return !otherState(a,b);
+  const name=String(b.subject||'').trim();if(name.length<2)return false;
+  const text=String(a.context||'').replace(/[*_`]/g,''),raw=escaped(String(a.raw).replace(/[*_`]/g,''));
+  return new RegExp(`(?<!\\w)${escaped(name)}\\W{0,4}${raw}|${raw}\\W{0,4}${escaped(name)}(?!\\w)`,'i').test(text);
+}
 function compatible(a,b) {
-  if(a.knownOwner&&b.knownOwner&&!subjectMatches(a.subject,b.subject)&&!namesOwner(a,b)&&!itemMatches(a,b))return false;
+  if(a.knownOwner&&b.knownOwner&&!subjectMatches(a.subject,b.subject)&&!namesOwner(a,b)&&!itemMatches(a,b)&&!fieldLabel(a,b))return false;
   // 2026-11-10: a car is "returned" at its "drop-off" time: one moment under two names.
   const flightReturn=f=>f.role==='return'&&/\b(?:return|inbound)\s+flight[^.;,\n]{0,30}$/i.test(String(f.fragment||'').split(f.raw)[0]);
   const alike=(x,y)=>[x,y].every(r=>['base','total'].includes(r))||(a.type==='time'&&[x,y].every(r=>['return','dropoff'].includes(r))&&!flightReturn(a)&&!flightReturn(b));

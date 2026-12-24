@@ -515,7 +515,7 @@ async function similar(q) {
 
 async function githubIssues(q) {
   const hdrs = { ...UA, accept: 'application/vnd.github+json' };
-  const j = await getJson(`https://api.github.com/search/issues?q=${encodeURIComponent(q.trim())}&per_page=6&sort=reactions`, 'GitHub Issues', hdrs);
+  const j = await getJson(`https://api.github.com/search/issues?q=${encodeURIComponent(q.trim())}&per_page=6`, 'GitHub Issues', hdrs);
   const items = j?.items || [];
   if (!items.length) return `GitHub Issues/PRs returned no results for "${q}".`;
   return items.map((it, i) => {
@@ -618,11 +618,15 @@ async function courtlistener(q) {
   }
   // Public zero-key fallback: US Federal Register API (rules/notices/legal docs) + Wikipedia case law summaries.
   const fr = await getJson(`https://www.federalregister.gov/api/v1/documents.json?conditions%5Bterm%5D=${encodeURIComponent(clean)}&per_page=4`, 'Federal Register').catch(() => { /* federal register fallback optional */ return null; });
-  const docs = fr?.results || [];
+  // Only documents about the question: "fair use training data" gave railroad brake training rules (2026-12-24).
+  const words = [...new Set(clean.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) || [])];
+  const docs = (fr?.results || []).filter((d) => { const t = `${d.title} ${d.abstract || ''}`.toLowerCase(); return words.filter((w) => t.includes(w)).length >= Math.max(1, words.length * 0.7); });
+  const closed = 'Court opinions were NOT searched: CourtListener now needs a free API key (COURTLISTENER_API_KEY). For cases, use web_search with the case name or the question plus "court opinion".';
   if (docs.length) {
-    return `US Federal Register legal/regulatory records for "${q}":\n` + docs.map((d, i) => `${i + 1}. ${d.title} (${d.type || 'Notice'}, ${d.publication_date || '?'})\n   ${d.html_url}\n   ${cut(d.abstract || '', 220)}`).join('\n');
+    return `${closed}\nUS Federal Register rules and notices (not court cases) for "${q}":\n` + docs.map((d, i) => `${i + 1}. ${d.title} (${d.type || 'Notice'}, ${d.publication_date || '?'})\n   ${d.html_url}\n   ${cut(d.abstract || '', 220)}`).join('\n');
   }
-  return wiki(`${clean} court case`);
+  const page = await wiki(`${clean} court case`).catch(() => ''); // optional extra
+  return page ? `${closed}\nWikipedia's closest page:\n${page}` : closed;
 }
 
 async function pubmed(q) {

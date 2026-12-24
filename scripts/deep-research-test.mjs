@@ -487,6 +487,18 @@ try {
     lookup({ kind: 'unpaywall', query: '10.1234/test.doi' }),
     lookup({ kind: 'osm', query: 'Golden Gate Bridge' }),
   ]);
+  { // 2026-12-24: "vulkan crash" gave the most talked-about issues; a fair use question gave railroad brake rules as case law.
+    const real = globalThis.fetch; let issues = '';
+    globalThis.fetch = async (u, o) => { u = String(u);
+      if (/search\/issues/.test(u)) issues = u;
+      if (/courtlistener/.test(u)) return new Response('{"detail":"no key"}', { status: 401 });
+      if (/federalregister/.test(u)) return Response.json({ results: [{ title: 'Refresher Training on Brake Systems', type: 'Rule', publication_date: '2026-08-31', abstract: 'Railroads may use a simulation.', html_url: 'https://fr.example/1' }, { title: 'Copyright: Fair Use of Training Data', type: 'Notice', publication_date: '2026-05-01', abstract: 'Inquiry.', html_url: 'https://fr.example/2' }] });
+      return real(u, o); };
+    await lookup({ kind: 'github_issues', query: 'vulkan crash' });
+    const law = await lookup({ kind: 'courtlistener', query: 'fair use training data' }); globalThis.fetch = real;
+    check('github_issues: the best match first', /search\/issues\?q=vulkan/.test(issues) && !/sort=/.test(issues), issues);
+    check('courtlistener without a key says no case was searched, and shows only rules about the question', /Court opinions were NOT searched/.test(law) && /not court cases/.test(law) && /Fair Use of Training Data/.test(law) && !/Brake/.test(law), law);
+  }
   check('8 new lookup silos return structured official outputs',
     /org\/proj#421/.test(ghIss)
     && /dev\.bsky\.social/.test(bskyOut)

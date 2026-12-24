@@ -140,6 +140,17 @@ check('site: the status and redirect it was given', /^https:\/\/school\.edu\/ an
   const nvdQuery = async (url) => (/keywordSearch=fortigate/.test(url) ? { totalResults: 2, vulnerabilities: [
     { cve: { id: 'CVE-2023-0001', published: '2023-05-01T00:00:00', descriptions: [{ lang: 'en', value: 'Older flaw.' }] } },
     { cve: { id: 'CVE-2024-3400', published: '2024-04-12T00:00:00', metrics: { cvssMetricV31: [{ cvssData: { baseScore: 10, baseSeverity: 'CRITICAL' } }] }, descriptions: [{ lang: 'en', value: 'Command injection.' }] } }] } : fetchJson(url));
+  { // NVD gives the oldest first, 20 to a page: the newest of 50 are on the last page (ServiceNow, 2026-12-24).
+    const all = Array.from({ length: 50 }, (_, i) => ({ cve: { id: `CVE-20${String(i + 10).padStart(2, '0')}-1111`, published: `20${String(i + 10).padStart(2, '0')}-01-01T00:00:00`, descriptions: [{ lang: 'en', value: 'Flaw.' }] } }));
+    const kev = { vulnerabilities: [{ cveID: 'CVE-2059-1111', vendorProject: 'Acme', product: 'Now Platform', vulnerabilityName: 'Acme Now Platform Injection', dateAdded: '2059-01-05' }, { cveID: 'CVE-2050-7', vendorProject: 'Other', product: 'Thing', vulnerabilityName: 'Other Thing Flaw', dateAdded: '2059-02-01' }] };
+    const paged = (broken) => async (url) => { if (/known_exploited/.test(url)) return kev; const at = Number(url.match(/startIndex=(\d+)/)?.[1] || 0); if (at && broken) throw new Error('NVD answered 503.'); return { totalResults: 50, vulnerabilities: all.slice(at, at + 20) }; };
+    resetKevCache(); const good = await security({ action: 'cve', query: 'acme' }, { fetchJson: paged(false) });
+    check('cve query: the newest of many are really the newest', /the 10 newest/.test(good) && /CVE-2059-1111 \(2059-01-01\)/.test(good) && /CVE-2050-1111/.test(good) && !/CVE-2049-1111|CVE-2010/.test(good), good);
+    check('cve query: what CISA lists as exploited for that vendor comes first, no other vendor\'s', good.indexOf('Exploited in the wild') > 0 && good.indexOf('added 2059-01-05') < good.indexOf('From NVD') && !/Other Thing/.test(good), good);
+    resetKevCache(); const half = await security({ action: 'cve', query: 'acme' }, { fetchJson: paged(true) });
+    check('cve query: when the last page fails, the old ones are not called the newest', /of the OLDEST/.test(half) && !/\d newest/.test(half), half);
+    resetKevCache();
+  }
   const list = await security({ action: 'cve', query: 'fortigate' }, { fetchJson: nvdQuery });
   check('cve query: newest first, with score and the KEV mark', /^2 NVD CVEs match "fortigate"/.test(list) && list.indexOf('CVE-2024-3400') < list.indexOf('CVE-2023-0001') && /CVE-2024-3400 \(2024-04-12\) 10 CRITICAL · EXPLOITED \(CISA KEV\): Command injection\./.test(list) && /CVE-2023-0001 \(2023-05-01\) unscored: Older flaw\./.test(list), list);
 }

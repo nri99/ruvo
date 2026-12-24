@@ -113,12 +113,24 @@ async function cveLookup({ id, query }, fetchJson, fetchBuffer = fetchBufferLive
   }
   const words = String(query || '').trim();
   if (!words) throw new Error('Give id (a CVE id like CVE-2024-3400) or query (a product or words, e.g. "fortinet fortigate ssl vpn").');
-  const nvd = await fetchJson(`https://services.nvd.nist.gov/rest/json/cves/2.0?keywordSearch=${encodeURIComponent(words)}&resultsPerPage=20`, 'NVD');
+  // NVD lists the oldest first, so the newest are on the last page: for "ServiceNow" the first page ended in 2024 and was
+  // called the newest, in a week with an exploited one (2026-12-24).
+  const search = `https://services.nvd.nist.gov/rest/json/cves/2.0?keywordSearch=${encodeURIComponent(words)}&resultsPerPage=20`;
+  let nvd = await fetchJson(search, 'NVD'), newest = true;
+  if (nvd?.totalResults > 20) {
+    const last = await fetchJson(`${search}&startIndex=${nvd.totalResults - 20}`, 'NVD').catch(() => null); // said in the heading below
+    if (last?.vulnerabilities?.length) nvd = last; else newest = false;
+  }
   const list = (nvd?.vulnerabilities || []).map((v) => v.cve).sort((a, b) => String(b.published).localeCompare(String(a.published))).slice(0, 10);
-  if (!list.length) return `NVD has no CVEs matching "${words}".`;
   const kev = await kevList(fetchJson).catch(() => []);
-  return [`${nvd.totalResults} NVD CVE${nvd.totalResults === 1 ? '' : 's'} match "${words}"${nvd.totalResults > list.length ? `; the ${list.length} newest of the first ${Math.min(20, nvd.totalResults)}` : ''} (open one with id for EPSS and details):`,
+  // CISA's list of what is being exploited, by vendor and product: NVD's text may not have the words.
+  const asked = words.toLowerCase().split(/\s+/), hot = kev.filter((k) => { const t = `${k.vendorProject} ${k.product} ${k.vulnerabilityName}`.toLowerCase(); return asked.every((w) => t.includes(w)); })
+    .sort((a, b) => String(b.dateAdded).localeCompare(String(a.dateAdded)));
+  const exploited = hot.length ? [`Exploited in the wild (CISA KEV), ${hot.length > 5 ? `the 5 latest of ${hot.length}` : `${hot.length} in all`}:`, ...hot.slice(0, 5).map((k) => `- ${k.cveID} (added ${k.dateAdded}): ${cut(k.vulnerabilityName, 120)}`)] : [];
+  if (!list.length) return [`NVD has no CVEs matching "${words}".`, ...exploited].join('\n');
+  return [`${nvd.totalResults} NVD CVE${nvd.totalResults === 1 ? '' : 's'} match "${words}"${nvd.totalResults > list.length ? `; ${newest ? `the ${list.length} newest` : `${list.length} of the OLDEST (the page with the newest could not be read: try again)`}` : ''} (open one with id for EPSS and details):`,
     `COUNTS: MATCHES NOT SHOWN=${Math.max(0,nvd.totalResults-list.length)}`,
+    ...exploited, ...(exploited.length ? ['From NVD:'] : []),
     ...list.map((c) => {
       const m = c.metrics || {};
       const s = [...(m.cvssMetricV40 || []), ...(m.cvssMetricV31 || []), ...(m.cvssMetricV30 || [])][0]?.cvssData;

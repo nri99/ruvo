@@ -17,6 +17,8 @@ release is tagged in git (`git tag -l`); the running version shows at the bottom
   other names and leaves out listings that name another place.
 - **Day trips check holiday hours** and name the places to call first; **trip plans** no longer leave out a long sight that fits.
 - **SEC filings:** a company's name or ticker gives its latest annual, quarterly and current reports.
+- **Vulnerability search by product shows the newest ones** (it stopped at the oldest page), with what CISA lists as exploited first.
+- **GitHub issues** by best match; **court cases** say when they could not be searched (CourtListener now needs a key).
 - **Email defenses:** a domain whose DKIM keys are revoked is no longer reported as having DKIM.
 - **Holidays** are named on their own day, with the day off beside it when they fall on a weekend; **paper searches** give the
   best match first; a **news** headline is listed once.

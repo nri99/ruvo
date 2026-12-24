@@ -2128,7 +2128,7 @@ export function parseFeedXml(xml = '') {
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
     .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
     .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
-    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&nbsp;/g, ' ')
     .replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   const feedTitle = decode(s.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || 'Feed');
   const entries = [...s.matchAll(/<(?:item|entry)\b[^>]*>([\s\S]*?)<\/(?:item|entry)>/gi)].slice(0, 30);
@@ -2139,7 +2139,8 @@ export function parseFeedXml(xml = '') {
     const link = decode(b.match(/<link[^>]*href=["']([^"']+)["'][^>]*\/?>/i)?.[1] || b.match(/<link[^>]*>([\s\S]*?)<\/link>/i)?.[1] || '');
     const date = decode(b.match(/<(?:pubDate|published|updated|dc:date)[^>]*>([\s\S]*?)<\/(?:pubDate|published|updated|dc:date)>/i)?.[1] || '').slice(0, 25);
     const desc = decode(b.match(/<(?:description|summary|content)[^>]*>([\s\S]*?)<\/(?:description|summary|content)>/i)?.[1] || '').slice(0, 180);
-    return `${i + 1}. ${title}${date ? ` (${date})` : ''}${link ? ` — ${link}` : ''}${desc ? `\n   ${desc}` : ''}`;
+    const bare = (v) => v.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''); // Google News repeats the headline as the description
+    return `${i + 1}. ${title}${date ? ` (${date})` : ''}${link ? ` — ${link}` : ''}${desc && !bare(title).includes(bare(desc)) ? `\n   ${desc}` : ''}`;
   });
   return { title: feedTitle, text: rows.join('\n') };
 }

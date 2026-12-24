@@ -56,6 +56,14 @@ check('late fee: on time is not late', /not late/.test(lateFee({ amount: 1450, l
   // unnoticed). Common names ("dollars", "euros") are mapped to codes since 2026-11-19 (arg-aliases-test).
   check('convert: an unknown name to EUR is refused with how to say it', await fails(moneyMath, { action: 'convert', amount: 10, from: 'doubloons', to: 'EUR' }, /3-letter currency codes/));
   check('convert: USD to an unknown name is refused too', await fails(moneyMath, { action: 'convert', amount: 10, from: 'USD', to: 'gold coins' }, /3-letter currency codes/));
+  { // By a calendar, December 25, 2027 and June 19, 2027 are Saturdays and July 4, 2027 is a Sunday; the service gives the day off.
+    const { holidayRows } = await import('../server/datetools.js'), h = (date, name, more = {}) => ({ date, name, localName: name, counties: null, ...more });
+    const list = [h('2027-06-18', 'Juneteenth National Independence Day'), h('2027-07-05', 'Independence Day'), h('2027-09-06', 'Labour Day', { localName: 'Labor Day' }), h('2027-10-11', 'Some State Day', { counties: ['US-AL'] }), h('2027-12-24', 'Christmas Day')];
+    const us = holidayRows(list, 'US', 2027).join('\n');
+    check('holidays: the day itself, with the day off beside it', /- Sat, December 25, 2027: Christmas Day \(falls on a weekend; the day off is Fri, December 24, 2027\)/.test(us) && /Sun, July 4, 2027: Independence Day .*Mon, July 5/.test(us) && /Sat, June 19, 2027: Juneteenth.*Fri, June 18/.test(us) && /Mon, September 6, 2027: Labor Day$/m.test(us) && !/Some State/.test(us), us);
+    check('holidays: a date that is the day itself has no note, another country is left as given', !/day off/.test(holidayRows([h('2026-12-25', 'Christmas Day')], 'US', 2026).join()) && holidayRows([h('2027-12-27', 'Christmas Day')], 'GB', 2027).join() === '- Mon, December 27, 2027: Christmas Day');
+    check('holidays: "after" counts from the day itself', holidayRows(list, 'US', 2027, new Date(2027, 11, 25)).length === 1);
+  }
   check('holidays 2027: MLK Jan 18, Memorial Day May 31, Thanksgiving Nov 25', (await has(dateMath, { action: 'holidays', year: 2027 }, 'January 18, 2027', 'May 31, 2027', 'November 25, 2027')) === true);
 }
 
@@ -121,6 +129,7 @@ check('late fee: on time is not late', /not late/.test(lateFee({ amount: 1450, l
     globalThis.fetch = realFetch;
   }
 }
+
 
 { // Product recalls before a resale (2026-12-24): made-up answers in the agency's own form.
   const { productRecalls } = await import('../server/lookup.js');

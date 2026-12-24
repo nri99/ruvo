@@ -346,6 +346,9 @@ try {
 
   const newsOut = await lookup({ kind: 'news', query: 'AI Protocol' });
   const oaOut = await lookup({ kind: 'openalex', query: 'attention transformer' });
+  { const real = globalThis.fetch; let url = ''; globalThis.fetch = async (u, o) => { if (/openalex/.test(u)) url = String(u); return real(u, o); };
+    await lookup({ kind: 'openalex', query: 'attention transformer' }); globalThis.fetch = real;
+    check('openalex: the best match first, not the most cited work that mentions a word', /search=attention/.test(url) && !/cited_by_count/.test(url), url); }
   const seOut = await lookup({ kind: 'stackexchange', query: 'async queue' });
   const secOut = await lookup({ kind: 'sec', query: 'ACME' });
   { // A company's own latest filings, not old attachments (2026-12-24).

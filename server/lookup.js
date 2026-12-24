@@ -214,11 +214,11 @@ async function news(q) {
   const xml = await getText(`https://news.google.com/rss/search?q=${encodeURIComponent(q.trim())}&hl=en-US&gl=US&ceid=US:en`, 'Google News');
   const feed = parseFeedXml(xml || '');
   if (!feed?.text) return `Google News RSS returned no stories for "${q}".`;
-  return `${feed.title}:\n${feed.text.split('\n').slice(0, 16).join('\n')}`;
+  return `${feed.title}:\n${feed.text.split(/\n(?=\d+\. )/).slice(0, 8).join('\n')}`;
 }
 
 async function openalex(q) {
-  const j = await getJson(`https://api.openalex.org/works?search=${encodeURIComponent(q.trim())}&per-page=5&sort=cited_by_count:desc`, 'OpenAlex');
+  const j = await getJson(`https://api.openalex.org/works?search=${encodeURIComponent(q.trim())}&per-page=5`, 'OpenAlex'); // best match first: by citations, "retrieval augmented generation" gave SciPy and GPT-3 (2026-12-24)
   const works = j?.results || [];
   if (!works.length) return `OpenAlex has no works matching "${q}".`;
   return works.map((w, i) => {

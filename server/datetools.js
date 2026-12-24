@@ -124,6 +124,17 @@ export function dateMath(a) {
   throw new Error('action must be add, between, occurrences, holidays or time_in.');
 }
 
+// The service gives the weekday off when a US holiday falls on a weekend: Christmas 2027 was listed as December 24 and
+// nothing said so (2026-12-24). The day itself is named, with the day off beside it.
+const US_FIXED = [[/^new year/i, 0, 1], [/^juneteenth/i, 5, 19], [/^independence day/i, 6, 4], [/^veterans day/i, 10, 11], [/^christmas day/i, 11, 25]];
+export function holidayRows(list, country, year, from = null) {
+  return list.filter((h) => !h.counties).map((h) => { // nationwide only
+    const off = parse(h.date, 'date'), fixed = country === 'US' && US_FIXED.find(([re]) => re.test(h.name));
+    const day = fixed ? new Date(year, fixed[1], fixed[2]) : off;
+    const name = country === 'US' ? h.localName || h.name : `${h.name}${h.localName && h.localName !== h.name ? ` (${h.localName})` : ''}`;
+    return { day, text: `- ${show(day)}: ${name}${+day !== +off ? ` (falls on a weekend; the day off is ${show(off)})` : ''}` };
+  }).filter((h) => !from || h.day >= from).sort((x, y) => x.day - y.day).map((h) => h.text);
+}
 // Public holidays (Nager.Date: free, no key; only the year and country code are sent).
 async function holidays(a) {
   const year = Number(a.year) || new Date().getFullYear();
@@ -134,8 +145,8 @@ async function holidays(a) {
   if (!res.ok) throw new Error(`The holiday service answered ${res.status}.`);
   const list = await res.json();
   const from = a.after ? parse(a.after, 'after') : null;
-  const rows = list.filter((h) => !from || parse(h.date, 'date') >= from).filter((h) => !h.counties); // nationwide only
-  return `Public holidays in ${country}, ${year}${from ? ` from ${show(from)}` : ''} (nationwide; some are bank or government holidays only, and employers may differ):\n${rows.map((h) => `- ${show(parse(h.date, 'date'))}: ${h.name}${h.localName && h.localName !== h.name ? ` (${h.localName})` : ''}`).join('\n') || '- none'}`;
+  const rows = holidayRows(list, country, year, from);
+  return `Public holidays in ${country}, ${year}${from ? ` from ${show(from)}` : ''} (nationwide; some are bank or government holidays only, and employers may differ):\n${rows.join('\n') || '- none'}`;
 }
 
 // The time now in a city, and the difference from this computer's time.

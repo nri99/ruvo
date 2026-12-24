@@ -54,6 +54,11 @@ check('needsJsBrowser flags JS-required shells, not real pages',
   check('parseFeedXml parses RSS feeds cleanly',
     rss?.title === 'Tech Feed' && rss.text.includes('1. New Release') && rss.text.includes('https://example.com/1'),
     JSON.stringify(rss));
+  { // Google News gives the headline again as its description (2026-12-24).
+    const item = (t, d) => `<item><title>${t}</title><link>https://example.com/n</link><description>${d}</description></item>`;
+    const f = parseFeedXml(`<rss><channel><title>News</title>${item('CISA adds four flaws - Crypto Briefing', '&lt;a href="x"&gt;CISA adds four flaws&lt;/a&gt;&amp;nbsp;&amp;nbsp;&lt;font&gt;Crypto Briefing&lt;/font&gt;')}${item('New Release', 'New Release fixes 3 bugs')}</channel></rss>`).text;
+    check('a description that only repeats the headline is left out, one that says more stays', (f.match(/CISA adds/g) || []).length === 1 && !/nbsp/.test(f) && /\n {3}New Release fixes 3 bugs/.test(f), f);
+  }
   const atom = parseFeedXml('<feed><title>Releases</title><entry><title>v1.2.0</title><link href="https://example.com/v1.2.0"/><updated>2026-11-27</updated><summary>Bug fixes</summary></entry></feed>');
   check('parseFeedXml parses Atom feeds cleanly',
     atom?.title === 'Releases' && atom.text.includes('1. v1.2.0') && atom.text.includes('https://example.com/v1.2.0'),

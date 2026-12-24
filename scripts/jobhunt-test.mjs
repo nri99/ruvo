@@ -274,6 +274,21 @@ if (process.argv.includes('--live')) {
   const town = { x: [{ title: 'Help Desk Technician', company: 'A', location: 'Columbus, OH', url: 'https://a.example/1', desc: 'x'.repeat(300) }, { title: 'Help Desk Technician', company: 'B', location: 'Dallas, TX', url: 'https://b.example/1', desc: 'x'.repeat(300) }, { title: 'Help Desk Technician', company: 'C', location: 'not confirmed (found searching Columbus OH; open the link)', url: 'https://c.example/1', source: 'Web (hiring sites)', desc: 'x'.repeat(300) }] };
   const near = await searchJobs({ query: 'help desk', level: 'entry', location: 'Columbus OH', recorded: town });
   check('town search: Columbus jobs and the ones found searching Columbus, not Dallas', near.jobs.map((j) => j.company).sort().join() === 'A,C');
+  { // One company's 43 MB list held every job search up for 20 seconds (2026-12-24).
+    const { withoutStragglers } = await import('../server/jobs.js'), later = (ms, v) => (signal) => new Promise((ok, no) => { let going = true; const t = setTimeout(() => { going = false; ok(v); }, ms); signal.addEventListener('abort', () => { if (!going) return; clearTimeout(t); stopped++; no(new Error('stopped')); }); });
+    let stopped = 0; const t0 = Date.now(), quick = Array.from({ length: 19 }, (_, i) => later(5, [i]));
+    const cut = await withoutStragglers([later(8000, ['slow']), ...quick], { graceMs: 150 }), took = Date.now() - t0;
+    check('one very slow board is stopped and counted, the others are all kept', cut.late === 1 && stopped === 1 && cut.done.length === 19 && took < 4000, JSON.stringify({ late: cut.late, stopped, n: cut.done.length, took }));
+    const near = await withoutStragglers([later(120, ['near']), ...quick], { graceMs: 5000 });
+    check('a board only a little slower is waited for', near.late === 0 && near.done.length === 20 && near.done.flat().includes('near'));
+    const bad = await withoutStragglers([async () => { throw new Error('404'); }, ...quick], { graceMs: 150 });
+    check('a board that fails is no slow one', bad.late === 0 && bad.done.length === 19);
+    const half = await withoutStragglers([later(300, ['a']), later(300, ['b']), later(5, ['c'])], { graceMs: 10 });
+    check('while more than a tenth are still out, nobody is stopped', half.late === 0 && half.done.length === 3);
+    check('no boards at all is an empty answer', (await withoutStragglers([])).done.length === 0);
+    const { counts } = await searchJobs({ query: 'help desk technician', location: 'remote', recorded: { boards: [] } });
+    check('the count of a feed reads as before', counts.join() === 'boards 0', counts.join());
+  }
   { // One town: the same work under another name counts, after the title asked for; a listing naming another place doesn't (2026-12-24).
     const d = 'x'.repeat(300), web = (title, company, location) => ({ title, company, location, url: `https://${company.toLowerCase()}.example/1`, source: 'Web (hiring sites)', desc: d });
     const jobs = { x: [web('Technology Support Technician', 'College', 'not confirmed (found searching Springfield, IL; open the link)'), web('Help Desk Technician', 'Named', 'Springfield, IL (from the listing)'), web('Help Desk Technician', 'Far', 'Charlotte, North Carolina (from the listing)'), web('HVAC Support Technician', 'Hvac', 'Springfield, IL (from the listing)'), web('IT Support Specialist', 'Wfh', 'Remote (from the listing)')] };

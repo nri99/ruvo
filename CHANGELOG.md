@@ -13,6 +13,7 @@ release is tagged in git (`git tag -l`); the running version shows at the bottom
 - **Resale:** only the model asked for, nothing already sold, and an auction's opening bid is no price. A cost named in other
   words is counted or refused, never dropped.
 - **Product recalls** (US CPSC) in lookup, for any product and not only cars.
+- **Faster job searches:** one company's very slow job list no longer holds up the whole search (20 seconds down to about 5 for the boards).
 - **Search** drops results that have none of the words you asked for. **A job search in one town** takes the same work under
   other names and leaves out listings that name another place.
 - **Day trips check holiday hours** and name the places to call first; **trip plans** no longer leave out a long sight that fits.

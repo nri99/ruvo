@@ -25,12 +25,12 @@ const deadCache = new Map(); // url -> { at, status }
 // Tests load recorded raw feed responses here, so each feed's reading is tested on its real format.
 export const primeCache = (url, data) => { deadCache.delete(url); cache.set(url, { at: Date.now(), data }); };
 export const clearDeadCache = () => deadCache.clear();
-async function getJson(url, ttl = 3 * 3600 * 1000) {
+async function getJson(url, ttl = 3 * 3600 * 1000, signal = null) {
   const hit = cache.get(url);
   if (hit && Date.now() - hit.at < ttl) return hit.data;
   const dead = deadCache.get(url);
   if (dead && Date.now() - dead.at < ttl) throw Object.assign(new Error(`${dead.status}`), { status: dead.status, cached: true });
-  const res = await fetch(url, { headers: { 'user-agent': UA, accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
+  const res = await fetch(url, { headers: { 'user-agent': UA, accept: 'application/json' }, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000) });
   if (!res.ok) {
     if (res.status === 404 || res.status === 410) deadCache.set(url, { at: Date.now(), status: res.status });
     throw Object.assign(new Error(`${res.status}`), { status: res.status });
@@ -38,6 +38,18 @@ async function getJson(url, ttl = 3 * 3600 * 1000) {
   const data = await res.json();
   cache.set(url, { at: Date.now(), data });
   return data;
+}
+// Many small requests at once, without waiting for the last few: when 90% have answered, the rest get `graceMs` more and are
+// then stopped and counted. One company's 43 MB list held every job search up for its whole 20-second limit (2026-12-24).
+export async function withoutStragglers(asks, { share = 0.9, graceMs = 3000 } = {}) {
+  const stop = new AbortController(), done = []; let left = asks.length, late = 0, timer = null, finish;
+  if (!left) return { done, late };
+  const over = new Promise((r) => { finish = r; });
+  asks.forEach((ask, i) => Promise.resolve().then(() => ask(stop.signal)).then((v) => { done[i] = v; }, () => { /* a board that is gone or fails has no jobs */ }).finally(() => {
+    if (!--left) finish(); else if (!timer && left <= asks.length * (1 - share)) timer = setTimeout(() => { late = left; finish(); stop.abort(); }, graceMs);
+  }));
+  await over; clearTimeout(timer);
+  return { done: done.filter((x) => x !== undefined), late };
 }
 // The same for a list that is asked for with a form (Workday).
 async function postJson(url, body, ttl = 3 * 3600 * 1000) {
@@ -176,12 +188,13 @@ const sources = {
     const gh = [...new Set([...GREENHOUSE, ...GREENHOUSE_IT, ...knownBoards('greenhouse'), ...q.companies])];
     const ash = [...new Set([...ASHBY, ...knownBoards('ashby'), ...q.companies])];
     const lv = [...new Set([...LEVER, ...knownBoards('lever'), ...q.companies])];
-    const results = await Promise.allSettled([
-      ...gh.map(async (c) => (await getJson(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(c)}/jobs`)).jobs.map((j) => ({ title: j.title, company: c, location: j.location?.name || '', url: j.absolute_url, posted: String(j.updated_at || '').slice(0, 10), source: 'Greenhouse', remote: /remote/i.test(j.location?.name || ''), gh: `${c}/jobs/${j.id}` }))),
-      ...lv.map(async (c) => (await getJson(`https://api.lever.co/v0/postings/${encodeURIComponent(c)}?mode=json`)).map((j) => ({ title: j.text, company: c, location: j.categories?.location || '', url: j.hostedUrl, posted: j.createdAt ? new Date(j.createdAt).toISOString().slice(0, 10) : '', source: 'Lever', remote: /remote/i.test(`${j.categories?.location} ${j.workplaceType}`), desc: [j.descriptionPlain, ...(j.lists || []).map((l) => `${l.text}\n${l.content}`), j.additionalPlain].join('\n') }))),
-      ...ash.map(async (c) => (await getJson(`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(c)}`)).jobs.filter((j) => j.isListed !== false).map((j) => ({ title: j.title, company: c, location: [j.location, ...(j.secondaryLocations || []).map((l) => l.location)].filter(Boolean).join('; '), url: j.jobUrl, posted: String(j.publishedAt || '').slice(0, 10), source: 'Ashby', remote: !!j.isRemote || /remote/i.test(`${j.location} ${j.workplaceType}`), desc: j.descriptionPlain || '' }))),
-    ]);
-    return results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+    const asks = [
+      ...gh.map((c) => async (signal) => (await getJson(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(c)}/jobs`, undefined, signal)).jobs.map((j) => ({ title: j.title, company: c, location: j.location?.name || '', url: j.absolute_url, posted: String(j.updated_at || '').slice(0, 10), source: 'Greenhouse', remote: /remote/i.test(j.location?.name || ''), gh: `${c}/jobs/${j.id}` }))),
+      ...lv.map((c) => async (signal) => (await getJson(`https://api.lever.co/v0/postings/${encodeURIComponent(c)}?mode=json`, undefined, signal)).map((j) => ({ title: j.text, company: c, location: j.categories?.location || '', url: j.hostedUrl, posted: j.createdAt ? new Date(j.createdAt).toISOString().slice(0, 10) : '', source: 'Lever', remote: /remote/i.test(`${j.categories?.location} ${j.workplaceType}`), desc: [j.descriptionPlain, ...(j.lists || []).map((l) => `${l.text}\n${l.content}`), j.additionalPlain].join('\n') }))),
+      ...ash.map((c) => async (signal) => (await getJson(`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(c)}`, undefined, signal)).jobs.filter((j) => j.isListed !== false).map((j) => ({ title: j.title, company: c, location: [j.location, ...(j.secondaryLocations || []).map((l) => l.location)].filter(Boolean).join('; '), url: j.jobUrl, posted: String(j.publishedAt || '').slice(0, 10), source: 'Ashby', remote: !!j.isRemote || /remote/i.test(`${j.location} ${j.workplaceType}`), desc: j.descriptionPlain || '' }))),
+    ];
+    const { done, late } = await withoutStragglers(asks);
+    return Object.assign(done.flat(), { late });
   },
 };
 
@@ -282,9 +295,9 @@ export async function searchJobs({ query = '', level = 'entry', location = '', c
   const settled = await Promise.allSettled(Object.entries(from).map(async ([name, fn]) => {
     const r = recorded ? { value: await fn(q) } : await fromSource(`jobs:${name}`, () => fn(q));
     if (r.error) throw new Error(r.error);
-    return { name, jobs: r.value, skipped: r.skipped };
+    return { name, jobs: r.value, skipped: r.skipped, late: r.value?.late };
   }));
-  const counts = settled.map((r) => (r.status === 'fulfilled' ? `${r.value.name} ${r.value.skipped ? 'resting (failing lately)' : r.value.jobs.length}` : `${Object.keys(from)[settled.indexOf(r)]} failed`));
+  const counts = settled.map((r) => (r.status === 'fulfilled' ? `${r.value.name} ${r.value.skipped ? 'resting (failing lately)' : r.value.jobs.length}${r.value.late ? ` (${r.value.late} too slow, left out)` : ''}` : `${Object.keys(from)[settled.indexOf(r)]} failed`));
   let jobs = settled.flatMap((r) => (r.status === 'fulfilled' ? r.value.jobs : [])).filter((j) => j.title && j.url);
   if (!recorded) rememberBoards(jobs.map((j) => j.url));
   const has = (title, w) => new RegExp(`\\b${w.replace(/[+#]/g, '\\$&').replace(/s$/, '')}s?\\b`).test(title) || (w === 'cybersecurity' && /\b(cyber|security)\b/.test(title));

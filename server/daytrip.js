@@ -13,6 +13,54 @@ const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frid
 const pad = (n) => String(n).padStart(2, '0');
 export const clock = (min) => { const h = Math.floor(min / 60) % 24; const m = Math.round(min % 60); return `${((h + 11) % 12) + 1}:${pad(m)} ${h < 12 ? 'AM' : 'PM'}`; };
 
+// "off" or "10:00-17:00,19:00-22:00" -> [[open, close], ...] in minutes.
+const spansOf = (s) => (/off|closed/i.test(s) ? [] : [...s.matchAll(/(\d{1,2}):(\d\d)-(\d{1,2}):(\d\d)/g)].map((x) => {
+  const open = Number(x[1]) * 60 + Number(x[2]);
+  const close = Number(x[3]) * 60 + Number(x[4]);
+  return [open, close <= open ? close + 1440 : close]; // past midnight
+}));
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// Is it the nth (-1 = last) such weekday of its month?
+const isNth = (d, wd, n) => d.getDay() === wd && (n > 0 ? Math.ceil(d.getDate() / 7) === n : new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate() < 7);
+// The holiday a date is, or ''. Outside the US only the two kept nearly everywhere.
+export function holidayOn(d, us = true) {
+  const md = `${d.getMonth() + 1}-${d.getDate()}`, m = d.getMonth();
+  if (md === '1-1') return "New Year's Day";
+  if (md === '12-25') return 'Christmas Day';
+  if (!us) return '';
+  return { '6-19': 'Juneteenth', '7-4': 'Independence Day', '11-11': 'Veterans Day' }[md] || (m === 10 && isNth(d, 4, 4) ? 'Thanksgiving' : m === 0 && isNth(d, 1, 3) ? 'Martin Luther King Jr. Day'
+    : m === 1 && isNth(d, 1, 3) ? "Presidents' Day" : m === 4 && isNth(d, 1, -1) ? 'Memorial Day' : m === 8 && isNth(d, 1, 1) ? 'Labor Day' : m === 9 && isNth(d, 1, 2) ? 'Columbus Day' : '');
+}
+// The hours a listing gives for this very date: its holiday rule ("PH closed") or a dated one ("Dec 24-26 off",
+// "Nov Th[4] off"). undefined = it says nothing about it. A New Year's Day plan went to a museum listed "PH closed" (2026-12-24).
+export function hoursOn(text, d, holiday) {
+  let found;
+  for (const rule of String(text || '').replace(/"[^"]*"/g, ' ').split(/\s*;\s*/)) {
+    const m = rule.trim().match(/^(.*?)[\s:]*\b(off|closed|(?:\d{1,2}:\d\d-\d{1,2}:\d\d\+?,?\s*)+)$/i);
+    if (!m) continue;
+    const head = m[1].trim(), nth = head.match(/^([A-Z][a-z]{2}) (Mo|Tu|We|Th|Fr|Sa|Su)\[(-1|[1-5])\]$/);
+    let hit = !!holiday && /(^|,)\s*PH\b(?!\s*[+-])/.test(head);
+    if (nth) hit = MONTH_NAMES[d.getMonth()] === nth[1] && isNth(d, DAYS.indexOf(nth[2]), Number(nth[3]));
+    else if (/^[A-Z][a-z]{2} ?\d/.test(head)) {
+      const today = d.getMonth() * 100 + d.getDate();
+      let month = -1, read = true;
+      const parts = head.split(/\s*,\s*/).map((p) => {
+        const r = p.match(/^(?:([A-Z][a-z]{2}) ?)?(\d{1,2})(?:\s*-\s*(?:([A-Z][a-z]{2}) ?)?(\d{1,2}))?$/);
+        if (!r || (r[1] && !MONTH_NAMES.includes(r[1])) || (r[3] && !MONTH_NAMES.includes(r[3]))) { if (p !== 'PH') read = false; return false; }
+        if (r[1]) month = MONTH_NAMES.indexOf(r[1]);
+        const a = month * 100 + Number(r[2]);
+        if (r[3]) month = MONTH_NAMES.indexOf(r[3]);
+        const b = r[4] ? month * 100 + Number(r[4]) : a;
+        return a <= b ? today >= a && today <= b : today >= a || today <= b; // "Dec 24-Jan 2" runs over the new year
+      });
+      hit ||= read && parts.some(Boolean);
+    }
+    if (hit) found = spansOf(m[2]); // a later rule replaces an earlier one
+  }
+  return found;
+}
+
 // OpenStreetMap opening_hours -> for each weekday (0 = Sunday) a list of [open, close] in minutes, or null
 // when the text is a form this doesn't read (then the hours are shown as written and not checked).
 // Reads the common forms: "Mo-Su 09:00-17:00", "Tu-Sa 10:00-17:00; Su 12:00-17:00; Mo off",
@@ -45,12 +93,7 @@ export function parseHours(text) {
         for (let d = a, i = 0; i < 7; d = (d + 1) % 7, i++) { days.push(d); if (b === undefined || d === b) break; }
       }
     }
-    const spans = /off|closed/i.test(m[2]) ? [] : [...m[2].matchAll(/(\d{1,2}):(\d\d)-(\d{1,2}):(\d\d)/g)].map((x) => {
-      const open = Number(x[1]) * 60 + Number(x[2]);
-      let close = Number(x[3]) * 60 + Number(x[4]);
-      if (close <= open) close += 1440; // past midnight
-      return [open, close];
-    });
+    const spans = spansOf(m[2]);
     for (const d of days) week[d] = spans; // a later rule for the same day replaces an earlier one
   }
   return week;
@@ -196,6 +239,7 @@ async function nominatim(words, center, radiusMiles) {
   return answered ? out : null;
 }
 
+const isUS = (p, asked) => (p.country_code ? p.country_code === 'US' : /,\s*([A-Z]{2}|USA?)$/.test(String(asked).trim()));
 export async function dayTrip({ from, to, date, stops = 3, lunch = true, start = '8:00 AM', interests = '' }, deps = {}) {
   if (!to) throw new Error('Give to: the city or town for the day trip, e.g. "New Orleans, LA" (and from: where the user starts).');
   const ask = deps.overpass || overpass;
@@ -211,10 +255,10 @@ export async function dayTrip({ from, to, date, stops = 3, lunch = true, start =
     driveMin = Math.ceil(r.duration / 60 / 5) * 5;
     const hm = `${Math.floor(r.duration / 3600)} h ${Math.round((r.duration % 3600) / 60)} min`;
     driveLine = `Driving: ${Math.round(r.distance / 1609.344)} miles, about ${hm} each way (OSRM, no traffic; planned as ${Math.floor(driveMin / 60)} h ${driveMin % 60} min).`;
-    place = { latitude: b.latitude, longitude: b.longitude, name: b.label || b.name || to };
+    place = { latitude: b.latitude, longitude: b.longitude, name: b.label || b.name || to, us: isUS(b, to) };
   } else {
     const p = await (deps.findPlace || findPlace)(to);
-    place = { latitude: p.latitude, longitude: p.longitude, name: p.name };
+    place = { latitude: p.latitude, longitude: p.longitude, name: p.name, us: isUS(p, to) };
   }
   const center = { lat: place.latitude, lon: place.longitude };
   // All four Overpass servers were busy for a Denver plan (2026-11-06): the map's name index, then.
@@ -225,7 +269,10 @@ export async function dayTrip({ from, to, date, stops = 3, lunch = true, start =
   // went to Fort Barrancas and a lighthouse and never to Fort Pickens (2026-11-19 tool tour). Of two map entries with
   // the same name the better one is kept (sorted before de-duplicating; the first one seen was kept, a weak copy).
   const target = String(to).split(',')[0].trim().toLowerCase();
-  const sights = els.map((e) => stopFrom(e, center, { interests })).filter((s) => s && !/\bwreck\b/i.test(s.kind))
+  const holiday = holidayOn(d, place.us);
+  // The date's own hours, where a listing gives them, stand in for that weekday's.
+  const onDate = (s) => { const own = s && hoursOn(s.hours, d, holiday); return own ? { ...s, ownHours: true, week: (s.week || DAYS.map(() => own)).map((x, i) => (i === day ? own : x)) } : s; };
+  const sights = els.map((e) => onDate(stopFrom(e, center, { interests }))).filter((s) => s && !/\bwreck\b/i.test(s.kind))
     .map((s) => (target.length > 4 && s.name.toLowerCase() === target ? { ...s, score: s.score + 20, asked: true } : s))
     .sort((a, b) => b.score - a.score).filter((s) => !seen.has(s.name.toLowerCase()) && seen.add(s.name.toLowerCase())).slice(0, 25);
   if (!sights.length) return `No sights with a website found on OpenStreetMap within 3 miles of ${place.name}. Use web_search for "things to do in ${to}".\nCOUNTS: STOPS NOT SCHEDULED=${n}; LUNCH NOT PLANNED=${lunch?1:0}`;
@@ -234,7 +281,7 @@ export async function dayTrip({ from, to, date, stops = 3, lunch = true, start =
     const top = sights.slice(0, Math.min(3, sights.length));
     const mid = { lat: top.reduce((s, x) => s + x.lat, 0) / top.length, lon: top.reduce((s, x) => s + x.lon, 0) / top.length };
     const eats = (await ask(EATS(1600, mid.lat, mid.lon))) ?? (await (deps.nominatim || nominatim)(['restaurant'], mid, 1)) ?? [];
-    lunches = eats.map((e) => stopFrom(e, mid)).filter(Boolean).sort((a, b) => b.score - a.score).slice(0, 15);
+    lunches = eats.map((e) => onDate(stopFrom(e, mid))).filter(Boolean).sort((a, b) => b.score - a.score).slice(0, 15);
   }
   const arrive = startMin + driveMin;
   // Tests that hand in their own map data plan with straight lines unless they hand in a drive matrix too.
@@ -254,6 +301,8 @@ export async function dayTrip({ from, to, date, stops = 3, lunch = true, start =
   }
   if (from) lines.push(`${i++}. ${clock(plan.end)}: drive home; back in ${from.split(',')[0]} about ${clock(plan.end + driveMin)}.`);
   const short = plan.rows.filter((r) => !r.lunch).length < n;
+  const unsaid = holiday ? plan.rows.filter((r) => !r.stop.ownHours).map((r) => r.stop.name) : [];
+  if (holiday) lines.push('', `This is ${holiday}, when many places close or keep shorter hours.${unsaid.length ? ` The listings of ${unsaid.join(', ')} don't say what they do on holidays: tell the user to call or check the link first.` : ''}`);
   lines.push('', `Notes: the times are a plan (the drive, about 2 hours at a museum, zoo or aquarium and 1 hour elsewhere, and the minutes across town between stops), so say "planned" when you give them. Hours are community-entered on OpenStreetMap: tell the user to check each link before going.${short ? ` Only ${plan.rows.filter((r) => !r.lunch).length} of the ${n} stops asked for fit (open then and within 45 minutes' drive of the last stop): add others from web_search, with their hours from their own pages.` : ''}${lunch && !plan.rows.some((r) => r.lunch) ? ' No restaurant with a website was found near the stops: use places "restaurant" or web_search for lunch.' : ''}`);
   return lines.join('\n');
 }

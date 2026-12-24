@@ -98,6 +98,10 @@ const resolver = { resolve4: async () => d.a, resolve6: async () => d.aaaa, reso
   resolveTxt: async (name) => (name.startsWith('_dmarc.') ? d.dmarc : name.includes('._domainkey.') ? d.dkim[name.split('.')[0]] || [] : d.txt) };
 const dn = await security({ action: 'dns', target: 'school.edu' }, { dns: resolver });
 check('dns: the records', /A: 143\.88\.3\.75/.test(dn) && /MX: /.test(dn), dn);
+{ // example.com's real answers: every selector holds an empty key, and the mail server is "." (2026-12-24).
+  const out = await security({ action: 'dns', target: 'nomail.example' }, { dns: { ...resolver, resolveMx: async () => [{ priority: 0, exchange: '' }], resolveTxt: async (n) => (n.includes('._domainkey.') ? [['v=DKIM1; p=']] : n.startsWith('_dmarc.') ? [['v=DMARC1;p=reject']] : [['v=spf1 -all']]) } });
+  check('dns: empty DKIM keys are revoked, not found; a null MX is no mail', /DKIM: no working key/.test(out) && /DKIM revoked/.test(out) && !/DKIM found|found for selector/.test(out) && /MX: none, the domain says it takes no email/.test(out), out);
+}
 check('dns: DMARC reject, SPF and the DKIM selectors that answered', /DMARC: v=DMARC1; p=reject/.test(dn) && /DKIM: found for selectors google, default, s1, s2/.test(dn) && /SPF: v=spf1/.test(dn), dn);
 const weak = await security({ action: 'dns', target: 'example.org' }, { dns: { ...resolver, resolveTxt: async () => [] } });
 check('dns: no SPF or DMARC is named as a weak spot', /Weak spots: No SPF record.*No DMARC record/.test(weak), weak);

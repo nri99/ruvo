@@ -79,5 +79,16 @@ check('a time it can\'t read is an error', threw);
   }
 }
 
+{ // Two free days, a 2 h, a 3 h and a 6 h sight: they all fit (the 6 h one was left out, 2026-12-24).
+  const P = (sights) => planFrame({ arrive: '2027-03-12 1:15 PM', depart: '2027-03-15 6:40 PM', sights, drives: { airport: 40, Park: 100, Rocks: 28, Art: 5 } });
+  const all = P([{ name: 'Rocks', hours: 2 }, { name: 'Art', hours: 3 }, { name: 'Park', hours: 6 }]), text = formatFrame(all);
+  check('a long sight still fits when short ones are named first', all.unplaced.length === 0 && ['Rocks', 'Art', 'Park'].every((n) => new RegExp(`— ${n} \\(about`).test(text)), text);
+  const busy = all.days.flatMap((d) => { const at = d.items.filter((x) => /^(Rocks|Art|Park) /.test(x.text)).map((x) => [x.time.getTime(), x.time.getTime() + Number(x.text.match(/about (\d)/)[1]) * 3600000]).sort((a, b) => a[0] - b[0]); return at.slice(1).filter((x, i) => x[0] < at[i][1]); });
+  check('...and no two overlap', busy.length === 0, text);
+  check('one too long for any day is still named', P([{ name: 'Rocks', hours: 2 }, { name: 'Trek', hours: 11 }]).unplaced.join() === 'Trek');
+  const order = formatFrame(P([{ name: 'Rocks', hours: 2 }, { name: 'Art', hours: 3 }]));
+  check('sights that all fit keep the order given', order.indexOf('— Rocks') < order.indexOf('— Art'), order);
+}
+
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exit(failed ? 1 : 0);

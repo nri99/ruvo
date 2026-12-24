@@ -348,6 +348,23 @@ try {
   const oaOut = await lookup({ kind: 'openalex', query: 'attention transformer' });
   const seOut = await lookup({ kind: 'stackexchange', query: 'async queue' });
   const secOut = await lookup({ kind: 'sec', query: 'ACME' });
+  { // A company's own latest filings, not old attachments (2026-12-24).
+    const real = globalThis.fetch, asked = [];
+    const hit = (adsh, type, date, name = 'Acme Rockets Inc  (ACMR)  (CIK 0000012345)') => ({ _id: `${adsh}:${type}.htm`, _source: { ciks: ['0000012345'], adsh, form: '10-K', file_type: type, file_date: date, display_names: [name] } });
+    globalThis.fetch = async (u) => { asked.push(String(u)); return Response.json(/submissions/.test(u) ? { filings: { recent: { form: ['4', '10-Q', '10-K', '10-K'], filingDate: ['2026-12-01', '2026-11-05', '2026-09-10', '2025-09-05'], reportDate: ['', '2026-10-31', '2026-07-31', '2025-07-31'], accessionNumber: ['a-1', 'b-2', 'c-3', 'd-4'], primaryDocument: ['x.xml', 'q.htm', 'k.htm', 'old.htm'] } } } : { hits: { hits: [hit('0-20-1', 'EX-21.1', '2020-09-04'), hit('0-20-1', '10-K', '2020-09-04'), hit('0-19-1', 'EX-21.1', '2019-09-09')] } }); };
+    try {
+      const byName = await lookup({ kind: 'sec', query: 'Acme Rockets' }), byTicker = await lookup({ kind: 'sec', query: 'acmr' }), words = await lookup({ kind: 'sec', query: 'rocket fuel' });
+      check('sec: a company gives its newest annual and quarterly reports', [byName, byTicker].every((o) => /1\. Form 10-K, filed 2026-09-10 \(period to 2026-07-31\)\n.*\/12345\/c3\/k\.htm/.test(o) && /Form 10-Q, filed 2026-11-05/.test(o) && !/2025-09-05|EX-21|Form 4/.test(o)), byName);
+      check('sec: other words give each filing once, the report before its attachment, and an attachment is called one', (words.match(/2020-09-04/g) || []).length === 1 && /10-K\.htm/.test(words) && /attachment EX-21\.1 \(2019-09-09\)/.test(words), words);
+      let n = 0; const good = globalThis.fetch;
+      globalThis.fetch = async (u) => (n++ ? good(u) : new Response('busy', { status: 500 }));
+      check('sec: one passing 500 is asked again', /filed 2026-09-10/.test(await lookup({ kind: 'sec', query: 'Acme Rockets' }).catch((e) => e.message)));
+      n = 0; globalThis.fetch = async () => { n++; return new Response('busy', { status: 500 }); };
+      check('sec: ...but only twice', await lookup({ kind: 'sec', query: 'Acme Rockets' }).then(() => false, (e) => /500/.test(e.message)) && n === 3, String(n));
+      globalThis.fetch = async (u) => (/%22/.test(u) ? Response.json({ hits: { hits: [] } }) : good(u));
+      check('sec: with no exact phrase, the words are searched', /2020-09-04/.test(await lookup({ kind: 'sec', query: 'rocket fuel' })));
+    } finally { globalThis.fetch = real; }
+  }
   const redOut = await lookup({ kind: 'reddit', query: 'benchmarks' });
   const ytOut = await lookup({ kind: 'youtube', query: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' });
   const archOut = await lookup({ kind: 'archive', query: 'https://example.org/doc' });

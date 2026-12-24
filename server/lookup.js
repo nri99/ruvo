@@ -245,16 +245,34 @@ async function stackexchange(q) {
 
 async function sec(q) {
   const hdrs = { 'user-agent': 'AgentStudio/1.0 (local-research@localhost)', accept: 'application/json' };
-  const j = await getJson(`https://efts.sec.gov/LATEST/search-index?q=${encodeURIComponent(`"${q.trim()}"`)}&forms=10-K,10-Q,8-K`, 'SEC EDGAR', hdrs);
-  const hits = (j?.hits?.hits || []).slice(0, 5);
-  if (!hits.length) return `SEC EDGAR has no 10-K/10-Q/8-K filings matching "${q}".`;
-  return hits.map((h, i) => {
+  // The search answers 500 now and then and is fine a moment later: asked up to twice more.
+  const find = (words, tries = 2) => getJson(`https://efts.sec.gov/LATEST/search-index?q=${encodeURIComponent(words)}&forms=10-K,10-Q,8-K`, 'SEC EDGAR', hdrs)
+    .catch(async (e) => { if (!tries || !/answered 5\d\d/.test(e.message)) throw e; await new Promise((r) => setTimeout(r, 1500)); return find(words, tries - 1); });
+  let all = (await find(`"${q.trim()}"`))?.hits?.hits || [];
+  if (!all.length && /\s/.test(q.trim())) all = (await find(q.trim().replace(/"/g, '')))?.hits?.hits || []; // no filing has the exact phrase: all the words
+  if (!all.length) return `SEC EDGAR has no 10-K/10-Q/8-K filings matching "${q}".`;
+  // A company's name or ticker: its own latest filings from its filing list. The text search gave attachments of
+  // 2017-2022 reports for "Palo Alto Networks" (2026-12-24).
+  const bare = (x) => x.toLowerCase().replace(/\(.*$/, '').replace(/[^a-z0-9& ]/g, ' ').replace(/\b(the|inc|corp|corporation|co|company|ltd|llc|plc|holdings?|group|de)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  const cikOf = (x) => x.match(/CIK (\d{10})/)?.[1], asked = bare(q), ticker = q.trim().toUpperCase();
+  const names = [...new Set(all.flatMap((h) => h._source?.display_names || []))].filter(cikOf);
+  const own = names.find((n) => (n.match(/\(([A-Z][A-Z0-9.,\- ]*)\)/)?.[1] || '').split(/,\s*/).includes(ticker)) || names.find((n) => asked && bare(n) === asked);
+  if (own) {
+    const co = await getJson(`https://data.sec.gov/submissions/CIK${cikOf(own)}.json`, 'SEC EDGAR', hdrs).catch(() => null); // the search results below still answer
+    const f = co?.filings?.recent, rows = (f?.form || []).map((form, i) => ({ form, date: f.filingDate[i], period: f.reportDate[i], id: f.accessionNumber[i], doc: f.primaryDocument[i] }));
+    const latest = [['10-K', 1], ['10-Q', 2], ['8-K', 3], ['20-F', 1], ['6-K', 2]].flatMap(([form, n]) => rows.filter((r) => r.form === form).slice(0, n));
+    if (latest.length) return `${own.replace(/\s+/g, ' ')}, its latest filings:\n${latest.map((r, i) => `${i + 1}. Form ${r.form}, filed ${r.date}${r.period ? ` (period to ${r.period})` : ''}\n   https://www.sec.gov/Archives/edgar/data/${Number(cikOf(own))}/${r.id.replace(/-/g, '')}/${r.doc}`).join('\n')}`;
+  }
+  // Otherwise the filings that mention the words: each filing once, a report itself before an attachment to it.
+  const byFiling = new Map(), isReport = (h) => h._source?.file_type === h._source?.form;
+  for (const h of all) { const id = h._source?.adsh || h._id, had = byFiling.get(id); if (!had || (isReport(h) && !isReport(had))) byFiling.set(id, h); }
+  return [...byFiling.values()].slice(0, 5).map((h, i) => {
     const s = h._source || {};
     const cik = String(s.ciks?.[0] || '').replace(/^0+/, '');
     const adsh = String(s.adsh || '').replace(/-/g, '');
     const doc = String(h._id || '').split(':')[1] || '';
     const link = cik && adsh ? `https://www.sec.gov/Archives/edgar/data/${cik}/${adsh}/${doc}` : 'https://www.sec.gov/edgar/searchedgar/companysearch';
-    return `${i + 1}. ${(s.display_names || [])[0] || 'SEC Registrant'} — Form ${s.form || '?'} (${s.file_date || '?'})\n   ${link}`;
+    return `${i + 1}. ${(s.display_names || [])[0] || 'SEC Registrant'} — Form ${s.form || '?'}${s.file_type && !isReport(h) ? `, attachment ${s.file_type}` : ''} (${s.file_date || '?'})\n   ${link}`;
   }).join('\n');
 }
 

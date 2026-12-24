@@ -15,6 +15,9 @@ release is tagged in git (`git tag -l`); the running version shows at the bottom
 - **Product recalls** (US CPSC) in lookup, for any product and not only cars.
 - **Search** drops results that have none of the words you asked for. **A job search in one town** takes the same work under
   other names and leaves out listings that name another place.
+- **Day trips check holiday hours** and name the places to call first; **trip plans** no longer leave out a long sight that fits.
+- **SEC filings:** a company's name or ticker gives its latest annual, quarterly and current reports.
+- **Email defenses:** a domain whose DKIM keys are revoked is no longer reported as having DKIM.
 - **Records:** "today" is the day on your PC's clock, and a date that doesn't exist is refused.
 - **Schedules can be paused** and turned on again (Memory & playbooks, or ask an agent); before, one could only be deleted.
 - **A crash can't wipe your data.** Bills, watches, transactions, schedules, email accounts and settings lists are saved

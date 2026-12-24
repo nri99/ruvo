@@ -107,19 +107,34 @@ export function planFrame({ arrive, depart, sights = [], car = true, drives = {}
 
   // Each sight in the first window it fits, full days first so arrival day isn't crowded.
   const order = [...windows.filter((w) => w.day !== first && w.day !== last), ...windows.filter((w) => w.day === first), ...windows.filter((w) => w.day === last)];
-  const unplaced = [];
-  for (const s of sights) {
-    const hours = Number(s.hours) || 2.5;
-    const drive = Number(drives[s.name]) || 25;
-    // The least-planned day it fits (one sight a day before doubling up), full days first.
-    const fits = order.filter((x) => x.end - add(x.start, drive) >= hours * 3600000);
-    const w = fits.sort((a, b) => (a.n || 0) - (b.n || 0))[0];
-    if (w) w.n = (w.n || 0) + 1;
-    if (!w) { unplaced.push(s.name); continue; }
-    const arriveAt = add(w.start, drive);
-    put(w.day, w.start, `Drive to ${s.name} (about ${drive} min)`);
+  const place = (list) => {
+    for (const w of windows) Object.assign(w, { at: w.start, n: 0 });
+    const placed = [], left = [];
+    for (const s of list) {
+      const hours = Number(s.hours) || 2.5, drive = Number(drives[s.name]) || 25;
+      // The least-planned day it fits (one sight a day before doubling up), full days first.
+      const w = order.filter((x) => x.end - add(x.at, drive) >= hours * 3600000).sort((a, b) => a.n - b.n)[0];
+      if (!w) { left.push(s.name); continue; }
+      const arriveAt = add(w.at, drive);
+      placed.push({ w, s, hours, drive, start: w.at, arriveAt });
+      w.n++;
+      w.at = add(arriveAt, hours * 60 + 30);
+    }
+    return { placed, left, ends: windows.map((w) => w.at) };
+  };
+  // In the order given; when that leaves something out, the longest first: short sights had taken every full day and
+  // a 6-hour park "didn't fit" a trip with two of them (2026-12-24).
+  let best = place(sights);
+  if (best.left.length) {
+    const need = (s) => (Number(s.hours) || 2.5) * 60 + (Number(drives[s.name]) || 25);
+    const again = place([...sights].sort((a, b) => need(b) - need(a)));
+    if (again.left.length < best.left.length) best = again;
+  }
+  const unplaced = best.left;
+  windows.forEach((w, i) => { w.start = best.ends[i]; });
+  for (const { w, s, hours, drive, start, arriveAt } of best.placed) {
+    put(w.day, start, `Drive to ${s.name} (about ${drive} min)`);
     put(w.day, arriveAt, `${s.name} (about ${hours} h; check its hours and tickets)`);
-    w.start = add(arriveAt, hours * 60 + 30);
   }
   // One check-in: after arrival day's last plans, and not before the usual 3 PM.
   const dayOne = windows.find((w) => w.day === first);

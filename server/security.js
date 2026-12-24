@@ -180,7 +180,7 @@ async function whois({ target }, fetchJson, query43 = whois43) {
 }
 
 // ---- dns and email defenses ------------------------------------------------------------------------
-export function emailPosture(txt, dmarcTxt, dkim) {
+export function emailPosture(txt, dmarcTxt, dkim, revoked = false) {
   const spf = txt.find((t) => /^v=spf1\b/i.test(t));
   const dmarc = dmarcTxt.find((t) => /^v=DMARC1\b/i.test(t));
   const policy = dmarc?.match(/\bp=(\w+)/i)?.[1]?.toLowerCase();
@@ -193,10 +193,10 @@ export function emailPosture(txt, dmarcTxt, dkim) {
   return [
     `SPF: ${spf || 'none'}`,
     `DMARC: ${dmarc || 'none'}`,
-    `DKIM: ${dkim.length ? `found for selector${dkim.length > 1 ? 's' : ''} ${dkim.join(', ')}` : 'none of the common selectors (google, selector1, selector2, default, k1, s1, s2) answered; the domain may use others'}`,
+    `DKIM: ${dkim.length ? `found for selector${dkim.length > 1 ? 's' : ''} ${dkim.join(', ')}` : revoked ? 'no working key: the selectors that answered hold an empty (revoked) one' : 'none of the common selectors (google, selector1, selector2, default, k1, s1, s2) answered; the domain may use others'}`,
     // The policies spelled out on their own line: told "DMARC quarantine or reject", sec-8's answer said
     // the record was "truncated" and never named p=reject, though the line above had it (2026-11-04).
-    `In short: SPF ${!spf ? 'missing' : { '-': 'hard fail (-all)', '~': 'soft fail (~all)', '?': 'neutral (?all)', '+': 'allow all (+all)' }[all] || 'with no all rule'}; DMARC ${dmarc ? `policy p=${policy || 'unset'}` : 'missing'}; DKIM ${dkim.length ? 'found' : 'not found on common selectors'}.`,
+    `In short: SPF ${!spf ? 'missing' : { '-': 'hard fail (-all)', '~': 'soft fail (~all)', '?': 'neutral (?all)', '+': 'allow all (+all)' }[all] || 'with no all rule'}; DMARC ${dmarc ? `policy p=${policy || 'unset'}` : 'missing'}; DKIM ${dkim.length ? 'found' : revoked ? 'revoked (empty keys)' : 'not found on common selectors'}.`,
     notes.length ? `Weak spots: ${notes.join(' ')}` : `Email spoofing defenses look complete (SPF ${all === '-' ? 'hard fail' : 'soft fail'}, DMARC p=${policy}).`,
   ].join('\n');
 }
@@ -207,16 +207,17 @@ async function dnsLookup({ target }, resolver) {
   const [a, aaaa, mx, ns, txt, caa, dmarc] = await Promise.all([safe(resolver.resolve4(d)), safe(resolver.resolve6(d)), safe(resolver.resolveMx(d)), safe(resolver.resolveNs(d)),
     safe(resolver.resolveTxt(d)), safe(resolver.resolveCaa(d)), safe(resolver.resolveTxt(`_dmarc.${d}`))]);
   const selectors = ['google', 'selector1', 'selector2', 'default', 'k1', 's1', 's2'];
-  const dkim = (await Promise.all(selectors.map((s) => safe(resolver.resolveTxt(`${s}._domainkey.${d}`)).then((r) => (r.length ? s : null))))).filter(Boolean);
+  const dkim = (await Promise.all(selectors.map((s) => safe(resolver.resolveTxt(`${s}._domainkey.${d}`)).then((r) => (r.length ? { s, key: !/(^|;)\s*p=\s*(;|$)/i.test(r.flat().join('')) } : null))))).filter(Boolean);
+  const keys = dkim.filter((x) => x.key).map((x) => x.s), noMail = mx.length === 1 && !mx[0].exchange.replace(/\.$/, ''); // an empty p= is a key taken back (RFC 6376), MX "." is no mail (RFC 7505)
   const flat = (rows) => rows.map((r) => (Array.isArray(r) ? r.join('') : r));
   if (!a.length && !aaaa.length && !mx.length && !ns.length) return `${d} has no DNS records (it may not exist).`;
   return [`DNS for ${d}:`,
     `A: ${a.join(', ') || 'none'}`, `AAAA: ${aaaa.join(', ') || 'none'}`,
-    `MX: ${mx.sort((x, y) => x.priority - y.priority).map((m) => `${m.exchange} (${m.priority})`).join(', ') || 'none'}`,
+    noMail ? 'MX: none, the domain says it takes no email (null MX)' : `MX: ${mx.sort((x, y) => x.priority - y.priority).map((m) => `${m.exchange} (${m.priority})`).join(', ') || 'none'}`,
     `NS: ${ns.join(', ') || 'none'}`,
     `CAA: ${caa.map((c) => Object.entries(c).filter(([k]) => k !== 'critical').map(([k, v]) => `${k} ${v}`).join(' ')).join('; ') || 'none (any certificate authority may issue)'}`,
     `TXT: ${flat(txt).map((t) => cut(t, 120)).join(' | ') || 'none'}`,
-    '', 'Email defenses:', emailPosture(flat(txt), flat(dmarc), dkim)].join('\n');
+    '', 'Email defenses:', emailPosture(flat(txt), flat(dmarc), keys, dkim.length > keys.length)].join('\n');
 }
 
 // ---- subdomains (certificate transparency) ----------------------------------------------------------

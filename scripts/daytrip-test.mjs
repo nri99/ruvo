@@ -134,5 +134,18 @@ check('tool: no "to" is an error that says what to give', await dayTrip({}).then
   check('tool: the given router\'s drive (145 miles, 2 h 5 min)', /Driving: 145 miles, about 2 h 5 min each way/.test(out5), out5);
 }
 
+{ // Holidays (2026-12-24): a New Year's Day plan went to a museum whose listing says "PH closed".
+  const D = await import('../server/daytrip.js'), ny = new Date(2027, 0, 1), say = (t, d) => JSON.stringify(D.hoursOn(t, d, D.holidayOn(d)));
+  // Worked out on a calendar: 2027-05-31, 2027-09-06, 2026-11-26, 2027-01-18.
+  check('holidays by the calendar', D.holidayOn(new Date(2027, 4, 31)) === 'Memorial Day' && !D.holidayOn(new Date(2027, 4, 24)) && D.holidayOn(new Date(2027, 8, 6)) === 'Labor Day' && D.holidayOn(new Date(2026, 10, 26)) === 'Thanksgiving' && !D.holidayOn(new Date(2026, 10, 19)) && D.holidayOn(new Date(2027, 0, 18)) === 'Martin Luther King Jr. Day' && !D.holidayOn(new Date(2027, 6, 4), false) && D.holidayOn(ny, false) === "New Year's Day");
+  check('a holiday rule counts on a holiday only', say('Tu-Su 09:00-16:00; Mo closed; PH closed', ny) === '[]' && say('Tu-Su 09:00-16:00; PH closed', new Date(2027, 0, 8)) === undefined && say('Mo-Fr 09:00-17:00; PH 10:00-14:00', ny) === '[[600,840]]' && say('Mo,PH off', ny) === '[]' && say('Tu-Su 09:00-16:00', ny) === undefined);
+  check('a dated rule counts on its dates only', say('Mo-Su 09:00-17:00; Dec 24,25,Jan 1 off', ny) === '[]' && say('Mo-Su 09:00-17:00; Dec 24-Jan 2 off', ny) === '[]' && say('Mo-Su 09:00-17:00; Dec 24-Jan 2 off', new Date(2027, 0, 3)) === undefined && say('Nov Th[4] off', new Date(2026, 10, 26)) === '[]' && say('Nov Th[4] off', new Date(2026, 10, 19)) === undefined && say('Dec 31 10:00-15:00', new Date(2026, 11, 31)) === '[[600,900]]');
+  const el = (name, hours) => ({ type: 'node', lat: 29.95, lon: -90.07, tags: { name, tourism: 'museum', website: `https://${name[0]}.example`, opening_hours: hours } });
+  const plan = (date, us = 'US') => dayTrip({ to: 'Fixture City', date, stops: 2, lunch: false, start: '10:00 AM' }, { today: new Date(2026, 11, 24), findPlace: async () => ({ latitude: 29.95, longitude: -90.07, name: 'Fixture City', country_code: us }), overpass: async () => [el('Closed Museum', 'Mo-Su 09:00-17:00; PH closed'), el('Silent Museum', 'Mo-Su 09:00-17:00')] });
+  const jan1 = await plan('2027-01-01'), jan8 = await plan('2027-01-08');
+  check('a place closed on the holiday is not planned, one that says nothing is named to check', !/: Closed Museum/.test(jan1) && /: Silent Museum/.test(jan1) && /This is New Year's Day.*Silent Museum don't say/.test(jan1), jan1);
+  check('an ordinary Friday is planned as before', /: Closed Museum/.test(jan8) && !/many places close/.test(jan8), jan8);
+}
+
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exit(failed ? 1 : 0);

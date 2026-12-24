@@ -276,15 +276,21 @@ async function sec(q) {
   }).join('\n');
 }
 
+// A source that could not be reached is not one that has nothing: Reddit refusing us was told as "no results" (2026-12-24).
+const unreached = (name, q, why) => `${name} could NOT be searched (${why}). This does not mean there is nothing about "${q}": try web_search with "${name} ${q}", or tell the user it was not checked.`;
+const whyOf = (e) => String(e?.message || e).replace(/\.$/, '');
+
 async function reddit(q) {
+  let why = '', replied = false;
   const hdrs = { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36' };
   try {
     const j = await getJson(`https://www.reddit.com/search.json?q=${encodeURIComponent(q.trim())}&sort=relevance&limit=5&raw_json=1`, 'Reddit', hdrs);
+    replied = Array.isArray(j?.data?.children);
     const posts = (j?.data?.children || []).map((c) => c.data).filter(Boolean);
     if (posts.length) {
       return posts.map((p, i) => `${i + 1}. [r/${p.subreddit}] ${p.title} (${p.score ?? 0} pts, ${p.num_comments ?? 0} comments)\n   https://www.reddit.com${p.permalink}\n   ${cut(p.selftext || '', 200)}`).join('\n');
     }
-  } catch { /* fall back to PullPush archive API */ }
+  } catch (e) { why = whyOf(e); /* fall back to PullPush archive API */ }
   try {
     const pp = await getJson(`https://api.pullpush.io/reddit/search/submission/?q=${encodeURIComponent(q.trim())}&size=5`, 'PullPush Reddit', hdrs);
     const data = pp?.data || [];
@@ -298,7 +304,8 @@ async function reddit(q) {
   } catch { /* fall back to Reddit RSS */ }
   const xml = await getText(`https://www.reddit.com/search.rss?q=${encodeURIComponent(q.trim())}`, 'Reddit RSS', hdrs).catch(() => { /* rss also unavailable */ return null; });
   const feed = parseFeedXml(xml || '');
-  return feed?.text ? `Reddit (${q}):\n${feed.text.split('\n').slice(0, 12).join('\n')}` : `Reddit returned no results for "${q}".`;
+  if (feed?.text) return `Reddit (${q}):\n${feed.text.split('\n').slice(0, 12).join('\n')}`;
+  return replied ? `Reddit returned no results for "${q}".` : unreached('Reddit', q, why || 'no answer');
 }
 
 export function parseYouTubeTranscriptXml(xml) {
@@ -496,7 +503,7 @@ async function patents(q) {
     }).join('\n');
   }
   const oa = await openalex(`${q} patent`).catch(() => { /* openalex patent fallback optional */ return ''; });
-  return `(Serper Patents unavailable or exhausted; check https://patents.google.com/?q=${encodeURIComponent(q.trim())})\n${oa}`;
+  return `Patents were NOT searched (that needs a Serper key); the user can search them at https://patents.google.com/?q=${encodeURIComponent(q.trim())}${oa ? `\nPapers about it (not patents):\n${oa}` : ''}`;
 }
 
 async function similar(q) {
@@ -509,7 +516,9 @@ async function similar(q) {
       return `Similar pages to ${targetUrl} (via Exa):\n` + hits.map((h, i) => `${i + 1}. ${h.title}${h.date ? ` (${h.date})` : ''}\n   ${h.url}\n   ${cut(h.snippet || '', 220)}`).join('\n');
     }
   }
-  const fallback = await webSearch(clean);
+  // Searching for the address itself gave pages about "https" for home-assistant.io (2026-12-24): its name is asked for.
+  const site = isUrl && new URL(/^https?:/i.test(clean) ? clean : `https://${clean}`).hostname.replace(/^www\./, '').split('.').slice(0, -1).at(-1)?.replace(/-/g, ' ');
+  const fallback = await webSearch(site ? `${site} alternatives` : clean);
   return `(Exa findSimilar unavailable or exhausted; fell back to web search)\n${fallback}`;
 }
 
@@ -537,7 +546,8 @@ async function bluesky(q) {
     return `${i + 1}. @${handle}${date ? ` (${date})` : ''}\n   ${postUrl}\n   ${cut(p.record?.text || '', 240)}`;
   }).join('\n');
 
-  const direct = await getJson(`https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=${encodeURIComponent(clean)}&limit=6`, 'Bluesky').catch(() => { /* searchPosts may require auth */ return null; });
+  let why = '';
+  const direct = await getJson(`https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=${encodeURIComponent(clean)}&limit=6`, 'Bluesky').catch((e) => { why = whyOf(e); /* searchPosts may require auth */ return null; });
   if (direct?.posts?.length) return formatFeedItems(direct.posts);
 
   // Public fallback: resolve handle or search matching Bluesky actors, then read their public author feed.
@@ -553,21 +563,23 @@ async function bluesky(q) {
       getJson(`https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=${encodeURIComponent(actor)}&limit=6`, 'Bluesky feed').catch(() => { /* author feed optional */ return null; }),
     ));
     const items = feeds.flatMap((f) => f?.feed || []).slice(0, 6);
-    if (items.length) return formatFeedItems(items);
+    if (items.length) return `${direct ? '' : `Bluesky's post search could not be used (${why}). `}Recent posts of the accounts whose name matches "${q}" (not a search of all posts):\n${formatFeedItems(items)}`;
   }
-  return `Bluesky returned no unauthenticated posts for "${q}".`;
+  return direct ? `Bluesky returned no unauthenticated posts for "${q}".` : unreached('Bluesky', q, why || 'no answer');
 }
 
 async function mastodon(q) {
-  const j = await getJson(`https://mastodon.social/api/v2/search?q=${encodeURIComponent(q.trim())}&type=statuses&limit=5`, 'Mastodon').catch(() => { /* search endpoint fallback */ return null; });
+  let why = '', replied = false;
+  const j = await getJson(`https://mastodon.social/api/v2/search?q=${encodeURIComponent(q.trim())}&type=statuses&limit=5`, 'Mastodon').catch((e) => { why = whyOf(e); /* search endpoint fallback */ return null; });
   let statuses = j?.statuses || [];
   if (!statuses.length) {
     const tag = q.trim().replace(/^#/, '').replace(/[^a-z0-9_]/gi, '');
     if (tag) {
       const tl = await getJson(`https://mastodon.social/api/v1/timelines/tag/${encodeURIComponent(tag)}?limit=5`, 'Mastodon tag').catch(() => { /* tag timeline optional */ return null; });
-      if (Array.isArray(tl)) statuses = tl;
+      if (Array.isArray(tl)) { statuses = tl; replied = true; }
     }
   }
+  if (!statuses.length && !j?.statuses && !replied) return unreached('Mastodon', q, why || 'no answer');
   if (!statuses.length) return `Mastodon public timelines returned no statuses for "${q}".`;
   return statuses.map((s, i) => `${i + 1}. @${s.account?.acct || 'user'} (${String(s.created_at || '').slice(0, 10)})\n   ${s.url}\n   ${cut(decodeHtml(s.content || ''), 240)}`).join('\n');
 }
@@ -596,8 +608,10 @@ async function commoncrawl(q) {
       }
     }
   } catch { /* fall back to Wayback Machine CDX when Common Crawl gateway times out */ }
-  const wb = await archive(target).catch(() => { /* archive fallback optional */ return ''; });
+  let down = '';
+  const wb = await archive(target).catch((e) => { down = whyOf(e); /* archive fallback optional */ return ''; });
   if (wb && !wb.includes('has no HTTP 200 snapshots')) return `(Common Crawl CDX unavailable; fell back to Wayback CDX)\n${wb}`;
+  if (down) return `The web archives could NOT be checked (${down}). This does not mean there is no saved copy of "${target}": try again later.`;
   return `Neither Common Crawl nor Wayback CDX had snapshots for "${target}".`;
 }
 

@@ -274,6 +274,15 @@ check('relevance: filler with none of the words is nothing, one real match stays
     const blocked = { searchStartpage: async () => { asked++; return []; } };
     for (const q of ['mesa verde cliff palace tour xq73', 'mesa verde balcony house tour xq74', 'mesa verde spruce tree house xq75']) await webSearch(q, blocked);
     check('search: after two empty Startpage answers it is skipped (not asked a third time)', asked === 2, asked);
+    { // Every engine down is "not searched", an engine that answers with nothing is "no results" (2026-12-24).
+      const was = globalThis.fetch;
+      globalThis.fetch = async () => new Response('busy', { status: 503 });
+      const down = await webSearch('zorbleflax quintupod xq81', { searchStartpage: async () => [], searchBing: async () => 'No results found. Search page said: Verify you are human' });
+      check('no engine answering is told as not searched', /^NOT SEARCHED: no search engine answered/.test(down) && /does not mean there is nothing/.test(down) && !/No results found/.test(down), down);
+      const none = await webSearch('zorbleflax quintupod xq82', { searchStartpage: async () => [], searchBing: async () => 'No results found. Search page said: There are no results for zorbleflax quintupod' });
+      check('an engine that says there is nothing is believed', /^No results found/.test(none), none);
+      globalThis.fetch = was;
+    }
   } finally {
     globalThis.fetch = realFetch;
   }

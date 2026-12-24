@@ -2,6 +2,8 @@
 // Moved unchanged from tools.js's createToolList (2026-11-20, one area per file); ctx carries the helpers and imports
 // these tools share (built in tools.js). Keep each tool's text as it is: its name, description and inputs are what
 // the model sees (scripts/tool-list-test.mjs).
+import { NOT_SEARCHED } from '../search.js';
+
 export default function webTools(ctx) {
   const { agent, centuryNote, checkSearchUrl, couponSiteNote, deepResearch, fn, freshYear, homeNetworkActionNote, hostOf, lookup, lookupKey, memo, notFoundNote, pageKey, parseResults, questionKeywords, readWeb, researchPages, resolve, searchBudget, security, securityLookups, securityRedirect, shouldUseDeep, webSearch } = ctx;
   return {
@@ -149,9 +151,11 @@ export default function webTools(ctx) {
         for (const _ of list) budget = searchBudget(memo().searchCount = (memo().searchCount || 0) + 1);
         if (budget.stop) return budget.note;
         for (const s of list) memo().searches.add(s.toLowerCase().replace(/\s+/g, ' '));
-        const lists = await Promise.all(list.map((s) => webSearch(s, agent.browser).then(parseResults).catch(() => [])));
+        const texts = await Promise.all(list.map((s) => webSearch(s, agent.browser).catch(() => NOT_SEARCHED)));
+        const lists = texts.map((t) => parseResults(t));
         const pages = researchPages(lists, (url) => !!memo().failed?.has(url));
         const seenUrl = new Set(pages.map((p) => pageKey(p.url)));
+        if (!pages.length && texts.every((t) => t.startsWith(NOT_SEARCHED))) return `${budget.note}${NOT_SEARCHED} (${list.join(' | ')}). This does not mean there is nothing: try again in a minute, open a known site with fetch_url, or tell the user it could not be checked.`;
         if (!pages.length) return `${budget.note}No results for: ${list.join(' | ')}. Try other queries (fewer words, the key name alone).`;
         // Three at a time, each given 45 seconds.
         const reads = [];

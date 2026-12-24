@@ -14,6 +14,7 @@ release is tagged in git (`git tag -l`); the running version shows at the bottom
   words is counted or refused, never dropped.
 - **Product recalls** (US CPSC) in lookup, for any product and not only cars.
 - **Faster job searches:** one company's very slow job list no longer holds up the whole search (20 seconds down to about 5 for the boards).
+- **"Not searched" is no longer told as "no results"** when a search engine, Reddit, Bluesky, Mastodon or a web archive can't be reached.
 - **Search** drops results that have none of the words you asked for. **A job search in one town** takes the same work under
   other names and leaves out listings that name another place.
 - **Day trips check holiday hours** and name the places to call first; **trip plans** no longer leave out a long sight that fits.

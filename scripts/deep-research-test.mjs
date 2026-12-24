@@ -499,6 +499,15 @@ try {
     check('github_issues: the best match first', /search\/issues\?q=vulkan/.test(issues) && !/sort=/.test(issues), issues);
     check('courtlistener without a key says no case was searched, and shows only rules about the question', /Court opinions were NOT searched/.test(law) && /not court cases/.test(law) && /Fair Use of Training Data/.test(law) && !/Brake/.test(law), law);
   }
+  { // A source that refuses us is not one that has nothing (2026-12-24).
+    const real = globalThis.fetch, ask = (kind) => lookup({ kind, query: kind === 'commoncrawl' ? 'https://gone.example/x' : 'zorbleflax' });
+    globalThis.fetch = async () => new Response('refused', { status: 403 });
+    const down = await Promise.all(['reddit', 'bluesky', 'mastodon', 'commoncrawl', 'patents'].map(ask));
+    globalThis.fetch = async (u) => (/bsky/.test(u) ? Response.json({ posts: [], actors: [] }) : /mastodon/.test(u) ? Response.json(/search/.test(u) ? { statuses: [] } : []) : /reddit\.com\/search\.json/.test(u) ? Response.json({ data: { children: [] } }) : new Response('', { status: 500 }));
+    const empty = await Promise.all(['reddit', 'bluesky', 'mastodon'].map(ask)); globalThis.fetch = real;
+    check('a lookup that was refused says it was not searched', down.every((t) => /NOT (be )?(searched|checked)/.test(t) && !/returned no/.test(t)), down.join('\n'));
+    check('a lookup that was answered with nothing says so', empty.every((t) => /returned no/.test(t)), empty.join('\n'));
+  }
   check('8 new lookup silos return structured official outputs',
     /org\/proj#421/.test(ghIss)
     && /dev\.bsky\.social/.test(bskyOut)

@@ -94,6 +94,8 @@ export function parseDdg(html) {
 }
 
 async function duckduckgo(query) {
+  // An error page is no answer: read as one, it said the web has nothing.
+  const page = (r) => { if (!r.ok) throw new Error(`DuckDuckGo answered ${r.status}`); return r.text(); };
   // Don't add accept-language: DuckDuckGo answers requests carrying it with a captcha page.
   const post = () => fetch('https://html.duckduckgo.com/html/', {
     method: 'POST',
@@ -106,11 +108,11 @@ async function duckduckgo(query) {
     signal: AbortSignal.timeout(15000),
   });
   try {
-    return parseDdg(await (await spaced(post)).text());
+    return parseDdg(await page(await spaced(post)));
   } catch (e) {
     if (!/captcha/.test(e.message)) throw e;
     await new Promise((r) => setTimeout(r, 2500));
-    return parseDdg(await (await spaced(get)).text());
+    return parseDdg(await page(await spaced(get)));
   }
 }
 
@@ -795,8 +797,11 @@ export function webSearch(query, browser) {
   return run;
 }
 
+// Said when no engine answered: "No results found" was reported as if the web had been searched (2026-12-24).
+export const NOT_SEARCHED = 'NOT SEARCHED: no search engine answered just now';
 async function doSearch(query, key, browser) {
   const lists = [];
+  let replied = false; // an engine answered, with results or honestly without
   const sources = [];
   // Enough results that fit the query (at least 3 matching two or more of its words)?
   const enough = () => strongMatches(query, lists.flat()) >= 3;
@@ -804,6 +809,7 @@ async function doSearch(query, key, browser) {
     if (sources.includes('duckduckgo') || Date.now() < ddgBlockedUntil) return;
     try {
       const res = await duckduckgo(query);
+      replied = true;
       if (res.length) { lists.push(res); sources.push('duckduckgo'); }
     } catch (e) {
       if (/captcha|timeout|timed out|abort|fetch failed|ECONN|ETIMEDOUT/i.test(`${e.message} ${e.cause?.code || ''}`)) ddgBlockedUntil = Date.now() + 10 * 60 * 1000; // blocked, or not answering at all
@@ -817,6 +823,7 @@ async function doSearch(query, key, browser) {
     const primary = apis.slice(0, 2);
     const settled = await Promise.allSettled(primary.map(async (api) => ({ provider: api.provider, res: await searchApi(api, query) })));
     for (const s of settled) {
+      if (s.status === 'fulfilled' && Array.isArray(s.value.res)) replied = true;
       if (s.status === 'fulfilled' && Array.isArray(s.value.res) && s.value.res.length) {
         lists.push(s.value.res);
         sources.push(s.value.provider);
@@ -827,6 +834,7 @@ async function doSearch(query, key, browser) {
         if (enough()) break;
         try {
           const res = await searchApi(api, query);
+          replied ||= Array.isArray(res);
           if (Array.isArray(res) && res.length) { lists.push(res); sources.push(api.provider); }
         } catch { /* fall through to next provider or free sources */ }
       }
@@ -834,6 +842,7 @@ async function doSearch(query, key, browser) {
   } else if (apis.length === 1) {
     try {
       const res = await searchApi(apis[0], query);
+      replied ||= Array.isArray(res);
       if (Array.isArray(res) && res.length) { lists.push(res); sources.push(apis[0].provider); }
     } catch { /* fall through to free sources */ }
   }
@@ -870,10 +879,12 @@ async function doSearch(query, key, browser) {
     ]);
     lists.push(wiki, Array.isArray(bing) ? bing : []);
     sources.push('fallback');
+    if (/there are no results for/i.test(String(bing))) replied = true;
     note = '(Primary search is temporarily unavailable; these results come from Wikipedia and Bing and may be less relevant. Prefer official sites you already know, read with fetch_url.)\n';
   }
   const cves = cveLinks(query);
   const results = [...cves, ...relevant(query, merge(lists, query)).filter((r) => !cves.some((c) => c.url === r.url))];
+  if (!results.length && !replied && !lists.flat().length) return `${NOT_SEARCHED}. This does not mean there is nothing: try again in a minute, open a known site directly with fetch_url, or tell the user it could not be checked.`;
   if (!results.length) return `No results found${lists.flat().length ? ' (the search engines are limiting us and sent pages with none of these words)' : ''}. Try different keywords, or open a known site directly with fetch_url.`;
   const text = note + results
     .slice(0, 8)

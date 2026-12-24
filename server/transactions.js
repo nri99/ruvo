@@ -150,20 +150,27 @@ function fromOfx(text) {
 
 // ---- categories --------------------------------------------------------------------------
 
+// Paying a card's bill: the purchases on it are the spending, so counting the payment too counts them twice. Banks shorten
+// it in many ways ("CHASE CREDIT CRD AUTOPAY", "CAPITAL ONE CRCARDPMT"), and the card's own statement thanks for it.
+const CARD_PAYMENT = /credit ?(card|crd)\b.{0,20}\b(auto ?pay|pay|payments?|pymt|pmt)\b|cr ?card ?pmt|creditcard\b|\bcard (online )?(pmt|payment)|\bapplecard\b|\b(amex|american express|discover|barclaycard)\b.{0,20}(e-?payment|ach pmt|payment|pymt|pmt)|\b(visa|mastercard)\b.{0,12}\b(pmt|payment|pymt)\b|payment.{0,6}thank you|autopay payment/i;
+const isCardPayment = (t) => CARD_PAYMENT.test(t.description) && !/\bfee\b|interest/i.test(t.description);
+const CAR_RENTAL = /rent[- ]?a[- ]?car|car rental/i;
+
+// (?<![a-z]) keeps a name from being found inside another word: "gas" in LAS VEGAS, "ross" in CROSSFIT, "rent" in CURRENT.
 const CATEGORY_RULES = [
   ['Income', /payroll|direct dep|salary|paycheck|\bdfas\b|irs treas|tax refund/i],
   ['Transfers', /transfer|xfer|zelle|venmo|cash app|paypal transfer|to savings|from savings|credit card payment|card pmt|autopay payment/i],
-  ['Groceries', /grocery|walmart|kroger|publix|aldi|whole foods|trader joe|safeway|albertsons|winn.?dixie|commissary|heb\b|food lion|sam'?s club|costco/i],
+  ['Groceries', /(?<![a-z])(?:grocery|wal-?mart|wm supercenter|kroger|publix|aldi\b|whole foods|trader joe|safeway|albertsons|winn.?dixie|commissary|h-?e-?b\b|food lion|sam'?s club|costco)/i],
   ['Dining', /restaurant|mcdonald|chick.?fil|starbucks|dunkin|taco|pizza|burger|wendy|subway|chipotle|doordash|uber ?eats|grubhub|cafe|coffee|grill|sonic|whataburger|panera|kitchen|bbq|olive garden|applebee|chili'?s|outback|red lobster|longhorn|texas roadhouse|cracker barrel|ihop|denny|waffle house|popeyes|\bkfc\b|arby|domino|papa john|little caesar|five guys|buffalo wild|wingstop|zaxby|raising cane|culver|jersey mike|jimmy john|firehouse sub|dairy queen|krispy kreme|steak|diner|sushi|bistro|tavern|\bpub\b|brewery|cantina|wings|dunkin|tropical smoothie|smoothie king|jack in the box|carl'?s jr|hardee|bojangles|cook ?out|panda express|qdoba|moe'?s|el chico|chuy|olive ?tree|pollo/i],
-  ['Gas and auto', /shell|exxon|chevron|\bbp\b|marathon|speedway|wawa|circle k|racetrac|murphy|valero|sunoco|gas|fuel|autozone|o'?reilly|jiffy|car wash|tire/i],
+  ['Gas and auto', /(?<![a-z])(?:shell|exxon|chevron|\bbp\b|marathon|speedway|wawa|circle k|racetrac|murphy|valero|sunoco|gas\b|fuel|autozone|o'?reilly|jiffy|car wash|tires?\b)/i],
   ['Subscriptions', /netflix|spotify|hulu|disney|youtube|apple\.com\/bill|itunes|amazon prime|prime video|hbo|max\.com|paramount|peacock|audible|patreon|chatgpt|openai|anthropic|claude|microsoft|xbox|playstation|nintendo|adobe|dropbox|google (one|storage)|icloud|onlyfans|siriusxm|planet fitness|la fitness|anytime fitness|crunch fitness|gold'?s gym|\bymca\b|peloton|\bgym\b/i],
-  ['Utilities and phone', /electric|power|energy|water|sewer|utility|gulf power|fpl\b|verizon|at&t|t-mobile|sprint|cox|comcast|xfinity|spectrum|internet|mint mobile|visible/i],
-  ['Insurance', /insurance|state farm|geico|progressive|allstate|usaa (p&c|ins)|life ins/i],
-  ['Housing', /rent|mortgage|apartment|property mgmt|hoa\b|leasing/i],
-  ['Shopping', /amazon|amzn|target|best buy|ebay|etsy|home depot|lowe'?s|ikea|temu|shein|walgreens|cvs|dollar (general|tree)|tj ?maxx|ross/i],
-  ['Travel', /airline|southwest|delta|united|american air|spirit|frontier|hotel|marriott|hilton|airbnb|expedia|booking\.com|hertz|avis|enterprise|alamo|budget rent|turo|uber|lyft/i],
+  ['Utilities and phone', /(?<![a-z])(?:electric|power|energy|water|sewer|utility|gulf power|fpl\b|verizon|at&t|t-?mobile|sprint|cox\b|comcast|xfinity|spectrum|internet|mint mobile|visible|frontier comm)/i],
+  ['Insurance', /(?<![a-z])(?:insurance|state farm|geico|progressive|allstate|usaa (p&c|ins)|life ins)/i],
+  ['Housing', /(?<![a-z])(?:rent\b|mortgage|apartment|property mgmt|hoa\b|leasing)/i],
+  ['Shopping', /(?<![a-z])(?:amazon|amzn|target|best buy|ebay|etsy|home depot|lowe'?s|ikea|temu|shein|walgreens|cvs|dollar (general|tree)|tj ?maxx|ross\b)/i],
+  ['Travel', /(?<![a-z])(?:airline|southwes|(?:delta|united) (?:air|\d)|american air|(?:spirit|frontier) (?:air|\d)|hotel|marriott|hilton|airbnb|expedia|booking\.com|hertz|avis\b|enterprise|alamo|budget rent|turo|uber|lyft)/i],
   ['Health', /pharmacy|doctor|dental|clinic|hospital|medical|optometr|urgent care|labcorp|quest diag/i],
-  ['Fees and interest', /\bfee\b|interest charge|overdraft|late charge/i],
+  ['Fees and interest', /(?<![a-z])(?:\bfee\b|interest charge|overdraft|late charge)/i],
 ];
 
 // Bank category names ("Transfer", "Restaurants", "Paycheck") -> the categories above.
@@ -172,10 +179,10 @@ const BANK_CATEGORIES = [
   ['Income', /paycheck|payroll|income|salary|deposit|interest (earned|paid)|refund/i],
   ['Dining', /restaurant|dining|fast food|coffee|food (and|&) drink/i],
   ['Groceries', /grocer|supermarket/i],
-  ['Gas and auto', /\bgas\b|fuel|auto|car|vehicle/i],
+  ['Gas and auto', /\bgas\b|fuel|\bauto\b|automotive|\bcars?\b|vehicle/i],
   ['Utilities and phone', /utilit|phone|internet|cable|mobile/i],
   ['Insurance', /insurance/i],
-  ['Housing', /rent|mortgage|housing/i],
+  ['Housing', /\brent\b|mortgage|housing/i],
   ['Travel', /travel|airline|hotel|lodging/i],
   ['Health', /health|medical|pharmac|doctor/i],
   ['Fees and interest', /\bfees?\b|interest charge/i],
@@ -187,6 +194,8 @@ export function categorize(t) {
   const sub = CATEGORY_RULES.find(([name]) => name === 'Subscriptions')[1];
   if (t.amount < 0 && sub.test(t.description)) return 'Subscriptions';
   // Rent paid by Zelle or transfer is still rent (it was left out of spending as a transfer).
+  if (isCardPayment(t)) return 'Transfers';
+  if (CAR_RENTAL.test(t.description)) return 'Travel';
   if (t.amount < 0 && /\brent\b|mortgage|property m(gmt|anagement)/i.test(t.description)) return 'Housing';
   if (t.category) return BANK_CATEGORIES.find(([, re]) => re.test(t.category))?.[0] || t.category;
   for (const [name, re] of CATEGORY_RULES) if (re.test(t.description)) return name;
@@ -294,6 +303,7 @@ function inRange(list, { from, to, account }) {
   return withCategory(list).filter((t) => (!from || t.date >= from) && (!to || t.date <= to) && (!account || String(t.account || '').toLowerCase().includes(String(account).toLowerCase())));
 }
 
+const SPENT_ON = new Set(CATEGORY_RULES.map(([name]) => name).filter((n) => n !== 'Income' && n !== 'Transfers'));
 // Spending by category and month (transfers and income left out of spending).
 export function summary(opts = {}) {
   const list = inRange(opts.list || loadTransactions(), opts);
@@ -305,12 +315,14 @@ export function summary(opts = {}) {
     if (!months.has(m)) months.set(m, { spent: new Map(), income: 0, transfers: 0 });
     const e = months.get(m);
     // A transaction without a category gets one here (the summary printed "undefined: $227.78").
-    const cat = t.category || categorize(t);
+    // A card payment stored under another name by an earlier version is still one.
+    const cat = isCardPayment(t) ? 'Transfers' : t.category || categorize(t);
     if (cat === 'Transfers') e.transfers += t.amount;
-    else if (t.amount > 0) e.income += t.amount;
+    // Money back from a shop lowers what was spent there; a payout or pay from one is income.
+    else if (t.amount > 0 && (!SPENT_ON.has(cat) || /pay ?out|payroll|direct dep|dir dep|deposit|earnings|proceeds|edi p/i.test(t.description))) e.income += t.amount;
     else e.spent.set(cat, (e.spent.get(cat) || 0) - t.amount);
   }
-  const lines = [`${list.length} transactions, ${list[0].date} to ${list.at(-1).date}${opts.account ? `, account "${opts.account}"` : ''}. Spending by category (transfers between accounts and card payments left out):`];
+  const lines = [`${list.length} transactions, ${list[0].date} to ${list.at(-1).date}${opts.account ? `, account "${opts.account}"` : ''}. Spending by category (transfers between accounts and card payments left out, refunds taken off):`];
   for (const [m, e] of [...months].sort()) {
     const total = [...e.spent.values()].reduce((a, b) => a + b, 0);
     lines.push(`\n${m}: spent ${money(total)}, income ${money(e.income)}`);
@@ -356,7 +368,7 @@ export function recurring(source = loadTransactions()) {
   const list = withCategory(source);
   const groups = new Map();
   for (const t of list) {
-    if (t.amount >= 0 || t.category === 'Transfers') continue;
+    if (t.amount >= 0 || t.category === 'Transfers' || isCardPayment(t)) continue;
     const k = merchantKey(t.description);
     if (!k) continue;
     if (!groups.has(k)) groups.set(k, []);

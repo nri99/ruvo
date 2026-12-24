@@ -4,6 +4,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -152,6 +153,15 @@ export function modelChoice(value) {
   return out;
 }
 
+/** The first argument this script doesn't know, or null. An unknown one was ignored, and the engine was installed anyway (2026-12-24). */
+export function unknownArg(argv = []) {
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--model') i++;
+    else if (argv[i] !== '--suggest' && !argv[i].startsWith('--model=')) return argv[i];
+  }
+  return null;
+}
+
 /** The --model choice from the command line: a list of STARTER_MODELS keys ([] = none), or null when not given. */
 export function modelArg(argv = []) {
   let v = null;
@@ -181,8 +191,60 @@ export function modelMenu() {
   return Object.values(STARTER_MODELS).map((m, i) => `  ${i + 1}) ${m.name}, ${m.size}: ${m.fits}`);
 }
 
+/**
+ * The starter model that suits this PC: { key, gpu, vram, ram } (GB). The 9B was suggested to everybody, also to a laptop
+ * without a graphics card, where it answers painfully slowly (2026-12-24). A built-in graphics chip reports little memory
+ * of its own, so it counts as none. Hardware that could not be read (null) gets the 9B, as before.
+ */
+export function suggestedModel(hw) {
+  if (!hw) return { key: '9b' };
+  const { gpu = '', vram = 0, ram = 0 } = hw;
+  // A little under the round number: an 8 GB card can report 7.9, a 16 GB PC 15.6.
+  const key = vram >= 7.5 ? '9b' : vram >= 3.5 ? '4b' : ram >= 11.5 ? '4b' : '2b';
+  return { key, gpu, vram, ram };
+}
+
+/** The line shown above the question, e.g. "This PC: RTX 3060 (12 GB), 32 GB of RAM. Best start: 1) Qwen3.5 9B". */
+export function suggestionText(s) {
+  const n = Object.keys(STARTER_MODELS).indexOf(s.key) + 1;
+  const pc = s.ram ? `This PC: ${s.vram >= 3.5 ? `${s.gpu || 'graphics card'} (${Math.round(s.vram)} GB)` : 'no graphics card with 4 GB or more found'}, ${Math.round(s.ram)} GB of RAM. ` : '';
+  return `${pc}Best start: ${n}) ${STARTER_MODELS[s.key].name}`;
+}
+
+/** "name|GB" lines -> the card with the most memory of its own, { gpu, vram }. */
+export function biggestGpu(text) {
+  let best = { gpu: '', vram: 0 };
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const i = line.lastIndexOf('|');
+    const vram = i < 0 ? 0 : Number(line.slice(i + 1).trim());
+    if (vram > best.vram) best = { gpu: line.slice(0, i).trim(), vram };
+  }
+  return best;
+}
+
+// This PC's graphics memory and RAM, or null when they can't be read.
+function hardwareNow() {
+  const ram = os.totalmem() / 1073741824;
+  const out = (file, args) => execFileSync(file, args, { encoding: 'utf8', windowsHide: true, timeout: 20000, stdio: ['ignore', 'pipe', 'ignore'] });
+  try {
+    if (process.platform === 'win32') {
+      // The display class registry key has the true size (Win32_VideoController stops at 4 GB).
+      const script = "[Threading.Thread]::CurrentThread.CurrentCulture = 'en-US'; Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0*' -ErrorAction SilentlyContinue | ForEach-Object { $v = $_.'HardwareInformation.qwMemorySize'; if ($v) { \"$($_.DriverDesc)|$([math]::Round([double]$v / 1073741824, 1))\" } }; exit 0";
+      return { ram, ...biggestGpu(out('powershell.exe', ['-NoProfile', '-Command', script])) };
+    }
+    const lines = [];
+    try { lines.push(...out('nvidia-smi', ['--query-gpu=name,memory.total', '--format=csv,noheader,nounits']).trim().split('\n').map((l) => { const [name, mb] = l.split(/,(?=[^,]*$)/); return `${name}|${Number(mb) / 1024}`; })); } catch { /* no NVIDIA card */ }
+    let cards = [];
+    try { cards = fs.readdirSync('/sys/class/drm').filter((d) => /^card\d+$/.test(d)); } catch { /* no graphics at all */ }
+    for (const c of cards) {
+      try { lines.push(`AMD graphics card|${Number(fs.readFileSync(`/sys/class/drm/${c}/device/mem_info_vram_total`, 'utf8')) / 1073741824}`); } catch { /* not an AMD card */ }
+    }
+    return { ram, ...biggestGpu(lines.join('\n')) };
+  } catch { return null; }
+}
+
 /** Streams a starter model into dir via a .part file, so a broken download never looks like a model. Returns the path. */
-export async function downloadModel(key, dir, { fetchImpl = fetch, log = console.log } = {}) {
+export async function downloadModel(key, dir, { fetchImpl = fetch, log = console.log, freeBytes = (d) => { const s = fs.statfsSync(d); return s.bavail * s.bsize; } } = {}) {
   const m = STARTER_MODELS[key];
   if (!m) throw new Error(`Unknown model "${key}".`);
   const dest = path.join(dir, m.file);
@@ -191,6 +253,13 @@ export async function downloadModel(key, dir, { fetchImpl = fetch, log = console
   if (!res.ok || !res.body) throw new Error(`Failed to download ${m.file} (HTTP ${res.status}).`);
   const total = Number(res.headers.get('content-length')) || 0;
   fs.mkdirSync(dir, { recursive: true });
+  // Said before gigabytes are downloaded, not when the disk is full.
+  let free = Infinity;
+  try { free = freeBytes(dir); } catch { /* unknown: just try */ }
+  if (total && free < total + 5e8) {
+    await res.body.cancel?.().catch(() => {});
+    throw new Error(`Not enough disk space for ${m.file}: it needs ${(total / 1e9).toFixed(1)} GB and ${(free / 1e9).toFixed(1)} GB is free on the disk with ${dir}. Free some space, then run setup again.`);
+  }
   const part = `${dest}.part`;
   const out = fs.createWriteStream(part);
   let got = 0, shown = -1;
@@ -213,6 +282,17 @@ export async function downloadModel(key, dir, { fetchImpl = fetch, log = console
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  const odd = unknownArg(process.argv.slice(2));
+  if (odd !== null) {
+    console.log(`${/^(-h|--help)$/.test(odd) ? '' : `Unknown option "${odd}"; nothing was changed.\n`}Usage: node scripts/setup-engine.mjs [--model 9b|35b|4b|2b|none] installs or updates llama.cpp (and a model).\n       node scripts/setup-engine.mjs --suggest only says which model suits this PC.`);
+    process.exit(/^(-h|--help)$/.test(odd) ? 0 : 2);
+  }
+  // For the installers: the suggested number, a tab, and the line to show.
+  if (process.argv.includes('--suggest')) {
+    const s = suggestedModel(hardwareNow());
+    console.log(`${Object.keys(STARTER_MODELS).indexOf(s.key) + 1}\t${suggestionText(s)}`);
+    process.exit(0);
+  }
   let wantedModel = null;
   // An unknown name skips the model rather than failing the whole setup (the installers pass the typed answer).
   try { wantedModel = modelArg(process.argv.slice(2)); } catch (e) { console.log(`${e.message} No model downloaded now.`); wantedModel = []; }
@@ -261,9 +341,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
       console.log('\nNo model yet. Which one should Ruvo download? (several: 1,2)');
       for (const line of modelMenu()) console.log(line);
       console.log('  n) Not now');
+      const best = suggestedModel(hardwareNow());
+      console.log(suggestionText(best));
+      const def = Object.keys(STARTER_MODELS).indexOf(best.key) + 1;
       for (;;) {
-        const a = (await rl.question('Choice [1]: ')).trim();
-        try { choice = modelChoice(a || '1'); break; } catch (e) { console.log(e.message); }
+        const a = (await rl.question(`Choice [${def}]: `)).trim();
+        try { choice = modelChoice(a || String(def)); break; } catch (e) { console.log(e.message); }
       }
       rl.close();
     }

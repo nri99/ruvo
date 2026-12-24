@@ -1,11 +1,12 @@
 // Tests for scripts/setup-engine.mjs in Ruvo, offline: GitHub release lookup errors (rate limits, bad HTTP status,
 // unexpected JSON), token headers, archive download error handling, and PowerShell path quoting.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildNumber, installedBuild, installEngine, versionText, githubHeaders, psQuote, fetchLlamaAsset, downloadArchive, downloadModel, modelArg, modelChoice, modelMenu, starterTiers, STARTER_MODELS, zipExtractCommand } from './setup-engine.mjs';
+import { buildNumber, installedBuild, installEngine, versionText, githubHeaders, psQuote, fetchLlamaAsset, downloadArchive, downloadModel, modelArg, modelChoice, modelMenu, unknownArg, suggestedModel, suggestionText, biggestGpu, starterTiers, STARTER_MODELS, zipExtractCommand } from './setup-engine.mjs';
 
 let failed = 0;
 const check = (name, fn) => {
@@ -178,6 +179,45 @@ check('modelMenu: four lines in 1-4 order, and both installers print exactly the
     for (const line of menu) assert.ok(text.includes(line.trim()), `${f} is missing: ${line.trim()}`);
     assert.ok(!/Qwen3 8B|Qwen3 1\.7B/.test(text), `${f} still offers the old models`);
   }
+});
+check('suggestedModel: fits the graphics memory, else the RAM; small PCs never get a model too big for them', () => {
+  // [video GB, RAM GB, model], from the menu's own words about each model.
+  for (const [vram, ram, key] of [[8, 32, '9b'], [7.9, 15.6, '9b'], [24, 64, '9b'], [6, 16, '4b'], [4, 8, '4b'], [0, 15.6, '4b'], [2, 32, '4b'], [0.5, 7.8, '2b'], [0, 4, '2b']]) {
+    assert.equal(suggestedModel({ gpu: 'X', vram, ram }).key, key, `${vram} GB video, ${ram} GB RAM`);
+  }
+  assert.equal(suggestedModel(null).key, '9b');
+  assert.equal(suggestionText(suggestedModel({ gpu: 'RTX 3060', vram: 12, ram: 31.8 })), 'This PC: RTX 3060 (12 GB), 32 GB of RAM. Best start: 1) Qwen3.5 9B');
+  assert.match(suggestionText(suggestedModel({ vram: 0.5, ram: 7.8 })), /no graphics card with 4 GB or more found, 8 GB of RAM\. Best start: 4\) Qwen3\.5 2B/);
+  assert.equal(suggestionText(suggestedModel(null)), 'Best start: 1) Qwen3.5 9B');
+  assert.deepEqual(biggestGpu('Intel UHD Graphics|0.1\r\nNVIDIA GeForce RTX 4070|12\r\nbroken|x\r\n'), { gpu: 'NVIDIA GeForce RTX 4070', vram: 12 });
+  assert.deepEqual(biggestGpu(''), { gpu: '', vram: 0 });
+});
+check('an unknown option is refused before anything is installed', () => {
+  assert.equal(unknownArg([]), null);
+  assert.equal(unknownArg(['--model', '9b']), null);
+  assert.equal(unknownArg(['--model=9b,35b']), null);
+  assert.equal(unknownArg(['--suggest']), null);
+  assert.equal(unknownArg(['--model', '9b', '--sugest']), '--sugest');
+  assert.equal(unknownArg(['--help']), '--help');
+});
+check('--suggest runs on this PC and only answers', () => {
+  const out = execFileSync(process.execPath, [path.join(path.dirname(fileURLToPath(import.meta.url)), 'setup-engine.mjs'), '--suggest'], { encoding: 'utf8' });
+  assert.match(out, /^[1-4]\t.*Best start: [1-4]\) Qwen\S+ \S+\r?\n$/);
+});
+check('both installers offer the suggested model as the default answer', () => {
+  for (const f of ['install.ps1', 'install.sh']) {
+    const text = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), f), 'utf8');
+    assert.match(text, /setup-engine\.mjs --suggest/);
+    assert.match(text, /Choice \[\$best\]/);
+  }
+});
+await checkAsync('downloadModel: a disk without room is said before the download, and leaves nothing behind', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruvo-space-'));
+  try {
+    const fetchImpl = async () => new Response('12345', { headers: { 'content-length': '5200000000' } });
+    await assert.rejects(downloadModel('9b', dir, { fetchImpl, log: () => {}, freeBytes: () => 3e9 }), /Not enough disk space .*5\.2 GB and 3\.0 GB is free/);
+    assert.deepEqual(fs.readdirSync(dir), []);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 check('install.ps1: runs npm and npx as .cmd, since Windows blocks npm.ps1 by default', () => {
   const text = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'install.ps1'), 'utf8');

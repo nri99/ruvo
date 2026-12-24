@@ -53,8 +53,12 @@ else
   echo "  3) Qwen3.5 4B, 2.7 GB: for a graphics card with 4 to 6 GB, or no graphics card and 16 GB of RAM"
   echo "  4) Qwen3.5 2B, 2.0 GB: for older PCs with no graphics card and 8 GB of RAM (simple tasks only)"
   echo "  n) None for now (put your own .gguf file in $DIR/models later)"
-  model="$(ask 'Choice [1]: ')"
-  model="${model:-1}"
+  # What suits this PC's graphics card and RAM ("3<tab>This PC: ..."); 1 if that can't be told.
+  suggest="$(node scripts/setup-engine.mjs --suggest </dev/null 2>/dev/null || true)"
+  best="${suggest%%$'\t'*}"
+  case "$best" in [1-4]) echo "${suggest#*$'\t'}" ;; *) best=1 ;; esac
+  model="$(ask "Choice [$best]: ")"
+  model="${model:-$best}"
 fi
 
 say "Downloading the browser, the engine and the model (a few minutes)"

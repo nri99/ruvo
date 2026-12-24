@@ -24,6 +24,7 @@ release is tagged in git (`git tag -l`); the running version shows at the bottom
 - **Email defenses:** a domain whose DKIM keys are revoked is no longer reported as having DKIM.
 - **Holidays** are named on their own day, with the day off beside it when they fall on a weekend; **paper searches** give the
   best match first; a **news** headline is listed once.
+- **Small models redo less right work.** Ruvo recomputes sums itself from the numbers in your request and files, so a right total is no longer sent back; and a doubted value about your own files is checked against the file and the calculator, not searched for on the web.
 - **The installer suggests the model that fits your PC** (it reads the graphics card and RAM; it used to suggest the 5.2 GB one to everybody), says when the disk has too little room before downloading, and the setup script refuses options it doesn't know.
 - **Spending summaries:** paying a card's bill is no longer counted as spending on top of the purchases, refunds are taken off, and shop names are found as whole words ("gas" is not in LAS VEGAS).
 - **Records:** "today" is the day on your PC's clock, and a date that doesn't exist is refused.

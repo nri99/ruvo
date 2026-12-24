@@ -2,6 +2,8 @@ import { savePrompt } from './expertimatrix.js';
 import { correctedOrNoted, cleanRunFindings, codeRateBacked, farZipCandidates, requestZip, testedValueFindings, thinkingAloud, zipAreaIssues } from './expertcheck.js';
 import { BOOKING_CHANNEL_RULE, bookingChannelIssue, budgetMismatchIssues, expertCorrection, expertTiming, timingParts, logReview, wrongAreaIssues } from './expertcheck.js';
 import { knownZipCenters, loadZipCenters } from './weather.js';
+import { ownNumbersNote } from './claimsources.js';
+import { ownNumbersOnly, provenValues } from './ownmath.js';
 import { evidenceRecords, fileTotals, factEvidence, groundingIssues, assessGrounding, calculatedFacts, evidencePacket, REVIEW_GROUNDING_RULES } from './grounding.js';
 import { readOwnItems } from './ownitems.js';
 import {markAuthored,safeRecall,safePastMessages,rejectedAnswers} from './provenance.js';
@@ -644,6 +646,7 @@ export class Agent {
     const numeric = value => String(value).replace(/[$,%~≈\s]/g, '');
     const quoted = new Set(supported.map(numeric));
     const worked = fileTotals(evidenceRecords(this.evidence || [], options), options.request); // sums over the user's own file
+    const proven = provenValues(content, evidenceRecords(this.evidence || [], options), options.request); // sums Ruvo redid itself (ownmath.js)
     const legacy = unsupportedClaims(content, sources, [options.context, calculatedFacts(content, this.evidence || [], options)].join('\n'));
     // Approximate absence is uncertain, not a reason to send a correct answer back. Strong scoped
     // contradictions/unknown-fee guesses above still get the one verification attempt.
@@ -665,8 +668,9 @@ export class Agent {
     const req = this.role === 'coder' ? String(Agent.prototype.currentRequest.call(this) || '') : '';
     const fromRequest = (c) => req && ['scope', 'copy'].includes(c.kind) && String(c.value || '').length > 1 && req.includes(String(c.value));
     const coderNoise = (c) => this.role === 'coder' && ['number', 'name', 'date', 'year'].includes(c.kind);
+    const own = (c) => ['scope', 'copy', 'price', 'percentage', 'number'].includes(c.kind) && proven(c.value);
     const researchIssues = this.taskMemo?.deepResearch ? checkResearchAnswer(content, this.taskMemo.deepResearch, sources) : [];
-    return [...wrongChannel, ...wrongArea, ...wrongBudget, ...researchIssues, ...scoped.filter((c) => !fromRequest(c)), ...legacy.filter(c => !c.approx && !seen.has(c.value) && !codeRate(c) && !codeMath(c) && !coderNoise(c) && !(['price','percentage','number','time'].includes(c.kind) && quoted.has(numeric(c.value))) && !(c.kind === 'price' && worked.has(Number(numeric(c.value)))))];
+    return [...wrongChannel, ...wrongArea, ...wrongBudget, ...researchIssues, ...scoped.filter((c) => !fromRequest(c) && !own(c)), ...legacy.filter(c => !own(c) && !c.approx && !seen.has(c.value) && !codeRate(c) && !codeMath(c) && !coderNoise(c) && !(['price','percentage','number','time'].includes(c.kind) && quoted.has(numeric(c.value))) && !(c.kind === 'price' && worked.has(Number(numeric(c.value)))))];
   }
 
   annotateFacts(event, claims) {
@@ -2450,7 +2454,8 @@ export class Agent {
               allowFixes(step);
               thinkNext = true;
               const list = claims.slice(0, 10).map((c) => `- ${c.value} (${c.kind}${c.actual ? `: ${c.actual}` : ''})`).join('\n');
-              this.messages.push({ role: 'user', content: `[Ruvo fact check] These claims have a concrete grounding conflict or lack an independent source:\n${list}\nFor each one, use an independent source about the SAME entity, date/period, place, role and unit. A matching number elsewhere or text printed by your script does not support it. For unknown fees, prices, admission and opening hours, write not listed; do not add estimated ranges, percentages or totals. Calculations must use source-backed inputs. Correct/remove each unsupported claim, then give the complete answer only.` });
+              const own = this.role !== 'coder' && ownNumbersOnly(evidenceRecords(this.evidence || [], this.groundingOptions()));
+              this.messages.push({ role: 'user', content: own ? ownNumbersNote(claims, content, this.evidence, { ...this.groundingOptions(), tools: toolNames }) : `[Ruvo fact check] These claims have a concrete grounding conflict or lack an independent source:\n${list}\nFor each one, use an independent source about the SAME entity, date/period, place, role and unit. A matching number elsewhere or text printed by your script does not support it. For unknown fees, prices, admission and opening hours, write not listed; do not add estimated ranges, percentages or totals. Calculations must use source-backed inputs. Correct/remove each unsupported claim, then give the complete answer only.` });
               this.addEvent({ type: 'notice', content: `Fact check: ${claims.length} value${claims.length > 1 ? 's' : ''} in the answer weren't found in any source; sent the agent back to verify: ${claims.slice(0, 6).map((c) => c.value).join(', ')}` });
               continue;
             }

@@ -226,6 +226,27 @@ try {
   await Promise.race([r6done, new Promise((r) => { setTimeout(r, 15000); })]);
   const slips = writer.events.filter((e) => e.receipt);
   check('a run that saved a file ends with a receipt from the record; one that only read has none', slips.length === 1 && slips[0].receiptOk && /1 file saved and there/.test(slips[0].content) && !agent.events.some((e) => e.receipt), JSON.stringify([slips, writer.events.slice(-4)]).slice(0, 900));
+
+  // A doubted sum about the user's own file: the note rules out the web and names tools the agent really has (2026-12-24).
+  fs.writeFileSync(path.join(ws, 'lease.txt'), 'Late fee: $75 after the 5th day, plus $10 for each additional day.\n');
+  let step7 = 0, doubtNote = '', offered = [];
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init?.body || '{}'), all = (body.messages || []).map((m) => String(m.content));
+    if (!all.some((c) => c.includes('late fee on the 7th'))) return sse([{ choices: [{ delta: { content: 'NONE' } }] }]);
+    const note = all.find((c) => c.includes('[Ruvo fact check]'));
+    if (note) { doubtNote ||= note; offered = (body.tools || []).map((t) => t.function?.name); return sse([{ choices: [{ delta: { content: 'The late fee on the 7th is $75 + $10 = $85.' } }] }]); }
+    step7++;
+    if (step7 === 1) return sse([{ choices: [{ delta: { tool_calls: [{ index: 0, id: 'r1', function: { name: 'read_file', arguments: '{"path":"lease.txt"}' } }] } }] }]);
+    return sse([{ choices: [{ delta: { content: 'Your late fee on the 7th comes to $115 in total.' } }] }]);
+  };
+  const tenant = new Agent(hub, { name: 'Tenant', model: 'cloud:test/fake-model', workspace: ws, selfCheck: false, effort: 'medium' });
+  const r7done = tenant.waitForIdle();
+  tenant.send('Read lease.txt. What is my late fee on the 7th?');
+  const r7 = await Promise.race([r7done, new Promise((r) => { setTimeout(() => r('timeout'), 15000); })]);
+  check('a wrong sum about the user\'s own file goes back with the file\'s line and no web search, and the right one goes through',
+    r7 !== 'timeout' && /\$115/.test(doubtNote) && /Late fee: \$75/.test(doubtNote) && /do not search the web/.test(doubtNote) && /\$85/.test(r7.answer) && !/not confirmed|Unconfirmed/i.test(r7.answer),
+    JSON.stringify({ doubtNote, r7 }).slice(0, 900));
+  check('...and names only tools it offered', ['money', 'dates', 'run_python'].every((t) => !new RegExp(`with ${t}\\b`).test(doubtNote) || offered.includes(t)), offered.join());
 } finally {
   globalThis.fetch = origFetch;
   fs.rmSync(tmp, { recursive: true, force: true });

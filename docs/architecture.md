@@ -37,7 +37,7 @@ area: `browser`, `commands`, `control`, `desktop`, `everyday`, `files`, `jobs`, 
 `experts.js`, `expertimatrix.js`, `cloud.js`, `chatgpt.js`, `anthropic.js`, `keystore.js` (encrypted keys),
 `billing.js` (Free/Plan/Paid evidence), `cost.js`, `modelpick.js` (the local model used when none is named).
 
-**Answer quality:** `factcheck.js`, `grounding.js`, `answerchecks.js`, `expertcheck.js`, `offerchecks.js`,
+**Answer quality:** `factcheck.js`, `grounding.js`, `ownmath.js` (sums Ruvo proves itself), `claimsources.js` (what the sources say about a doubted value), `answerchecks.js`, `expertcheck.js`, `offerchecks.js`,
 `requestcheck.js`, `sources.js`, `provenance.js`, `toolstatus.js`, `jobstatus.js`, `notfound.js`, `sameplace.js`,
 `syntaxcheck.js`.
 

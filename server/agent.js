@@ -3,7 +3,7 @@ import { correctedOrNoted, cleanRunFindings, codeRateBacked, farZipCandidates, r
 import { BOOKING_CHANNEL_RULE, bookingChannelIssue, budgetMismatchIssues, expertCorrection, expertTiming, timingParts, logReview, wrongAreaIssues } from './expertcheck.js';
 import { knownZipCenters, loadZipCenters } from './weather.js';
 import { ownNumbersNote } from './claimsources.js';
-import { ownNumbersOnly, provenValues } from './ownmath.js';
+import { ownNumbersOnly, provenValues, saidInFile } from './ownmath.js';
 import { evidenceRecords, fileTotals, factEvidence, groundingIssues, assessGrounding, calculatedFacts, evidencePacket, REVIEW_GROUNDING_RULES } from './grounding.js';
 import { readOwnItems } from './ownitems.js';
 import {markAuthored,safeRecall,safePastMessages,rejectedAnswers} from './provenance.js';
@@ -638,6 +638,12 @@ export class Agent {
       if (far.length) await loadZipCenters([requestZip(request), ...far.map((c) => c.zip)]);
     } catch { /* the check is skipped */ }
   }
+  // Which values of an answer Ruvo can prove from the user's own request and files (ownmath.js).
+  ownSums(content) {
+    const options = Agent.prototype.groundingOptions.call(this);
+    return provenValues(content, evidenceRecords(this.evidence || [], options), options.request);
+  }
+
   factClaims(content) {
     const options = Agent.prototype.groundingOptions.call(this);
     const sources = factEvidence(this.evidence || [], options);
@@ -646,7 +652,8 @@ export class Agent {
     const numeric = value => String(value).replace(/[$,%~≈\s]/g, '');
     const quoted = new Set(supported.map(numeric));
     const worked = fileTotals(evidenceRecords(this.evidence || [], options), options.request); // sums over the user's own file
-    const proven = provenValues(content, evidenceRecords(this.evidence || [], options), options.request); // sums Ruvo redid itself (ownmath.js)
+    const records = evidenceRecords(this.evidence || [], options);
+    const proven = this.ownSums ? this.ownSums(content) : Agent.prototype.ownSums.call(this, content); // sums Ruvo redid itself (ownmath.js)
     const legacy = unsupportedClaims(content, sources, [options.context, calculatedFacts(content, this.evidence || [], options)].join('\n'));
     // Approximate absence is uncertain, not a reason to send a correct answer back. Strong scoped
     // contradictions/unknown-fee guesses above still get the one verification attempt.
@@ -668,7 +675,7 @@ export class Agent {
     const req = this.role === 'coder' ? String(Agent.prototype.currentRequest.call(this) || '') : '';
     const fromRequest = (c) => req && ['scope', 'copy'].includes(c.kind) && String(c.value || '').length > 1 && req.includes(String(c.value));
     const coderNoise = (c) => this.role === 'coder' && ['number', 'name', 'date', 'year'].includes(c.kind);
-    const own = (c) => ['scope', 'copy', 'price', 'percentage', 'number'].includes(c.kind) && proven(c.value);
+    const own = (c) => ['scope', 'copy', 'price', 'percentage', 'number'].includes(c.kind) && (proven(c.value) || (['scope', 'copy'].includes(c.kind) && saidInFile(c.value, content, records)));
     const researchIssues = this.taskMemo?.deepResearch ? checkResearchAnswer(content, this.taskMemo.deepResearch, sources) : [];
     return [...wrongChannel, ...wrongArea, ...wrongBudget, ...researchIssues, ...scoped.filter((c) => !fromRequest(c) && !own(c)), ...legacy.filter(c => !own(c) && !c.approx && !seen.has(c.value) && !codeRate(c) && !codeMath(c) && !coderNoise(c) && !(['price','percentage','number','time'].includes(c.kind) && quoted.has(numeric(c.value))) && !(c.kind === 'price' && worked.has(Number(numeric(c.value)))))];
   }
@@ -2528,7 +2535,8 @@ export class Agent {
           if (!computeNudged && this.activeTools().some(([n]) => n === 'run_python') && content.trim() && !abort.signal.aborted && !questionOpen()
             && CALC_REQUEST.test(this.currentRequest())) {
             const context = `${this.messages.filter((m) => m.role === 'user').map((m) => m.content).join('\n')}\n${this.taskContext?.statements || ''}`;
-            const worked = workedOutValues(content, `${(this.evidence || []).join('\n')}\n${context}`);
+            const sure = this.ownSums(content);
+            const worked = workedOutValues(content, `${(this.evidence || []).join('\n')}\n${context}`).filter((v) => !sure(v));
             if (worked.length) {
               computeNudged = true;
               allowFixes(step);

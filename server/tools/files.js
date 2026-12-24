@@ -3,8 +3,21 @@
 // these tools share (built in tools.js). Keep each tool's text as it is: its name, description and inputs are what
 // the model sees (scripts/tool-list-test.mjs).
 import { autoVerifyEdit, checkEditPrecondition, checkLocalImports, exportChangeImpact, postEditQualityWarnings, recordFileRead, shouldNudgePlanBeforeEdit, suggestRelatedTests } from '../coderintel.js';
+import fs from 'node:fs';
+import path from 'node:path';
 import { findSymbolDefinitions, findSymbolReferences } from '../codeintel.js';
 import { staticBugCheck } from '../syntaxcheck.js';
+
+// Asked to "read lease.txt in your workspace", an agent searched the whole computer for that name, opened the user's real
+// 56-page lease and answered from it (2026-12-24). A file name that is in the workspace is answered with that file.
+export function inWorkspace(query, workspace) {
+  const names = String(query || '').match(/[\w()-][\w .()-]*\.[a-z0-9]{2,5}\b/gi) || [];
+  for (const name of names.flatMap((n) => [n, n.split(/\s+/).at(-1)])) {
+    const file = path.join(workspace || '.', path.basename(name));
+    if (workspace && fs.existsSync(file) && fs.statSync(file).isFile()) return `${path.basename(name)} is in your workspace: ${file}\nRead that one (read_file, or read_document for Word, Excel and PDF). The user's other documents were not searched.`;
+  }
+  return '';
+}
 
 export default function filesTools(ctx) {
   const { EXEC_FILE, agent, consentFileRefusal, createDocument, csvShapeNote, detectBlock, diskUsage, drive, duplicateFiles, fileBatchPlan, fileSearchResult, fn, formatBatchPlan, formatDiskUsage, formatDuplicates, fs, fullUrl, fuzzyReplace, globToRegex, guardSite, inWorkspace, isBinary, outsideNote, path, pathGlobToRegex, profileFabrication, readDocument, recalledFile, recordWrite, resolve, searchFiles, stripLineNumbers, syntaxNote, truncateMiddle, walk, writeApproval } = ctx;
@@ -311,7 +324,7 @@ export default function filesTools(ctx) {
         query: { type: 'string', description: 'Keywords, e.g. "lease pets deposit"' },
         limit: { type: 'number', description: 'Maximum files to return (default 8)' },
       }, ['query']),
-      run: ({ query, limit }) => fileSearchResult('search_my_files', searchFiles(String(query || ''), Math.min(20, Number(limit) || 8)), { workspace: agent.workspace, showAuthored: true }),
+      run: ({ query, limit }) => inWorkspace(query, agent.workspace) || fileSearchResult('search_my_files', searchFiles(String(query || ''), Math.min(20, Number(limit) || 8)), { workspace: agent.workspace, showAuthored: true }),
     },
 
     read_document: {

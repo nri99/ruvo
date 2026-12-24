@@ -1,6 +1,10 @@
 // Tests for server/ownmath.js: sums Ruvo proves itself are not sent back, anything it can't prove still is. The expected
 // values are worked out by hand. Run: node scripts/ownmath-test.mjs
-import { evaluate, ownNumbersOnly, provenValues } from '../server/ownmath.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { evaluate, ownNumbersOnly, provenValues, saidInFile } from '../server/ownmath.js';
+import { inWorkspace } from '../server/tools/files.js';
 import { doubtList, lineOf, ownNumbersNote, sourceLines } from '../server/claimsources.js';
 import { Agent } from '../server/agent.js';
 
@@ -28,12 +32,34 @@ check('with a web page in play nothing is proven here: the scope checks decide',
 check('evaluate: order of operations, brackets, percent, no plain number', Math.abs(evaluate('2 + 3 × 4').value - 14) < 1e-9 && evaluate('(1,450 + 50) / 2').value === 750 && Math.abs(evaluate('200 × 18%').value - 36) < 1e-9 && evaluate('5') === null && evaluate('5 + ') === null && evaluate('5 / 0') === null);
 
 // The whole check, as an answer meets it.
-const claims = (answer, evidence, request) => { const a = Object.assign(Object.create(Agent.prototype), { evidence, messages: [], files: [], events: [], role: 'general', workspace: 'C:/ws', taskMemo: null }); a.currentRequest = () => request; a.factualContext = () => ''; a.groundingOptions = () => ({ request, context: '', workspace: 'C:/ws', authoredPaths: [], history: [] }); return a.factClaims(answer).map((c) => c.value); };
+const claims = (answer, evidence, request) => { const a = Object.assign(Object.create(Agent.prototype), { evidence, messages: [{ role: 'user', content: request }], files: [], events: [], role: 'general', workspace: 'C:/ws', taskMemo: null }); a.currentRequest = () => request; a.factualContext = () => ''; a.groundingOptions = () => ({ request, context: '', workspace: 'C:/ws', authoredPaths: [], history: [] }); return a.factClaims(answer).map((c) => c.value); };
 const ev = [`money ${JSON.stringify(tip.args)}\n${tip.text}`];
 const right = claims('Each person pays **$33.98**. The total comes to $101.95 ($86.40 bill + $15.55 tip), split evenly among 3 people with each contributing $33.98.', ev, ask);
 check('the fact check lets the right tip answer through', right.length === 0, right.join(', '));
 const wrong = claims('Each person pays **$36.98**. The total comes to $110.95 ($86.40 bill + $15.55 tip), split among 3 people.', ev, ask);
 check('and still stops a wrong one', wrong.includes('$110.95') && wrong.includes('$36.98'), wrong.join(', '));
+
+// ---- real answers that were doubted wrongly (2026-12-24, six everyday questions on the live 9B)
+const py = (code, text) => ({ name: 'run_python', kind: 'derived', args: { code }, text: `[exit code 0]\n${text}` });
+check('a subtraction after a multiplication: $60 × 24 - $200', provenValues('$1,240 total ($60 × 24 - $200 gift card)', [file('$60 a month with a $200 gift card')], 'over 2 years')('$1,240'));
+const plan = file('Health plan 2026. Deductible: $1,500 a year. Emergency room copay: $250 a visit, paid first. After the deductible you pay 20% and the plan pays 80%. Out-of-pocket maximum: $6,000.');
+{ const good = '- Emergency room copay: **$250**\n- Deductible: **$1,500**\n- Out-of-pocket maximum: $6,000\n- Total: $250 + $1,500 = $1,750';
+  check('numbers a one-line file says about the same thing count', ['$250', '$1,500', '$6,000'].every((v) => saidInFile(v, good, [plan])));
+  const swapped = '- Deductible: $250\n- Emergency room copay: $1,500';
+  check('taken from the sentence next to it they do not', !saidInFile('$250', swapped, [plan]) && !saidInFile('$1,500', swapped, [plan]) && !saidInFile('$300', '- Deductible: $300', [plan]));
+  check('nor with a web page in play', !saidInFile('$250', good, [plan, { name: 'fetch_url', kind: 'source', text: '' }])); }
+{ const code = 'rent = 1450\nfee = 75 + 3 * 10\nprint(f"Total owed: ${rent + fee:.2f}")', lines = file('Rent is $1,450. The late fee is $75, plus $10 a day.');
+  check('a script on the user\'s own numbers, a general number used once', provenValues('You owe $1,555.', [lines, py(code, 'Total owed: $1555.00')], 'I pay on the 9th, 3 days late')('$1,555'));
+  const twice = py('print(85 * 12 * 12)', 'Total cost over a year: $12240');
+  check('the same general number twice is no proof, not even after the answer writes it itself', !provenValues('$85 × 12 = $1,020. The script said $12,240.', [file('$85 a month'), twice], 'What is a year?')('$12,240'));
+  check('nor is an amount a script made up', !provenValues('$118', [py('amount = 100\nprint(amount * 118 / 100)', '118.0')], 'How much with an 18% tip?')('$118'));
+  const fixed = py('print(85 * 12)', 'Total cost over a year: $1020');
+  check('a run corrected by a later one counts for nothing', !provenValues('$12,240', [file('$85, 12 payments'), twice, fixed], 'a year?')('$12,240') && provenValues('$1,020', [file('$85, 12 payments'), twice, fixed], 'a year?')('$1,020')); }
+{ const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'ruvo-named-'));
+  try {
+    fs.writeFileSync(path.join(ws, 'lease.txt'), 'x');
+    check('a named file in the workspace is not looked for in the user\'s own documents', /is in your workspace/.test(inWorkspace('lease.txt', ws)) && /is in your workspace/.test(inWorkspace('read lease.txt', ws)) && inWorkspace('lease pets deposit', ws) === '' && inWorkspace('other.txt', ws) === '' && inWorkspace('lease.txt', '') === '');
+  } finally { fs.rmSync(ws, { recursive: true, force: true }); } }
 
 // ---- the note that sends an answer back (2026-12-24: 20 of 22 saved answers about the user's own numbers were followed by a web search)
 const lease = file('Late fee: $75 after the 5th day, plus $10 for each additional day.\nMonthly rent is $1,450.');

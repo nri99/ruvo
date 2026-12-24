@@ -57,7 +57,7 @@ export async function modelInfo(name) {
 
 // Streams one assistant turn. Calls onThinking/onContent with text deltas as they arrive.
 // Resolves to { content, thinking, tool_calls, stats }.
-export async function chatStream({ model, messages, tools, think, numCtx, options = {}, signal, onThinking, onContent }) {
+export async function chatStream({ model, messages, tools, think, numCtx, options = {}, signal, onThinking, onContent, format }) {
   const body = {
     model,
     messages,
@@ -65,6 +65,7 @@ export async function chatStream({ model, messages, tools, think, numCtx, option
     stream: true,
     keep_alive: '30m',
     options: { num_ctx: numCtx, ...options },
+    ...(format ? { format } : {}),
   };
   if (think !== undefined) body.think = think;
 
@@ -79,7 +80,7 @@ export async function chatStream({ model, messages, tools, think, numCtx, option
     const text = await res.text().catch(() => '');
     // Models without thinking support reject the `think` flag; retry without it.
     if (think !== undefined && /think/i.test(text)) {
-      return chatStream({ model, messages, tools, think: undefined, numCtx, options, signal, onThinking, onContent });
+      return chatStream({ model, messages, tools, think: undefined, numCtx, options, signal, onThinking, onContent, format });
     }
     throw new Error(`Ollama error ${res.status}: ${text.slice(0, 500)}`);
   }

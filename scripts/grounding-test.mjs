@@ -1,5 +1,5 @@
 // 2026-11-09: high-confidence negatives and true controls; no model/site calls.
-import {factEvidence,groundingIssues,evidencePacket,absenceNote,REVIEW_GROUNDING_RULES,rowComparisonIssues,unlistedRowCodes,pathRankIssues} from '../server/grounding.js';
+import {factEvidence,groundingIssues,evidencePacket, evidenceRecords,absenceNote,REVIEW_GROUNDING_RULES,rowComparisonIssues,unlistedRowCodes,pathRankIssues} from '../server/grounding.js';
 import controls from './fixtures/grounding-true.mjs';
 import fs from 'node:fs';
 let failed=0;const check=(name,ok)=>{console.log(`${ok?'ok  ':'FAIL'} ${name}`);if(!ok)failed++;};
@@ -142,5 +142,13 @@ const long = 'Facts this page publishes (its structured data): ' + 'x '.repeat(4
 const p = evidencePacket([{ name: 'fetch_url', args: { url: 'https://www.yelp.com/biz/x' }, result: 'URL: https://www.yelp.com/biz/x\nTitle: Taqueria El Asador\n' + long }], 'Address: 7955 N Davis Hwy\nPhone: (850) 696-3232');
 check("the review packet keeps phones and street addresses from long source lines (g-mexican-dinner)", /696-3232/.test(p) && /7955 N Davis Hwy/.test(p));
 }
+
+// for_each adds up a column itself: "total of fees" is that sum, a single fee of the same size is not (2026-12-24).
+{ const ev = evidenceRecords([{ name: 'for_each', args: { items: 'a.txt' }, result: 'Totals (added up by Ruvo; use them as they are):\n- amount: total $3,390.00 from 14 rows; average $242.14' }], { request: 'list every fee' }), doubted = (a, e = ev) => groundingIssues(a, e, { request: 'list every fee' }).length > 0;
+  check("Ruvo's own sum of the fees is not doubted, one fee of that size is", !doubted('Total of fees: $3,390.00') && !doubted('Total fees: $3,390') && doubted('The late fee is $3,390.00.') && doubted('The deposit is $3,390.'));
+  const sums = evidenceRecords([{ name: 'for_each', args: { items: 'r' }, result: 'Totals (added up by Ruvo; use them as they are):\n- total amount: total $2,262.79 from 40 rows; average $56.57\n- By category: food 13 (total amount $763.83): Aldi; gas 9 (total amount $544.33): Shell' }], { request: 'What did I spend?' });
+  check('...but not one shop, nor a part of it', groundingIssues('Aldi total: $2,262.79', sums, { request: 'What did I spend?' }).length > 0 && groundingIssues('Total spent on gas: $763.83', sums, { request: 'What did I spend?' }).length > 0);
+  check('the sum over all receipts backs "total spent"', !groundingIssues('**Total Spent: $2,262.79**', sums, { request: 'What did I spend?' }).length && !groundingIssues('- **Food:** $763.83 (13 receipts)', sums, { request: 'What did I spend?' }).length);
+  check("a page's total is still no total of fees", doubted('Total fees: $500.00', evidenceRecords([{ name: 'fetch_url', args: { url: 'https://a.test' }, result: 'Total: $500.00\nBaggage' }], { request: 'fees?' }))); }
 
 console.log(failed?`\n${failed} check(s) failed`:'\nall checks passed');process.exit(failed?1:0);

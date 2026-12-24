@@ -223,7 +223,7 @@ function slug(s) {
   return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'agent';
 }
 
-function createAgent({ name, model, workspace, role, think, effort, vision, autoApprove, permissionMode, numCtx, parentId, sandbox, pinModel, autoVerify }) {
+function createAgent({ name, model, workspace, role, think, effort, vision, autoApprove, permissionMode, numCtx, parentId, sandbox, testRun, pinModel, autoVerify }) {
   if (!model) throw new Error('Pick a model first.');
   name = String(name || '').trim() || `Agent ${agents.size + 1}`;
   const validRole = ROLES[role] ? role : 'general';
@@ -245,6 +245,7 @@ function createAgent({ name, model, workspace, role, think, effort, vision, auto
     vision: typeof vision === 'boolean' ? vision : undefined, // undefined: the role's default
     parentId: parentId || null,
     sandbox: !!sandbox,
+    testRun: !!testRun,
     pinModel: !!pinModel,
     autoVerify: typeof autoVerify === 'boolean' ? autoVerify : undefined,
     numCtx: Number(numCtx) || 0,

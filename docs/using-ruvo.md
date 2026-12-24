@@ -132,7 +132,7 @@ node scripts/tool.mjs job_applications '{"action":"list"}'
 
 Filling in and submitting applications happens in the app (`fill_form`, with your Approve).
 
-### Your files and data: `search_my_files`, `read_document`, `create_document`, `records`, `transactions`
+### Your files and data: `search_my_files`, `read_document`, `for_each`, `create_document`, `records`, `transactions`
 
 ```powershell
 node scripts/tool.mjs search_my_files '{"query":"lease move-out notice"}'
@@ -141,6 +141,16 @@ node scripts/tool.mjs records '{"action":"upcoming","days":30}'           # bill
 node scripts/tool.mjs transactions '{"action":"summary","from":"2026-09-01","to":"2026-09-30"}'
 node scripts/tool.mjs transactions '{"action":"recurring"}'                # subscriptions found in statements
 ```
+
+`for_each` reads with the agent's own model, so it runs inside a task. Ask in plain words, in the app or from the terminal:
+
+```powershell
+node scripts/ask.mjs "How much did I spend in total and per category on the receipts in the receipts folder?" --workspace C:/Users/you/Documents/2026
+node scripts/ask.mjs "List every fee and deadline in lease.pdf, with the page" --workspace C:/Users/you/Documents
+```
+
+It reads every file, row or page on its own, checks each value against it, adds up the totals itself and saves the table
+next to your files. `node scripts/eval/many-items.mjs` measures it on your PC with answers known in advance.
 
 Adding records, importing statements and reminders (`schedule`) change your data: do those from the app.
 

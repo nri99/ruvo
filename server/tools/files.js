@@ -20,7 +20,7 @@ export function namedInWorkspace(query, workspace) {
 }
 
 export default function filesTools(ctx) {
-  const { EXEC_FILE, agent, consentFileRefusal, createDocument, csvShapeNote, detectBlock, diskUsage, drive, duplicateFiles, fileBatchPlan, fileSearchResult, fn, formatBatchPlan, formatDiskUsage, formatDuplicates, fs, fullUrl, fuzzyReplace, globToRegex, guardSite, inWorkspace, isBinary, outsideNote, path, pathGlobToRegex, profileFabrication, readDocument, recalledFile, recordWrite, resolve, searchFiles, stripLineNumbers, syntaxNote, truncateMiddle, walk, writeApproval } = ctx;
+  const { APP_DATA, EXEC_FILE, agent, consentFileRefusal, createDocument, csvShapeNote, detectBlock, diskUsage, drive, duplicateFiles, fileBatchPlan, fileSearchResult, fn, formatBatchPlan, formatDiskUsage, formatDuplicates, fs, fullUrl, fuzzyReplace, globToRegex, guardSite, inWorkspace, isBinary, outsideNote, path, pathGlobToRegex, profileFabrication, readDocument, readWeb, recalledFile, recordWrite, resolve, searchFiles, stripLineNumbers, syntaxNote, truncateMiddle, walk, writeApproval } = ctx;
   async function postEditVerify(abs) {
     if (agent.role !== 'coder' || agent.autoVerify === false) return '';
     const ext = path.extname(abs).toLowerCase();
@@ -38,6 +38,18 @@ export default function filesTools(ctx) {
     if (ext === '.json' || ext === '.go') return await syntaxNote(abs);
     return '';
   }
+  // The table for_each made in this task, unchanged since: its values were checked one by one, so the model is told to use the
+  // totals it already has. It used to be told to verify it, added up again with a script and lost a row (2026-12-24).
+  const ownTable = async (text, abs) => {
+    const made = agent.taskMemo?.forEachFiles?.get(abs), shown = recalledFile(text, abs);
+    return made && made === (await fs.stat(abs).catch(() => null /* gone since: nothing to call its own */))?.mtimeMs ? shown.replace(/^AGENT WORK PRODUCT[^\n]*\n/, 'The table for_each just made: every value was checked against its item, and the totals are in the for_each result above. Use those; no need to add up again.\n') : shown;
+  };
+  // A long path copied wrong ("…\1798152\reviews.csv" for "…\1798152625399\reviews\reviews.csv"): neither the file nor its folder is
+  // there, but the task's own folder has a file of that very name. The answer shows the real path.
+  const meantFile = async (abs) => {
+    const there = (f) => fs.stat(f).then(() => true, () => false), own = path.join(agent.workspace || '.', path.basename(abs));
+    return !(await there(abs)) && !(await there(path.dirname(abs))) && (await there(own)) ? own : abs;
+  };
   return {
     read_file: {
       schema: fn('read_file', 'Read a text file. Returns up to max_lines lines starting at start_line (1-based). Pass symbol to jump straight to a function, class, or type definition.', {
@@ -47,7 +59,7 @@ export default function filesTools(ctx) {
         symbol: { type: 'string', description: 'Optional function/class/type name to jump to its definition' },
       }, ['path']),
       async run({ path: p, start_line, max_lines, symbol },ctx={}) {
-        const abs = resolve(p);
+        const abs = await meantFile(resolve(p));
         // A file that isn't there: say what is. Agents read grocery-deals.txt and hotel_search_results.txt
         // they never wrote (a tool's results stay in its output, not a file) and guessed again (2026-10-24).
         if (!(await fs.stat(abs).catch(() => null))) {
@@ -56,7 +68,7 @@ export default function filesTools(ctx) {
           throw new Error(`${abs} doesn't exist.${near ? ` Files in ${dir}: ${near.slice(0, 25).join(', ') || '(none)'}${near.length > 25 ? ` and ${near.length - 25} more` : ''}.` : ` The folder ${dir} doesn't exist either.`} Tool results (searches, deals, pages) are in their tool output above, not saved as files, unless you wrote one with write_file.`);
         }
         // Documents are read as their text, so an agent checking the file it just made sees its content.
-        if (/\.(docx|xlsx|xls|pdf|pptx|png|jpe?g|bmp|tiff?|gif|webp|heic|heif|avif|vtt|srt)$/i.test(abs)) return recalledFile(await readDocument(abs, {signal:ctx.signal}), abs);
+        if (/\.(docx|xlsx|xls|pdf|pptx|png|jpe?g|bmp|tiff?|gif|webp|heic|heif|avif|vtt|srt)$/i.test(abs)) return ownTable(await readDocument(abs, {signal:ctx.signal}), abs);
         if (await isBinary(abs)) return `${abs} is a binary file.`;
         const st = await fs.stat(abs).catch(() => null); // optional mtime for read tracking
         const contents = await fs.readFile(abs, 'utf8');
@@ -104,7 +116,7 @@ export default function filesTools(ctx) {
         }
         const width = String(end).length;
         const body = numbered ? slice.map((l, i) => `${String(start + i).padStart(width)}| ${l}`).join('\n') : slice.join('\n');
-        return recalledFile(`${abs} (lines ${start}-${end} of ${lines.length})${symbolNote}\nCOUNTS: LINES OUTSIDE VIEW=${lines.length-slice.length}; CHARACTERS OMITTED=${Math.max(0,slice.join('\n').length-truncLimit)}\n${truncateMiddle(body, truncLimit)}${more}${outlineBlock}${numbered ? '\n(Line numbers are shown as "N| "; they are not part of the file: leave them out of edit_file text.)' : ''}`, abs);
+        return ownTable(`${abs} (lines ${start}-${end} of ${lines.length})${symbolNote}\nCOUNTS: LINES OUTSIDE VIEW=${lines.length-slice.length}; CHARACTERS OMITTED=${Math.max(0,slice.join('\n').length-truncLimit)}\n${truncateMiddle(body, truncLimit)}${more}${outlineBlock}${numbered ? '\n(Line numbers are shown as "N| "; they are not part of the file: leave them out of edit_file text.)' : ''}`, abs);
       },
     },
 
@@ -244,7 +256,7 @@ export default function filesTools(ctx) {
         const abs = resolve(p);
         const entries = await fs.readdir(abs, { withFileTypes: true });
         const rows = await Promise.all(entries.slice(0, 300).map(async (e) => {
-          if (e.isDirectory()) return `${e.name}/`;
+          if (e.isDirectory()) { const inside = await fs.readdir(path.join(abs, e.name)).then((l) => l.length, () => -1); return `${e.name}/${inside < 0 ? '' : inside ? `  (${inside} inside)` : '  (empty)'}`; }
           const st = await fs.stat(path.join(abs, e.name)).catch(() => null);
           return `${e.name}${st ? `  (${st.size} bytes)` : ''}`;
         }));
@@ -339,7 +351,58 @@ export default function filesTools(ctx) {
         offset: { type: 'number', description: 'Character offset to continue reading from (default 0)' },
         export_tables: { type: 'boolean', description: 'Word only: also save each table as a CSV file next to the document, for exact counting with run_python' },
       }, ['path']),
-      run: async ({ path: p, sheet, offset, export_tables, find, max_matches, ocr, start_page, max_pages },ctx={}) => recalledFile(await readDocument(resolve(p), { sheet, offset, exportTables: !!export_tables, find, maxMatches:max_matches, ocr, startPage:start_page, maxPages:max_pages, signal:ctx.signal }), resolve(p)),
+      run: async ({ path: p, sheet, offset, export_tables, find, max_matches, ocr, start_page, max_pages },ctx={}) => { const abs = await meantFile(resolve(p)); return ownTable(await readDocument(abs, { sheet, offset, exportTables: !!export_tables, find, maxMatches:max_matches, ocr, startPage:start_page, maxPages:max_pages, signal:ctx.signal }), abs); },
+    },
+
+    for_each: {
+      schema: fn('for_each', 'Do the same reading job on many items in ONE call: every file in a folder, every row of a spreadsheet, every part of one long document, or a list of web pages. Each item is read completely on its own, every value is checked against its item, and you get a table plus exact totals and a saved CSV. Use it for 3+ similar files, for sorting or labelling rows, and for finding everything of a kind in a long document (all fees, all deadlines), instead of reading them one by one. Not for plain sums on a clean table: use run_python.', {
+        items: { type: 'string', description: 'What to go through: a folder ("receipts"), a pattern ("receipts/*.pdf"), one spreadsheet ("reviews.csv": row by row), one long document ("contract.pdf"), or several files or links, one per line' },
+        instruction: { type: 'string', description: 'What to read out of each item, in one or two full sentences, with any rule the user gave' },
+        fields: { type: 'string', description: 'The columns to fill in, separated by ";", with a type in brackets: money, number, date, yes/no, text, or the choices. Only what the question needs. For amounts or counts per kind, add a column with the kinds as choices, and Ruvo totals each. Example: "shop; date (date); total paid (money); kind (food / travel / other)"' },
+        several: { type: 'boolean', description: 'true: one item can give several rows (each fee in a contract, each line of an invoice). Default: true for one long document, else false' },
+        save_as: { type: 'string', description: 'File for the table, .csv or .xlsx (default: a CSV in the workspace)' },
+      }, ['items', 'instruction', 'fields']),
+      approval: ({ save_as }) => (save_as ? writeApproval({ path: save_as }) : null),
+      async run({ items: input, instruction, fields: wanted, several, save_as }, call = {}) {
+        if (!agent.formChat) throw new Error('for_each reads with the agent\'s own model, so it only runs inside a task (node scripts/ask.mjs "...").');
+        const { listItems, parseFields, report, runForEach, settleFields, sheetOf, tableOf, toCsv } = await import('../foreach.js');
+        let fields = parseFields(wanted);
+        if (!fields.length) throw new Error('Give fields: the columns to fill in, e.g. "shop; date (date); total paid (money)".');
+        const inData = (abs) => { const rel = path.relative(APP_DATA, abs); return !rel.startsWith('..') && !path.isAbsolute(rel); };
+        const readPage = async (url) => {
+          let text = '';
+          for (let i = 0, offset = 0; i < 6; i++) { const page = String(await readWeb(url, offset)), more = page.match(/\[(\d[\d,]*) more characters/); text += `${page}\n`; if (!more) break; offset += 5000; }
+          return text;
+        };
+        const { items, kind, columns, skipped, from } = await listItems(input, { resolve, forbidden: inData, readPage, signal: call.signal });
+        if (items.length > 3000) throw new Error(`${items.length} items are too many for one call (3,000 at most). Narrow them first, e.g. filter the sheet with run_python.`);
+        const settled = settleFields(fields, agent.currentRequest?.(), columns), kind0 = settled.added;
+        fields = settled.fields;
+        // A row of a sheet is one item with one answer, whatever the call says (six reviews fell out of the count otherwise).
+        const many = kind !== 'rows' && (typeof several === 'boolean' ? several : /^\s*(true|yes)\s*$/i.test(String(several ?? '')) || (several === undefined && kind === 'document'));
+        // Where the table goes is settled first: never over a file for_each didn't make.
+        const wish = save_as ? resolve(/\.(csv|xlsx)$/i.test(save_as) ? save_as : `${save_as}.csv`) : path.join(agent.workspace, `${(kind === 'files' ? path.basename(path.dirname(items[0].file || 'items')) : path.basename(String(items[0].file || (Array.isArray(input) ? input[0] : input))).replace(/\.[a-z]+$/i, '')).replace(/[^\w .-]+/g, '-').slice(0, 40) || 'items'}-results.csv`);
+        if (consentFileRefusal(wish)) throw new Error(consentFileRefusal(wish));
+        const mine = (agent.taskMemo ||= {}).forEachFiles ||= new Map(); // file -> when for_each wrote it
+        let file = wish;
+        for (let n = 2; !mine.has(file) && await fs.stat(file).then(() => true, () => false); n++) file = wish.replace(/(\.[a-z]+)$/i, `-${n}$1`);
+        const ran = await runForEach({
+          items: items.filter((i) => i.file !== file), instruction: String(instruction).trim(), fields, request: agent.currentRequest?.() || '', several: many, rowsPerCall: 5,
+          ask: (q) => agent.formChat(q), model: String(agent.model || ''), stateDir: path.join(process.env.AGENT_STUDIO_DATA || APP_DATA, 'for-each'),
+          parallel: await agent.formSlots?.() || 1, signal: call.signal, progress: (t) => call.onOutput?.(`${t}\n`),
+        });
+        if (typeof input === 'string' && !ran.later) (agent.taskMemo.forEachItems ||= new Set()).add(resolve(input));
+        const read = items.filter((i) => i.file !== file), rows = tableOf(read, ran.results, fields), sheet = sheetOf(rows, fields, { columns });
+        if (rows.length) {
+          await fs.mkdir(path.dirname(file), { recursive: true });
+          const existed = mine.has(file);
+          if (/\.xlsx$/i.test(file)) await createDocument(file, { sheets: [{ name: 'Results', rows: sheet.map((r) => r.map((c) => (typeof c === 'string' && c.startsWith('=') ? `'${c}` : c))) }] });
+          else await fs.writeFile(file, toCsv(sheet), 'utf8');
+          mine.set(file, (await fs.stat(file)).mtimeMs);
+          agent.recordFileChange({ path: file, display: inWorkspace(file) ? path.relative(agent.workspace, file) : file, created: !existed, added: sheet.length, removed: 0, diff: `--- ${path.basename(file)}\n+++ ${path.basename(file)}\n${sheet.slice(0, 200).map((r) => `+${r.join(',')}`).join('\n').slice(0, 20000)}` });
+        }
+        return `${report({ items: read, results: ran.results, fields, rows, ...ran, file: rows.length ? file : '', several: many })}${kind0 ? `\nThe column "${kind0.name}" (${kind0.choices.join(' / ')}) was added because the user asks for it.` : ''}${from.length ? `\nThe files were in ${from.join(' and ')}.` : ''}${skipped.length ? `\nNot a readable kind of file, left out: ${skipped.slice(0, 10).join(', ')}` : ''}${outsideNote(file)}`;
+      },
     },
 
     create_document: {

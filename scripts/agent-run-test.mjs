@@ -283,6 +283,68 @@ try {
   worker.send('Read handbook.txt. I worked 9 full months and took 4 days off. How many PTO days carry over and how many are forfeited?');
   const r9 = await Promise.race([r9done, new Promise((r) => { setTimeout(() => r('timeout'), 15000); })]);
   check('days off the calculation left out are asked about, and the corrected answer goes through', r9 !== 'timeout' && /gave 4 \(/.test(leftNote) && /2\.25/.test(r9.answer), JSON.stringify({ leftNote, r9 }).slice(0, 700));
+
+  // Many files in one step: the agent calls for_each once, every file gets its own short call, and Ruvo's total is the answer.
+  const bills = { 'jan.txt': 'City Power\nBill date: January 4, 2026\nAmount due: $81.20', 'feb.txt': 'City Power\nBill date: February 3, 2026\nAmount due: $94.55', 'mar.txt': 'City Power\nBill date: March 5, 2026\nAmount due: $77.25' }; // 253.00
+  fs.mkdirSync(path.join(ws, 'bills'), { recursive: true });
+  for (const [f, t] of Object.entries(bills)) fs.writeFileSync(path.join(ws, 'bills', f), t);
+  // File after file: the model asks for all bills in one step. The first is read, then Ruvo plans the table and reads them all.
+  let stepMany = 0, table = "", aside = 0, plansMade = 0;
+  for (const m of ['apr', 'may', 'jun']) fs.writeFileSync(path.join(ws, 'bills', `${m}.txt`), 'City Power\nBill date: April 4, 2026\nAmount due: $10.00'); // 253 + 30 = 283
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init?.body || '{}'), all = (body.messages || []).map((m) => String(m.content));
+    if (all.some((c) => c.startsWith('Someone asked a question about many files'))) { plansMade++; return sse([{ choices: [{ delta: { content: '{"instruction": "Take the amount due.", "columns": [{"name": "amount due", "type": "money", "choices": []}]}' } }] }]); }
+    if (all.some((c) => c.startsWith('You read ONE item'))) return sse([{ choices: [{ delta: { content: JSON.stringify({ amount_due: all.at(-1).match(/due: (.+)/)[1] }) } }] }]);
+    if (!body.tools?.length || !all.some((c) => c.includes('my electric bills'))) return sse([{ choices: [{ delta: { content: 'NONE' } }] }]);
+    stepMany++;
+    if (stepMany === 1) return sse([{ choices: [{ delta: { tool_calls: ['jan', 'feb', 'mar', 'apr', 'may', 'jun'].map((f, i) => ({ index: i, id: `b${i}`, function: { name: 'read_file', arguments: JSON.stringify({ path: `bills/${f}.txt` }) } })) } }] }]);
+    table ||= all.find((c) => /Ruvo read all 6 files in one go/.test(c)) || ''; aside = all.filter((c) => /^Not opened on its own: it is in the for_each table/.test(c)).length;
+    return sse([{ choices: [{ delta: { content: 'You paid $283.00 in total for all bills.' } }] }]);
+  };
+  const manyReader = new Agent(hub, { name: 'Reader', model: 'cloud:test/fake-model', workspace: ws, selfCheck: false, effort: 'medium' });
+  const manyDone = manyReader.waitForIdle();
+  manyReader.send('What did I pay in total for all my electric bills in the bills folder?');
+  const many9 = await Promise.race([manyDone, new Promise((r) => { setTimeout(() => r('timeout'), 20000); })]);
+  check('file after file: Ruvo plans the table once, reads them all, and the answer rests on its total', many9 !== 'timeout' && plansMade === 1 && stepMany === 2 && /total \$283\.00 from 6 rows/.test(table) && aside === 4 && /\$283\.00/.test(many9.answer) && !/not confirmed/i.test(many9.answer) && manyReader.events.some((e) => e.type === 'tool' && e.name === 'for_each'), JSON.stringify({ plansMade, stepMany, aside, table: table.slice(0, 500), answer: many9.answer }));
+  for (const m of ['apr', 'may', 'jun']) fs.unlinkSync(path.join(ws, 'bills', `${m}.txt`));
+  // Reviews sorted by a word list in a script: Ruvo has each one read instead; the script never runs.
+  const lines = ['Came a week late', 'Late again, and wet', 'Far too expensive', 'Costs too much', 'Nobody answered me', 'Very happy with it', 'Late but happy']; // delivery 3, price 2, service 1, none 1
+  const truth = (t) => (/late/i.test(t) ? 'delivery' : /expensive|too much/i.test(t) ? 'price' : /answered/i.test(t) ? 'service' : 'none');
+  fs.writeFileSync(path.join(ws, 'opinions.csv'), `id,review\n${lines.map((l, i) => `${i + 1},"${l}"`).join('\n')}\n`);
+  let sortStep = 0, sorted = '', ranScript = false, again = false, toldFiles = false;
+  const wordScript = "import csv\nout = {'delivery': 0, 'price': 0, 'service': 0, 'none': 0}\nfor r in csv.DictReader(open('opinions.csv')):\n    t = r['review'].lower()\n    if any(w in t for w in ['courier']): out['delivery'] += 1\n    elif any(w in t for w in ['happy']): out['price'] += 1\n    else: out['none'] += 1\nprint('SCRIPT RAN', out)";
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init?.body || '{}'), all = (body.messages || []).map((m) => String(m.content));
+    if (all.some((c) => c.startsWith('Someone asked a question about the rows of a sheet'))) return sse([{ choices: [{ delta: { content: '{"instruction": "What is the main complaint?", "columns": [{"name": "complaint", "type": "choice", "choices": ["delivery", "price", "service", "none"]}]}' } }] }]);
+    if (all.some((c) => c.startsWith('You fill in the same form for each numbered item'))) { const items = [...all.at(-1).matchAll(/ITEM (\d+)\n<<<\n([\s\S]*?)\n>>>/g)]; return sse([{ choices: [{ delta: { content: JSON.stringify({ rows: items.map((m) => ({ id: Number(m[1]), complaint: truth(m[2]) })) }) } }] }]); }
+    if (!body.tools?.length || !all.some((c) => c.includes('opinions.csv has 7'))) return sse([{ choices: [{ delta: { content: 'NONE' } }] }]);
+    if (++sortStep === 1) return sse([{ choices: [{ delta: { tool_calls: [{ index: 0, id: 's1', function: { name: 'run_python', arguments: JSON.stringify({ code: wordScript }) } }] } }] }]);
+    if (sortStep === 2) return sse([{ choices: [{ delta: { tool_calls: [{ index: 0, id: 's2', function: { name: 'run_python', arguments: JSON.stringify({ code: `${wordScript}  # again` }) } }] } }] }]);
+    again ||= all.some((c) => /for_each has already read every one of them/.test(c)); toldFiles ||= all.some((c) => /In it now: [^\n]*opinions\.csv/.test(c));
+    sorted ||= all.find((c) => /Ruvo read all 7 rows in one go/.test(c)) || ''; ranScript ||= all.some((c) => /SCRIPT RAN \{/.test(c));
+    return sse([{ choices: [{ delta: { content: 'Delivery 3, price 2, service 1, none 1.' } }] }]);
+  };
+  const sorter = new Agent(hub, { name: 'Sorter', model: 'cloud:test/fake-model', workspace: ws, selfCheck: false, effort: 'medium' });
+  const sorterDone = sorter.waitForIdle();
+  sorter.send('opinions.csv has 7 reviews. Sort each review by its main complaint: delivery, price, service, or none. How many are there of each?');
+  const sortedRun = await Promise.race([sorterDone, new Promise((r) => { setTimeout(() => r('timeout'), 20000); })]);
+  check('texts sorted by a word list in a script are read one by one instead', sortedRun !== 'timeout' && !ranScript && again && toldFiles && sorter.events.filter((e) => e.name === 'for_each').length === 1 && /By complaint: delivery 3; price 2; (?:service 1; none 1|none 1; service 1)/.test(sorted), JSON.stringify({ ranScript, again, toldFiles, sortStep, sorted: sorted.slice(0, 700), answer: sortedRun.answer }));
+  let step10 = 0, itemCalls = 0, tableSeen = '', doubted = false;
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init?.body || '{}'), all = (body.messages || []).map((m) => String(m.content));
+    if (all.some((c) => c.startsWith('You read ONE item'))) { itemCalls++; return sse([{ choices: [{ delta: { content: JSON.stringify({ bill_date: all.at(-1).match(/Bill date: (.+)/)[1], amount_due: all.at(-1).match(/due: (.+)/)[1] }) } }] }]); }
+    if (!body.tools?.length || !all.some((c) => c.includes('my power bills'))) return sse([{ choices: [{ delta: { content: 'NONE' } }] }]);
+    if (all.some((c) => /\[Ruvo fact check\]/.test(c))) doubted = true;
+    step10++;
+    if (step10 === 1) return sse([{ choices: [{ delta: { tool_calls: [{ index: 0, id: 'f1', function: { name: 'for_each', arguments: '{"items":"bills","instruction":"Read the power bill.","fields":"bill date (date); amount due (money)"}' } }] } }] }]);
+    tableSeen ||= all.find((c) => /added up by Ruvo/.test(c)) || '';
+    return sse([{ choices: [{ delta: { content: 'You paid $253.00 in total for the 3 bills. The highest was $94.55, on February 3, 2026.' } }] }]);
+  };
+  const payer = new Agent(hub, { name: 'Payer', model: 'cloud:test/fake-model', workspace: ws, selfCheck: false, effort: 'medium' });
+  const r10done = payer.waitForIdle();
+  payer.send('What did I pay in total for all my power bills in the bills folder, and which was the highest?');
+  const r10 = await Promise.race([r10done, new Promise((r) => { setTimeout(() => r('timeout'), 20000); })]);
+  check('many files in one step: one call each, the total from Ruvo, and no doubt about it', r10 !== 'timeout' && itemCalls === 3 && /total \$253\.00/.test(tableSeen) && /\$253\.00/.test(r10.answer) && !doubted && !/not confirmed/i.test(r10.answer) && fs.existsSync(path.join(ws, 'bills-results.csv')), JSON.stringify({ itemCalls, doubted, tableSeen: tableSeen.slice(0, 900), answer: r10.answer }));
 } finally {
   globalThis.fetch = origFetch;
   fs.rmSync(tmp, { recursive: true, force: true });

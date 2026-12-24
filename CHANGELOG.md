@@ -4,6 +4,18 @@ Versions follow `MAJOR.MINOR.PATCH`: a new minor version for new abilities, a pa
 release is tagged in git (`git tag -l`); the running version shows at the bottom of the sidebar.
 
 ## Unreleased
+- **Many files, rows or pages in one step (`for_each`):** "add up my 40 receipts by category", "sort these reviews by complaint", "list
+  every fee in this long agreement". A small model forgets the first file by the tenth; now each item is read on its own in a
+  short call with fixed fields, every amount, date and name is checked against that item (one that isn't there is asked again, then
+  marked), Ruvo adds up the totals itself and saves the table, and an interrupted run goes on where it stopped.
+- **Ruvo takes over when a small model starts the long way.** Opening file after file, reading a long document page by page, or
+  sorting texts with a list of words in a script ("very happy" counted as a complaint): Ruvo plans the table in one short step
+  and reads everything itself. Kinds you name (groceries, dining, gas) are added when the model forgets them, the same shop is
+  sorted the same way every time, and what only resembles what you asked for (the rent among the fees) is named separately.
+- **Fewer right answers doubted.** Ruvo's own totals and a number your file states once now back the answer. Before, a doubted
+  right total could send the model back to add it up again, wrongly.
+- **Folder listings show how much is inside** ("receipts/ (40 inside)"), and test runs started with `scripts/ask.mjs` never come
+  back after a restart.
 - **A helper agent's work is checked before it is relied on.** Missing files, an empty report or a claim nothing backs up mark
   it partial or failed, and a failed helper can get one more try. The Plan tab lists the helpers and what the check found.
 - **"Checked by Ruvo" under answers that acted or saved something,** from Ruvo's own record of what happened.

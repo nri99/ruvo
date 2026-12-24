@@ -414,6 +414,50 @@ export async function readDocument(file, { sheet, offset, exportTables, find, ma
   return `${file}\nCOUNTS: ${Object.entries(status).map(([k,v])=>k+'='+v).join('; ')}\n${coverage?coverage+'\n'+display+'\n':''}${rendered}`;
 }
 
+// ---- whole documents (for_each) ---------------------------------------------------
+
+// Recognized words only: the pixel positions of ocrPageText would count as numbers that stand in the document.
+const ocrWords = (p) => (p.lines || []).map((l) => l.text).join('\n');
+
+/** All the text of a file, not one view of it: { text, unread: pages without readable text }. Scanned pages are OCR-read. */
+export async function wholeText(file, { signal, maxOcrPages = 60 } = {}) {
+  const ext = path.extname(file).toLowerCase();
+  if ((await fs.stat(file)).size > 60 * 1024 ** 2) throw new Error('larger than 60 MB');
+  if (['.png', '.jpg', '.jpeg', '.bmp', '.tif', '.tiff', '.gif', '.webp', '.heic', '.heif', '.avif'].includes(ext)) {
+    const result = await windowsOcr(file, { signal });
+    if (!result.available) throw new Error(`its text can't be read here (${result.error || 'no OCR'})`);
+    return { text: (result.pages || []).filter((p) => p.status === 'ok').map(ocrWords).join('\n\n'), unread: [] };
+  }
+  if (ext === '.docx') return { text: docxHtmlToText((await mammoth.convertToHtml({ path: file })).value), unread: [] };
+  if (['.xlsx', '.xlsm'].includes(ext)) return { text: await readXlsx(file, undefined, 100000), unread: [] };
+  if (['.xls', '.ods'].includes(ext)) return { text: await readXlsx(await convertWithLibreOffice(file, 'xlsx'), undefined, 100000), unread: [] };
+  if (ext === '.pdf' || ['.doc', '.odt', '.rtf', '.ppt', '.pptx', '.odp'].includes(ext)) {
+    const { pageTexts } = await pdfText(await fs.readFile(ext === '.pdf' ? file : await convertWithLibreOffice(file, 'pdf')));
+    const texts = [...pageTexts], scanned = texts.flatMap((t, i) => (t.trim() ? [] : [i + 1]));
+    for (let i = 0; ext === '.pdf' && i < Math.min(scanned.length, maxOcrPages); i += 10) {
+      const result = await windowsOcr(file, { pages: scanned.slice(i, Math.min(i + 10, maxOcrPages)), signal });
+      if (!result.available) break;
+      for (const p of result.pages || []) if (p.status === 'ok') texts[p.page - 1] = ocrWords(p);
+    }
+    return { text: texts.map((t, i) => `--- Page ${i + 1} ---\n${t.trim()}`).join('\n\n'), unread: texts.flatMap((t, i) => (t.trim() ? [] : [i + 1])) };
+  }
+  if (['.html', '.htm'].includes(ext)) return { text: decode((await fs.readFile(file, 'utf8')).replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<(br|\/p|\/div|\/tr|\/li|\/h\d)[^>]*>/gi, '\n')), unread: [] };
+  const raw = await fs.readFile(file);
+  if (raw.subarray(0, 4000).includes(0) && !(raw[0] === 0xff && raw[1] === 0xfe)) throw new Error('not a text or document file');
+  return { text: raw[0] === 0xff && raw[1] === 0xfe ? raw.toString('utf16le').slice(1) : raw.toString('utf8').replace(/^\ufeff/, ''), unread: [] };
+}
+
+/** All rows of an Excel sheet (the first one unless named) as arrays of text. */
+export async function sheetRows(file, sheetName) {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.readFile(file);
+  const ws = sheetName ? wb.getWorksheet(sheetName) : wb.worksheets.find((s) => s.actualRowCount) || wb.worksheets[0];
+  if (!ws) throw new Error(sheetName ? `No sheet named "${sheetName}". Sheets: ${wb.worksheets.map((s) => s.name).join(', ')}` : 'Empty Excel workbook.');
+  const rows = [];
+  ws.eachRow({ includeEmpty: false }, (row) => { rows.push(Array.from({ length: ws.columnCount }, (_, i) => cellText(row.getCell(i + 1)).replace(/\s+/g, ' ').trim())); });
+  return rows;
+}
+
 // ---- creating documents ----------------------------------------------------------
 
 function inlineRuns(text) {

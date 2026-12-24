@@ -14,6 +14,7 @@ function scopeOf(tool,args,body){
  if(tool==='search_files')return (args.mode||'content')+'|'+String(args.path||'.').replace(/\\/g,'/').replace(/\/+$/,'').toLowerCase();
  if(tool==='list_dir')return String(args.path||'.').replace(/\\/g,'/').replace(/\/+$/,'').toLowerCase();
  if(['read_document','read_file'].includes(tool))return String(args.path||'')+'|'+(args.sheet||'');
+ if(tool==='for_each')return String(args.items||'').toLowerCase(); // the call that goes on where it stopped replaces the first one's counts
  if(tool==='fill_form')return form||'';
  if(tool==='security')return (args.action||'')+'|'+(args.target||args.id||'');
  if(['deal_search','travel_agent'].includes(tool))return args.kind||args.command||'';

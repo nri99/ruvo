@@ -1272,6 +1272,11 @@ the last WSL window closes, which took down WireGuard, the example.org relay and
   tool and follow step by step. Included: pc-health-check, research-report, spreadsheet-analysis,
   document-summary, fix-a-script. Add your own: a `# Title` line, a one-line description, then
   numbered steps.
+- **Many files at once:** `for_each` does the same reading job on every file in a folder, every row of a spreadsheet, every part
+  of one long document, or a list of links. Each item is read on its own in a short call with fixed fields, every amount, date
+  and name is checked against that item (one that isn't there is asked again, then marked), and Ruvo adds up the totals and
+  saves the table. An interrupted run goes on where it stopped. When an agent starts reading page after page or file after
+  file for such a question, Ruvo turns it back once with a ready `for_each` call.
 - **Document tools:** `read_document` reads .docx, .xlsx, .pdf, .csv, and through LibreOffice also
   .doc, .xls, .ppt and .pptx. `create_document` writes .docx from markdown and .xlsx from rows,
   where cells starting with `=` become live Excel formulas. `fetch_url` reads PDFs on the web.
@@ -1285,7 +1290,7 @@ the last WSL window closes, which took down WireGuard, the example.org relay and
 | `run_command` (PowerShell on Windows, bash on Linux), `run_python` | Always |
 | `browser_type` with submit, `browser_click` on a form submit button | Yes |
 | `write_file`, `edit_file`, `create_document` outside the workspace | Yes |
-| `read_file`, `read_document`, `list_dir`, `search_files`, `web_search`, `fetch_url`, other browser tools, `browser_look`, `update_plan`, `remember`, `playbook` | No |
+| `read_file`, `read_document`, `for_each` (its table goes in the workspace), `list_dir`, `search_files`, `web_search`, `fetch_url`, other browser tools, `browser_look`, `update_plan`, `remember`, `playbook` | No |
 
 These behaviors keep a small local model effective:
 - **Think: Auto.** Reasons at the start of a task and after a failed or denied action, and skips

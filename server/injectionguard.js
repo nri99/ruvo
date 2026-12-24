@@ -120,6 +120,9 @@ export function guardApproval(name, args = {}, agent = {}) {
     const what = personalDataInUrl(a.url);
     if (what) { let host = ''; try { host = new URL(a.url).hostname; } catch { /* checked above */ } return crit(`This link would send ${what} to ${host}: ${String(a.url).slice(0, 200)}`); }
   }
+  if (name === 'for_each') {
+    for (const url of JSON.stringify(a.items ?? '').match(/https?:\/\/[^\s"\\,]+/gi) || []) { const what = personalDataInUrl(url); if (what) return crit(`One of these links would send ${what} to its site: ${url.slice(0, 200)}`); }
+  }
   if (name === 'save_tool') return crit(`Save code as a reusable tool "${String(a.name || '').slice(0, 40)}" that agents can run later.`);
   if (name === 'schedule' && a.action === 'add' && a.kind === 'task') return crit(`Create a recurring task that runs on its own: "${String(a.title || a.text || '').slice(0, 120)}" (${String(a.when || '').slice(0, 60)})`);
   if (name === 'schedule' && a.action === 'remove') return crit('Remove one of your schedules or reminders.');

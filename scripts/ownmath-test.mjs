@@ -47,6 +47,8 @@ const plan = file('Health plan 2026. Deductible: $1,500 a year. Emergency room c
   check('numbers a one-line file says about the same thing count', ['$250', '$1,500', '$6,000'].every((v) => saidInFile(v, good, [plan])));
   const swapped = '- Deductible: $250\n- Emergency room copay: $1,500';
   check('taken from the sentence next to it they do not', !saidInFile('$250', swapped, [plan]) && !saidInFile('$1,500', swapped, [plan]) && !saidInFile('$300', '- Deductible: $300', [plan]));
+  const twice = '**You pay $2,030.**\n- **Coinsurance:** $280 (20% of remaining $1,400)\nThe rule: "After the deductible you pay 20% and the plan pays 80%"';
+  check('said twice, one sentence that clearly names it is enough', saidInFile('20%', twice, [plan]) && !saidInFile('20%', '- **Coinsurance:** $280 (20% of remaining $1,400)', [plan]) && !saidInFile('$250', 'Emergency room copay: $250.\nYearly deductible: $250.', [plan]));
   check('nor with a web page in play', !saidInFile('$250', good, [plan, { name: 'fetch_url', kind: 'source', text: '' }])); }
 { const code = 'rent = 1450\nfee = 75 + 3 * 10\nprint(f"Total owed: ${rent + fee:.2f}")', lines = file('Rent is $1,450. The late fee is $75, plus $10 a day.');
   check('a script on the user\'s own numbers, a general number used once', provenValues('You owe $1,555.', [lines, py(code, 'Total owed: $1555.00')], 'I pay on the 9th, 3 days late')('$1,555'));

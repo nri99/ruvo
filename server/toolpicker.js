@@ -14,8 +14,22 @@
 // they and the playbook list cost ~1,100 tokens on every step (2026-11-07).
 const ALWAYS = ['read_file', 'write_file', 'edit_file', 'list_dir', 'update_plan', 'remember', 'recall', 'ask_user', 'web_search', 'fetch_url', 'research', 'run_python', 'more_tools'];
 
+// The same job on many things (for_each): "each invoice", "all the receipts in this folder", "sort the reviews by topic",
+// "list every fee in the lease". Not "every morning" or "each month": those are schedules and prices.
+const READ_ONE_BY_ONE = 'files?|invoices?|receipts?|bills?|pdfs?|documents?|docs|pages?|reviews?|comments?|rows?|messages?|links?|urls?|articles?|resum[eé]s?|cvs|contracts?|leases?|agreements?|statements?|letters?|responses?|transcripts?|chapters?|scans?|forms?|tickets?|complaints?|quotes?|reports?';
+const FOUND_IN_THEM = 'fees?|deadlines?|due dates?|obligations?|clauses?|penalt(?:y|ies)|charges?|names?|amounts?|dates?|risks?';
+// The same question for many files, rows or passages. "each" alone is no sign of it: it stood in 76 of 355 saved requests, nearly
+// all about something else (2026-12-24), so it counts only before things that are read one by one, and never in a coding task.
+export const MANY_THINGS = new RegExp(String.raw`^(?![\s\S]*(?:\bsrc[\\/]|\bbugs?\b|\brefactor|\bunit tests?\b|\b[\w-]+\.(?:m?js|tsx?|py|rs|go|java|cpp?)\b))[\s\S]*?(?:`
+  + String.raw`\b(?:each|every)\s+(?:single\s+|one of (?:the|my|these|those)\s+)?(?:[a-z]+\s+)?(?:${READ_ONE_BY_ONE}|${FOUND_IN_THEM})\b`
+  + String.raw`|\ball\s+(?:of\s+)?(?:(?:the|my|these|those|its|\d+)\s+)*(?:[a-z]+\s+)?(?:${READ_ONE_BY_ONE}|${FOUND_IN_THEM})\b`
+  + String.raw`|\b(?:my|the|these|those|has|have|with|are)\s+(?!(?:1|2)\s)\d{1,5}\s+(?:[a-z]+\s+)?(?:${READ_ONE_BY_ONE})\b|\b(?:these|those)\s+(?:${READ_ONE_BY_ONE})\b`
+  + String.raw`|\b(?:folder|directory|batch|pile|stack)\s+(?:of|full of|with)\b|\b(?:${READ_ONE_BY_ONE})\s+(?:folder|directory)\b|\bfolder\s+(?:${READ_ONE_BY_ONE})\b`
+  + String.raw`|\b(?:categori[sz]e|classify)\b|\b(?:label|tag)\s+(?:each|every|all|them|these|those|the|my)\b)`, 'i');
+
 // [name, words that call for it, tools]
 export const GROUPS = [
+  ['many items', MANY_THINGS, ['for_each', 'read_document', 'create_document']],
   // Prices for a trip come from deal_search and travel_agent; the trip planners, the calendar, weather,
   // directions and money join when the task's words ask for them (a rental car search carried ~2,900
   // tokens of them on every step, 2026-11-07).
@@ -104,6 +118,8 @@ export function expand(need, available) {
 
 // [tool, test(name, args, request), tip]
 const HINTS = [
+  // Read one by one, the first files are forgotten by the tenth (their text is cut from a small model's history).
+  ['for_each', (n, a, req) => ['read_document', 'read_file'].includes(n) && MANY_THINGS.test(req) && /\.(pdf|docx?|txt|md|csv|tsv|xlsx?|html?|eml|png|jpe?g)$/i.test(a.path || '') && !/\b(code|script|function|bug|test)s?\b/i.test(req), 'This task asks the same of many files, rows or passages. for_each does it in one call: items (the folder, a pattern like "folder/*.pdf", the sheet or the long document), instruction, and fields (the columns). It reads every one completely and adds up the totals itself.'],
   ['search_files',(n,a,req)=>n==='run_command'&&/\b(disk space|drive space|storage|largest folders?|folder sizes?|using.*space|taking up.*space)\b/i.test(req),'Use search_files mode usage: inventory all drives, then measure one root with a bounded deadline and explicit unexplained bytes. Recursive shell totals can time out and miss other roots.'],
   // Asked to find a posting and fill its application, j-help-desk searched the web and opened six postings
   // by hand and ran out of time without filling one (apply-i2, 2026-11-06); job_hunt does both in one call.
@@ -138,6 +154,25 @@ export function namedTools(text, available) {
 }
 
 // A tip for a better tool after this call, or null. `given` is the task's Set of tips already given.
+/**
+ * Reading one after another in a task that asks the same of many: page 2 of a long document, or a second file among many of its
+ * kind. The tip after page 1 was ignored (the 9B read nine pages of an agreement and left out 5 of 14 fees), and so, at times,
+ * was a call turned back with a ready one (it wrote its own script, then opened 60 files; both 2026-12-24). So the agent reads
+ * them all at once itself (readManyNow in agent.js); the text is for when that can't be done. Said once a task: the same file
+ * asked for again is read. reads: the full paths read so far; folder(file): { n, bytes } of the files of its kind beside it.
+ */
+export function manyFirst(name, args, request, { file, reads, folder }) {
+  if (!['read_file', 'read_document'].includes(name) || args.find || !MANY_THINGS.test(String(request || '')) || !/\.(pdf|docx?|odt|rtf|txt|md|csv|tsv|xlsx?|html?|eml|png|jpe?g)$/i.test(file)) return null;
+  const further = Number(args.start_line) > 1 || Number(args.offset) > 0 || Number(args.start_page) > 1, ext = file.match(/\.[a-z]+$/i)[0], whole = reads.includes(file) && further;
+  const dir = file.replace(/[\\/][^\\/]*$/, ''), another = !reads.includes(file) && reads.some((r) => r.replace(/[\\/][^\\/]*$/, '') === dir && r.toLowerCase().endsWith(ext.toLowerCase()));
+  if (!whole && !another) return null;
+  // Three short letters are better read as they are; many, or a few long ones, are forgotten.
+  const { n = 0, bytes = 0 } = whole ? {} : folder(file);
+  if (!whole && n < 6 && !(n >= 3 && bytes > 25000 && /\.(txt|md|csv|tsv|html?|eml)$/i.test(ext))) return null;
+  const items = whole ? file : `${dir}/*${ext}`;
+  return { whole, items, n, text: `Not read yet: ${whole ? 'this is a further part of a long file' : `this is the second of ${n} files`}, and read one after another the first is forgotten by the last. Call for_each once instead. It reads every ${whole ? 'part' : 'file'} completely, checks each value and adds up: ${JSON.stringify({ items, instruction: String(request).replace(/\s+/g, ' ').trim().slice(0, 300), fields: whole ? 'finding; amount (money)' : 'date (date); total (money); kind (one / two / other)' })}. Change the fields to the columns this question needs. (If you really need only this one ${whole ? 'part' : 'file'}, ask for it again.)` };
+}
+
 export function hintFor(name, args, request, available, given) {
   for (const [tool, test, tip] of HINTS) {
     if (tool === name || given.has(tip) || !available.includes(tool)) continue;

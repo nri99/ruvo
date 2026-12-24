@@ -71,6 +71,7 @@ const TOOL_META = {
   browser_back: { icon: 'back', title: () => 'Go back' },
   browser_look: { icon: 'eye', title: () => 'Look at the page' },
   update_plan: { icon: 'list', title: () => 'Update plan' },
+  for_each: { icon: 'list', title: (a) => `Go through <span class="mono">${esc(Array.isArray(a.items) ? `${a.items.length} items` : a.items)}</span>: ${esc(a.instruction)}` },
   read_document: { icon: 'file', title: (a) => `Read document <span class="mono">${esc(a.path)}</span>${a.sheet ? ` (sheet ${esc(a.sheet)})` : ''}` },
   create_document: { icon: 'edit', title: (a) => `Create <span class="mono">${esc(a.path)}</span>` },
   run_python: { icon: 'terminal', title: (a) => `Run Python <span class="muted">(${String(a.code || '').split('\n').length} lines)</span>` },

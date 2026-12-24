@@ -8,7 +8,7 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${
 const EXPECTED = [
   'run_command', 'read_file', 'write_file', 'edit_file', 'list_dir', 'search_files', 'web_search', 'fetch_url', 'research',
   'job_search', 'job_hunt', 'job_applications', 'mcp', 'weather', 'dates', 'money', 'units', 'lookup', 'security', 'places',
-  'directions', 'itinerary', 'day_trip', 'travel_agent', 'deal_search', 'watch_price', 'download_file', 'read_document',
+  'directions', 'itinerary', 'day_trip', 'travel_agent', 'deal_search', 'watch_price', 'download_file', 'read_document', 'for_each',
   'create_document', 'run_python', 'delegate', 'remember', 'recall', 'pc_health', 'model_scout', 'backup', 'playbook',
   'browser_open', 'browser_read', 'browser_data', 'browser_click', 'browser_type', 'fill_form', 'browser_upload',
   'browser_look', 'browser_scroll', 'browser_back', 'desktop_windows', 'desktop_read', 'desktop_click', 'desktop_type',

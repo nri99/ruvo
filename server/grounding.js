@@ -101,6 +101,8 @@ export function evidenceRecords(input, {workspace,authoredPaths=[],history=[],re
         return line;
       }).join('\n');
     }
+    // for_each names the values that are not in their item: those lines prove nothing.
+    if(name==='for_each')result=result.replace(/^NOT CONFIRMED[^\n]*$/gm,'');
     if(['search_files','search_my_files'].includes(name))result=fileSearchResult(name,result,{workspace,root:args.path});
     const key=name+'\n'+JSON.stringify(args)+'\n'+result.slice(0,10000);if(seen.has(key))continue;seen.add(key);
     const failed=/^(?:Error:|Not run:|\[(?:exit code [1-9]\d*|killed|stopped))/i.test(result.trim());
@@ -413,12 +415,18 @@ function fieldLabel(a,b) {
   const text=String(a.context||'').replace(/[*_`]/g,''),raw=escaped(String(a.raw).replace(/[*_`]/g,''));
   return new RegExp(`(?<!\\w)${escaped(name)}\\W{0,4}${raw}|${raw}\\W{0,4}${escaped(name)}(?!\\w)`,'i').test(text);
 }
+// "Total of fees: $3,390" is Ruvo's own sum of the amount column (for_each: "total $3,390.00 from 14 rows"), whatever the column
+// holds; a single fee of that size is still another thing (2026-12-24). In "Total Spent" and "Total expenses" nobody is named,
+// in "Aldi total" somebody is.
+const ownSum=f=>/\btotal \S+ from \d+(?: of \d+)? rows\b/i.test(String(f.fragment||'')),summed=f=>/\b(?:total|sum|altogether|together|combined|in all)\b/i.test(String(f.fragment||''));
+const GRAND=new Set('total totals sum overall grand all amount amounts spent spend spending cost costs paid pay payment payments expense expenses expenditure receipt receipts bill bills invoice invoices purchase purchases value combined'.split(' '));
+const grandTotal=(claim,fact)=>ownSum(fact)&&summed(claim)&&ownerWords(claim.subject).every(w=>GRAND.has(w));
 function compatible(a,b) {
-  if(a.knownOwner&&b.knownOwner&&!subjectMatches(a.subject,b.subject)&&!namesOwner(a,b)&&!itemMatches(a,b)&&!fieldLabel(a,b))return false;
+  if(a.knownOwner&&b.knownOwner&&!subjectMatches(a.subject,b.subject)&&!namesOwner(a,b)&&!itemMatches(a,b)&&!fieldLabel(a,b)&&!grandTotal(a,b)&&!grandTotal(b,a))return false;
   // 2026-11-10: a car is "returned" at its "drop-off" time: one moment under two names.
   const flightReturn=f=>f.role==='return'&&/\b(?:return|inbound)\s+flight[^.;,\n]{0,30}$/i.test(String(f.fragment||'').split(f.raw)[0]);
   const alike=(x,y)=>[x,y].every(r=>['base','total'].includes(r))||(a.type==='time'&&[x,y].every(r=>['return','dropoff'].includes(r))&&!flightReturn(a)&&!flightReturn(b));
-  if(a.role&&b.role&&a.role!==b.role&&!alike(a.role,b.role))return false;
+  if(a.role&&b.role&&a.role!==b.role&&!alike(a.role,b.role)&&!((ownSum(a)&&summed(b))||(ownSum(b)&&summed(a))))return false;
   if((a.type!=='time'||a.explicitDate)&&a.date.month&&b.date.month&&!(a.date.months||[a.date.month]).some(m=>(b.date.months||[b.date.month]).includes(m)))return false;
   if((a.type!=='time'||a.explicitDate)&&a.date.year&&b.date.year&&a.date.year!==b.date.year&&!(a.climate===true&&!b.forecast))return false;
   if((a.type!=='time'||a.explicitDate)&&a.date.day&&b.date.day&&a.date.day!==b.date.day&&!(a.climate===true&&!b.forecast))return false;

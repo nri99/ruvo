@@ -1004,8 +1004,9 @@ export function engineErrorMessage(status, body) {
   return `llama-server error ${status}: ${text.slice(0, 500)}`;
 }
 
-export async function chatStreamLlama({ messages, tools, think, sampling = {}, signal, onThinking, onContent, thinkBudget }) {
-  const body = {
+/** The request for one reply. format: a JSON schema the reply must follow; maxTokens: a shorter cap for short calls. */
+export function chatBody({ messages, tools, think, sampling = {}, thinkBudget, format, maxTokens }) {
+  return {
     ...(think && thinkBudget > 0 ? { reasoning_budget_tokens: thinkBudget } : {}),
     messages: toOpenAI(messages),
     tools,
@@ -1014,9 +1015,15 @@ export async function chatStreamLlama({ messages, tools, think, sampling = {}, s
     chat_template_kwargs: { enable_thinking: !!think, ...templateKwargs },
     // A cap on one reply. Without it the model once repeated a sentence inside a tool call until the
     // whole 32K context was full (the task then failed). 8K tokens is far more than any answer or file.
-    max_tokens: 8192,
+    max_tokens: maxTokens || 8192,
     ...sampling,
+    // A JSON schema the reply must follow (foreach.js): the engine can't write anything else.
+    ...(format ? { response_format: { type: 'json_schema', json_schema: { name: 'reply', schema: format } } } : {}),
   };
+}
+
+export async function chatStreamLlama({ signal, onThinking, onContent, ...request }) {
+  const body = chatBody(request);
   const res = await fetch(`${BASE}/v1/chat/completions`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },

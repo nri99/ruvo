@@ -307,7 +307,7 @@ llamaServer.setUnloadAfter(settings.unloadAfterMinutes ?? 30);
 // One streamed assistant turn. On llama.cpp it waits for a free slot (agents beyond the slot count
 // queue); `buildMessages(ctx)` is called once the real context size is known so history can be fit.
 // `requestedCtx` (from the agent's settings) caps the context; 0/undefined means use all of it.
-export async function chat({ model, vision, requestedCtx, buildMessages, tools, think, signal, onThinking, onContent, onStatus, thinkBudget, effort, cacheKey, retryWaits, timeoutMs }) {
+export async function chat({ model, vision, requestedCtx, buildMessages, tools, think, signal, onThinking, onContent, onStatus, thinkBudget, effort, cacheKey, retryWaits, timeoutMs, format, maxTokens, temperature }) {
   if (signal?.aborted) throw Object.assign(new Error('Stopped'), { name: 'AbortError' });
   if (model === AUTO_MODEL) return chatAuto(arguments[0]);
   // A cloud model runs only with cloud on, the owner's permission for its provider and its key (cloud.js checks
@@ -328,7 +328,7 @@ export async function chat({ model, vision, requestedCtx, buildMessages, tools, 
       throw err;
     }
   }
-  const sampling = samplingFor(model, think);
+  const sampling = { ...samplingFor(model, think), ...(temperature === undefined ? {} : { temperature }) };
   const m = settings.engine === 'llamacpp' ? await findLlamaModel(model) : null;
 
   if (m) {
@@ -369,7 +369,7 @@ export async function chat({ model, vision, requestedCtx, buildMessages, tools, 
           let streamed = false;
           try {
             const result = await chatStreamLlama({
-              messages, tools, think, sampling, signal, thinkBudget,
+              messages, tools, think, sampling, signal, thinkBudget, format, maxTokens,
               onThinking: (t) => { streamed = true; onThinking?.(t); },
               onContent: (t) => { streamed = true; onContent?.(t); },
             });
@@ -399,7 +399,7 @@ export async function chat({ model, vision, requestedCtx, buildMessages, tools, 
   const ctx = requestedCtx || OLLAMA_DEFAULT_CTX;
   onStatus?.(null);
   const result = await chatStreamOllama({
-    model, messages: buildMessages(ctx), tools, think, numCtx: ctx, signal, onThinking, onContent,
+    model, messages: buildMessages(ctx), tools, think, numCtx: ctx, signal, onThinking, onContent, format,
     options: { temperature: sampling.temperature, top_p: sampling.top_p, top_k: sampling.top_k, presence_penalty: sampling.presence_penalty },
   });
   return { ...result, engine: 'ollama', ctx };

@@ -22,6 +22,10 @@ const ALIASES = {
   target: ['domain', 'host', 'hostname', 'site', 'url'],
   fact: ['note', 'text', 'memory'],
   need: ['what', 'tool', 'description'],
+  items: ['path', 'files', 'folder', 'file', 'urls', 'links', 'source', 'over', 'input'],
+  instruction: ['task', 'question', 'prompt', 'query', 'what', 'goal'],
+  fields: ['columns', 'extract', 'output', 'values', 'schema'],
+  save_as: ['output_file', 'save', 'out', 'output_path'],
 };
 // enum value synonyms (after lowercasing): { param: { synonym: value } }
 const VALUE_SYNONYMS = {

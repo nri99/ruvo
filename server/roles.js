@@ -5,7 +5,7 @@ const FILES = ['read_file', 'write_file', 'edit_file', 'list_dir', 'search_files
 const CORE = [...FILES, 'update_plan', 'remember', 'recall', 'records', 'transactions', 'email', 'schedule', 'playbook', 'ask_user', 'save_tool', 'search_my_files', 'wait', 'weather', 'directions', 'dates', 'money', 'places', 'units', 'lookup', 'security'];
 const WEB = ['web_search', 'fetch_url', 'research', 'download_file', 'deal_search', 'travel_agent', 'job_search', 'job_hunt', 'job_applications', 'watch_price'];
 const BROWSER = ['browser_open', 'request_sign_in', 'browser_read', 'browser_data', 'browser_click', 'browser_type', 'browser_upload', 'fill_form', 'browser_scroll', 'browser_back', 'browser_look'];
-const DOCS = ['read_document', 'create_document'];
+const DOCS = ['read_document', 'for_each', 'create_document'];
 const DESKTOP = ['desktop_windows', 'desktop_read', 'desktop_click', 'desktop_type', 'desktop_keys', 'desktop_launch', 'desktop_look'];
 
 export const ROLES = {

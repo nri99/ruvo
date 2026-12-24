@@ -106,6 +106,7 @@ export function systemPromptParts(agent, toolNames, ctx = {}) {
     has('browser_look') && '- browser_look shows you a screenshot of the page. Use it when the text listing is unclear (layout, images, charts, unlabeled buttons). It is slow, so not after every step.',
     '- Files: read_file before edit_file; edit_file needs the exact existing text. Use write_file for new files or full rewrites.',
     has('read_document') && '- Word, Excel, PDF and PowerPoint files: use read_document, not read_file.',
+    has('for_each') && '- The same question for 3 or more files, for the rows of a sheet, or for everything of one kind in a long document: one for_each call, not one read after another. Use its totals as they are.',
     has('dates') && '- Calendar questions (N days before a date, the next due dates, billing dates in a notice period, full months between two dates): use the dates tool, not your own date code (hand-written date loops skipped a month and miscounted months).',
     has('more_tools') && '- Your tool list was picked for this task. If you need a tool that isn\'t listed (the browser, email, Windows apps, files, reminders, money or unit math...), call more_tools with what you need instead of working around it.',
     has('money') && '- Loan payments, savings growth, bill splits with tax and tip, percent changes and currency conversion: use the money tool, which is exact and uses the current exchange rate.',
@@ -195,7 +196,7 @@ Environment:
 
 This agent:
 - Your name: "${agent.name}"
-- Your workspace folder: ${agent.workspace} (relative paths resolve here; save new files here unless told otherwise)${ctx.clock ? `\n- ${ctx.clock}` : ''}`;
+- Your workspace folder: ${agent.workspace} (relative paths resolve here; save new files here unless told otherwise)${ctx.files ? `\n- In it now: ${ctx.files}. Open them by these names; no need to look for them.` : ''}${ctx.clock ? `\n- ${ctx.clock}` : ''}`;
   return { prefix, context };
 }
 

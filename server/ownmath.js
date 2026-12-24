@@ -8,7 +8,7 @@
 // Tools that bring in nothing from outside the user's own request, files and Ruvo's calculators.
 const CLOSED = new Set(['money', 'dates', 'units', 'run_python', 'read_file', 'read_document', 'list_dir', 'search_files', 'search_my_files', 'write_file', 'edit_file', 'create_document', 'update_plan', 'user', 'source']);
 const CALCULATORS = new Set(['money', 'dates', 'units']);
-const FILES = new Set(['read_file', 'read_document']);
+const FILES = new Set(['read_file', 'read_document', 'for_each']);
 // Hours, days, weeks, months, ounces, percent: numbers everyone may calculate with.
 const EVERYDAY = new Set([0, 1, 2, 3, 4, 5, 7, 10, 12, 16, 24, 30, 31, 52, 60, 100, 365, 1000]);
 // What a calculator is told without it being an amount: once, months or weeks or days in a year, hours in a day.
@@ -70,7 +70,7 @@ function sumsIn(answer) {
  * True when a task worked on the user's own files or numbers and used nothing from outside. An answer given before any
  * tool ran is not one: its question may well need the web.
  */
-export const ownNumbersOnly = (records = []) => records.some((r) => CALCULATORS.has(r.name) || FILES.has(r.name) || r.name === 'run_python') && records.every((r) => CLOSED.has(r.name));
+export const ownNumbersOnly = (records = []) => records.some((r) => CALCULATORS.has(r.name) || FILES.has(r.name) || r.name === 'run_python') && records.every((r) => CLOSED.has(r.name) || (r.name === 'for_each' && !/https?:/i.test(JSON.stringify(r.args?.items ?? ''))));
 
 // Lines a script printed that a later script printed again with another number: the first run was corrected, so its results
 // count for nothing ("Total over a year: $12240", then "$1020").
@@ -89,7 +89,8 @@ const holds = (s, n) => numbersIn(s).some((x) => near(x, n));
  * True when the user's own file says this number about the same thing, sentence against sentence: a plan or lease in one
  * line made "$250 copay" look like it belonged to something else (2026-12-24). The file's sentence with the number must
  * share a word with the answer's, and no other sentence of that file with an amount may fit the answer's words better, so
- * a number taken from the line above or below stays doubted.
+ * a number taken from the line above or below stays doubted. Said twice in the answer, one sentence that clearly names it is
+ * enough ("you pay 20%", then "Coinsurance: 20% of the remaining $1,400"), if the other fits no other number better.
  */
 export function saidInFile(value, answer, records = []) {
   const m = String(value).match(new RegExp(NUM));
@@ -99,15 +100,17 @@ export function saidInFile(value, answer, records = []) {
   if (!said.length || !files.length) return false;
   // The same number again inside a sum ("$250 + $1,500") names nothing; the sentence that does is compared.
   const named = said.filter((s) => !/[+×=÷]/.test(s));
+  let clear = 0;
   return (named.length ? named : said).every((s) => {
     const about = labels(s), fit = (p) => [...labels(p)].filter((w) => about.has(w)).length;
     return files.some((f) => {
       const all = pieces(f.text).filter((p) => /\d/.test(p)), here = all.filter((p) => holds(p, n));
       if (!here.length) return false;
       const best = Math.max(...here.map(fit)), other = Math.max(0, ...all.filter((p) => !holds(p, n)).map(fit));
-      return best > 0 && best >= other;
+      if (best > 0 && best >= other) clear++;
+      return best >= other;
     });
-  });
+  }) && clear > 0;
 }
 
 /** The values of an answer that Ruvo proved from the user's own numbers: (value text) => boolean. */

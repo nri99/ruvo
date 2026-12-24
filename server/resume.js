@@ -6,6 +6,9 @@
 export function resumable(agent) {
   const name = String(agent?.name || '');
   const ws = String(agent?.workspace || '');
+  // Marked by the script that started it: one with its own --workspace folder came back after a restart and loaded a
+  // 13 GB model for a test nobody was waiting for (2026-12-24). The name rules below are for runs from before the mark.
+  if (agent?.testRun) return false;
   if (/^eval /.test(name) || /[\\/]workspaces[\\/]eval[\\/]/i.test(ws)) return false;
   if (/^(?:Claude|practice): /.test(name) && /[\\/]workspaces[\\/](?:claude|practice)(?:[\\/]|$)/i.test(ws)) return false;
   return true;

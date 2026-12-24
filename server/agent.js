@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cutOffNote, evidenceFrom, helperTip, resumeNote, turnReceipt } from './handoff.js';
-import { capabilities, chat, clearAutoSticky, fastModelFor, isCloudModel, isToolsOnlyError, isToolsOnlyModel, planModelFor, reviewModelFor, settings, tierModelFor } from './llm.js';
+import { capabilities, chat, clearAutoSticky, engineStatus, fastModelFor, isCloudModel, isToolsOnlyError, isToolsOnlyModel, planModelFor, reviewModelFor, settings, tierModelFor } from './llm.js';
 import { heatStep, readHeat, waitForCooling } from './heat.js';
 import { withTape } from './tape.js';
 import { modelCorrection } from './llamacpp.js';
@@ -37,7 +37,7 @@ import { editedAfterLastRun, outputWithoutRun, testsSkipTarget, truncationExcuse
 import { onlyInDraft, UNCONFIRMED_MARK, unconfirmedNote, CALC_REQUEST, bareWaitingReply, asksBeforeSearching, jobsLeftOut, unconfirmedStorePrices, storePricesWithoutCompare, signInDropsPrices, fewItemLinks, unnamedSources, missingDraft, missingLinks, jobsMissingLinks, claimsDone, DONE_NOTE, userOnlyFindings, cutBasedFindings, honestUnknownFindings, noBetterFindings, memoryFindings, phantomActFindings, readPriceFindings, isErrand, ratingsOutOfOrder, sortByRating, fitForm, dropUnreadYears, missingBudgetTotal, missingTotal, missedCheaper, newerModel, announcesNextStep, asksInWords, clickAskedFor, handsStepBack, wantsSignIn, asksChosen, unlistedPhones, countClash, durationClash, missingDay, wrongLineCount, fixedEnding, offForm, asksForFile, actsOnSite, inventedHotels, realLinks, onlyInFile, cleanAnswer } from './answerchecks.js';
 export { offForm, missingDraft, missingLinks, claimsDone, userOnlyFindings, cutBasedFindings, honestUnknownFindings, isErrand, ratingsOutOfOrder, missingBudgetTotal, missedCheaper, announcesNextStep, inventedHotels, onlyInFile, cleanAnswer } from './answerchecks.js';
 import { isOnline, outageKind, waitOnline } from './netcheck.js';
-import { expand, GIVEN_FIGURES_SKIP, givenFigures, hintFor, namedTools, shortlist } from './toolpicker.js';
+import { expand, GIVEN_FIGURES_SKIP, givenFigures, hintFor, MANY_THINGS, manyFirst, namedTools, shortlist } from './toolpicker.js';
 import { samePlaceNote } from './sameplace.js';
 import { fixLinks, pagesRead, withDealLinks, withLowPriceNote, withSources } from './sources.js';
 import { extractRepoLessonsFromTurn, gitDiffPatch, gitDiffStat, listInstructionFiles, projectNotes, readRepoMemory, readScratchpad, recordRepoMemory, repoMap, writeScratchpad } from './projectnotes.js';
@@ -419,6 +419,16 @@ export function isVerifiedCoderTurn(turnMessages = [], finalAnswer = '') {
   return postRuns.some((m) => /\b(?:all(?: \d+)? (?:checks |test files )?passed|\d+ passed|0 failed|Syntax check: OK|test result: ok|pass \d+[\s\S]*fail 0|Ran \d+ tests? in [\d.]+s[\s\S]*\bOK)\b/i.test(String(m.content || '')) || /^ok\s+\S+/m.test(String(m.content || '')));
 }
 
+// What the task's own folder holds, told at the start: the 9B spent 4 to 6 steps listing folders to find a file the user had named
+// (2026-12-24). Only a short list; a folder with more is looked through with the file tools.
+export function workspaceFiles(dir) {
+  try {
+    const list = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => !e.name.startsWith('.') && e.name !== 'node_modules');
+    if (!list.length || list.length > 20) return '';
+    return list.map((e) => (e.isDirectory() ? `${e.name}/ (${fs.readdirSync(path.join(dir, e.name)).length} inside)` : e.name)).join(', ').slice(0, 900);
+  } catch { return ''; /* no folder yet */ }
+}
+
 export class Agent {
   constructor(hub, data) {
     this.hub = hub;
@@ -452,6 +462,7 @@ export class Agent {
     this.instructionFiles = this.role === 'coder' && this.workspace ? listInstructionFiles(this.workspace) : [];
     this.parentId = data.parentId || null; // set for helper agents created by delegate
     this.sandbox = !!data.sandbox; // a practice run for the improver (improver.js): no side effects
+    this.testRun = !!data.testRun; // started by scripts/ask.mjs: never resumed after a restart (resume.js)
     this.selfCheck = data.selfCheck ?? true;
     this.pinModel = !!data.pinModel;
     this.autoVerify = data.autoVerify ?? true;
@@ -553,8 +564,8 @@ export class Agent {
   }
 
   serialize() {
-    const { id, name, model, workspace, role, parentId, sandbox, selfCheck, pinModel, autoVerify, autoApprove, permissionMode, think, effort, vision, settingsVersion, numCtx, workBudget, extraTools, findings, charsPerToken, ctxSize, usage, activeCheckpointId, createdAt, updatedAt, messages, events, plan, files, checked, activeRun } = this;
-    return { id, name, model, workspace, role, parentId, sandbox, selfCheck, pinModel, autoVerify, autoApprove, permissionMode, think, effort, vision, settingsVersion, numCtx, workBudget, extraTools, findings, charsPerToken, ctxSize, usage, activeCheckpointId, createdAt, updatedAt, messages, events, plan, files, checked, activeRun };
+    const { id, name, model, workspace, role, parentId, sandbox, testRun, selfCheck, pinModel, autoVerify, autoApprove, permissionMode, think, effort, vision, settingsVersion, numCtx, workBudget, extraTools, findings, charsPerToken, ctxSize, usage, activeCheckpointId, createdAt, updatedAt, messages, events, plan, files, checked, activeRun } = this;
+    return { id, name, model, workspace, role, parentId, sandbox, testRun, selfCheck, pinModel, autoVerify, autoApprove, permissionMode, think, effort, vision, settingsVersion, numCtx, workBudget, extraTools, findings, charsPerToken, ctxSize, usage, activeCheckpointId, createdAt, updatedAt, messages, events, plan, files, checked, activeRun };
   }
 
   // ---- event plumbing ------------------------------------------------------
@@ -1434,6 +1445,7 @@ export class Agent {
     // General agents get the tools this task calls for (toolpicker.js), plus any already used in
     // this conversation so its history stays understandable.
     this.tipsGiven = new Set();
+    this.manyReads = { files: [], told: null };
     this.checksAsked = new Set(); // botCheckHandoff()
     this.toolShortlist = null;
     this.dealAnswered = null; // researchBrake()
@@ -1478,7 +1490,7 @@ export class Agent {
     if (this.role === 'coder' && this.workspace) this.instructionFiles = listInstructionFiles(this.workspace);
     this.promptCache = null;
     clearAutoSticky(this.id);
-    this.taskContext = { env, memory: safeRecall(memory, rejected), playbooks, matchedPlaybook, lessons: lessons.text, past: safeRecall(past, rejected), lessonIds: lessons.ids, recipes: recipesFor(task), facts: safeRecall(facts, rejected), records, statements: statementsFor(task, this.workspace), given, clock: clockLine(task), today: new Date().toDateString(), timeZone: userTimeZone(), scratchpad, repoMemory, projectNotes: projNotes, permissionMode: this.permissionMode };
+    this.taskContext = { files: this.role === 'coder' ? '' : workspaceFiles(this.workspace), env, memory: safeRecall(memory, rejected), playbooks, matchedPlaybook, lessons: lessons.text, past: safeRecall(past, rejected), lessonIds: lessons.ids, recipes: recipesFor(task), facts: safeRecall(facts, rejected), records, statements: statementsFor(task, this.workspace), given, clock: clockLine(task), today: new Date().toDateString(), timeZone: userTimeZone(), scratchpad, repoMemory, projectNotes: projNotes, permissionMode: this.permissionMode };
   }
 
   // Past tasks (pasttasks.js) are the user's own: not lessons or practice runs (graded or made up), not
@@ -1544,6 +1556,41 @@ export class Agent {
       onContent: (t) => { reply += t; },
     });
     return reply;
+  }
+
+  // How many short calls may run side by side: the engine's own slots, or three for a cloud model.
+  async formSlots() { return /^cloud:/i.test(String(this.model)) ? 3 : engineStatus().slots; }
+
+  // One short call that must answer in a given JSON form (for_each): the agent's own model, so nothing is reloaded, without
+  // thinking and at temperature 0, because it copies instead of writing.
+  async formChat({ system, messages, schema, maxTokens, signal }) {
+    const model = this.pinModel ? this.model : tierModelFor(this.model, this.role);
+    if (isToolsOnlyModel(model) || this.toolsOnlyModel) throw new Error('This model only answers with tool calls, so it cannot read items for for_each. Switch this agent to a general model.');
+    let reply = '';
+    await chat({
+      model, vision: this.visionEnabled(), requestedCtx: this.numCtx || undefined, think: false, temperature: 0, format: schema, maxTokens,
+      buildMessages: () => [{ role: 'system', content: system }, ...messages],
+      signal: AbortSignal.any([AbortSignal.timeout(240000), ...(signal ? [signal] : [])]),
+      onContent: (t) => { reply += t; },
+    });
+    return reply;
+  }
+
+  // All the files (or all the parts) in one for_each run, with the columns planned in one short call. The text for the model, or
+  // '' when it can't be done (then the model is told to call for_each itself).
+  async readManyNow({ items, whole, rows = false, n }, file, signal) {
+    if (n > 150 || !this.formChat) return '';
+    try {
+      const [{ listItems, planTable }, { wholeText }] = await Promise.all([import('./foreach.js'), import('./doctools.js')]);
+      const list = fs.statSync(file).isDirectory() || rows ? await listItems(file, { resolve: (p) => p }) : null, sample = list ? await list.items[0].load() : (await wholeText(file, { signal })).text;
+      const plan = await planTable({ request: this.currentRequest(), sample, whole, rows, has: list?.columns || [], ask: (q) => this.formChat(q), signal });
+      if (!plan) return '';
+      const out = await this.runTool({ function: { name: 'for_each', arguments: { items, instruction: plan.instruction, fields: plan.fields, several: whole } } }, signal);
+      return out.failed ? '' : `Ruvo read ${whole ? 'the whole document' : `all ${n} ${rows ? 'rows' : 'files'}`} in one go instead of one after another (for_each on ${items}):\n${out.text}\n\nAnswer from this table and its totals. If a column is missing for the question, call for_each with other fields. To see one ${whole ? 'part' : rows ? 'row' : 'file'} in full, ${rows ? 'read the file' : 'ask for it again'}.`;
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      return ''; // the plan or the run failed: the model gets the ready call instead
+    }
   }
 
   // ---- questions and ratings ------------------------------------------------
@@ -3539,6 +3586,42 @@ export class Agent {
         const msg = 'Not run: the age-aware car search already answers this. Its "Cheapest with a known under-25 fee" line is the price with the fee; Turo prices with the age include theirs. For other companies, say the young-driver fee is added at the counter and varies. Answer now from the search.';
         this.updateEvent(ev, { status: 'error', result: msg });
         return { text: `Error: ${msg}`, failed: true };
+      }
+    }
+    // Page after page or file after file, when the task asks the same of all of them (manyFirst): Ruvo reads them all at once
+    // itself. Once a task, and for the whole step: the 9B asked for 30 receipts in a single reply (2026-12-24).
+    const step = this.messages.findLast?.((m) => m.role === 'assistant') || null;
+    if (['read_file', 'read_document'].includes(name) && args.path && (!this.manyReads?.told || this.manyReads.told === step)) {
+      const seen = this.manyReads ||= { files: [], told: null }, file = path.resolve(this.workspace || '.', String(args.path));
+      const folder = (f) => { try { const same = fs.readdirSync(path.dirname(f)).filter((x) => path.extname(x).toLowerCase() === path.extname(f).toLowerCase()); return { n: same.length, bytes: same.slice(0, 200).reduce((a, x) => a + fs.statSync(path.join(path.dirname(f), x)).size, 0) }; } catch { return { n: 0, bytes: 0 }; /* no such folder: read_file says so */ } };
+      const many = this.activeTools({ full: true }).some(([n]) => n === 'for_each') ? manyFirst(name, args, this.currentRequest(), { file, reads: seen.files, folder }) : null;
+      if (many) {
+        const first = !seen.told;
+        seen.told = step || true;
+        this.toolShortlist?.add('for_each');
+        if (first) seen.now = this.readManyNow(many, file, signal);
+        const done = await seen.now;
+        this.updateEvent(ev, { status: done ? 'done' : 'error', result: done ? `Read together with the others by for_each: ${many.items}` : many.text });
+        if (!done) return { text: `Error: ${many.text}`, failed: true };
+        return { text: first ? done : `Not opened on its own: it is in the for_each table that covers ${many.items}.`, failed: false };
+      }
+      if (!seen.files.includes(file)) seen.files.push(file);
+    }
+    // Texts sorted by lists of words in a script (sortsByWords): each one is read instead. When that can't be done the script runs.
+    if (name === 'run_python' && MANY_THINGS.test(this.currentRequest()) && this.activeTools({ full: true }).some(([n]) => n === 'for_each')) {
+      const { listItems, sortsByWords } = await import('./foreach.js'), at = (p) => path.resolve(this.workspace || '.', String(p));
+      const sorts = await sortsByWords(args.code, this.currentRequest(), at).catch(() => null /* unreadable data: the script says so itself */), n = sorts ? await listItems(sorts.items, { resolve: at }).then((l) => l.items.length, () => 0) : 0;
+      if (sorts && this.taskMemo?.forEachItems?.has(sorts.items)) {
+        this.updateEvent(ev, { status: 'done', result: `Already read one by one with for_each: ${sorts.items}` });
+        return { text: 'The script was not run: for_each has already read every one of them, and a list of words would only do it worse. Its table and totals are above; answer from them.', failed: false };
+      }
+      if (n >= 6 && !this.manyReads?.sorted) {
+        (this.manyReads ||= { files: [], told: null }).sorted = true;
+        const done = await this.readManyNow({ items: sorts.items, whole: false, rows: sorts.rows, n }, sorts.items, signal);
+        if (done) {
+          this.updateEvent(ev, { status: 'done', result: `Read one by one with for_each instead of sorted by lists of words: ${sorts.items}` });
+          return { text: `The script was not run: a list of words misjudges texts ("very happy" is no complaint). ${done}`, failed: false };
+        }
       }
     }
     if (this.researchLimited(name)) {

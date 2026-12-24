@@ -49,6 +49,22 @@ try {
   });
   check('parsePurchaseEmail ignores marketing/flash-sale promos', promo === null);
 
+  { // The day on the PC's clock, and only days that exist (2026-12-24).
+    const night = new Date(2026, 11, 23, 23, 30);
+    check('late in the evening it is still today', records.today(night) === '2026-12-23' && records.today(new Date(2026, 0, 5, 0, 5)) === '2026-01-05', records.today(night));
+    const one = records.addRecord({ kind: 'bill', title: 'Due tonight', amount: 5, due: '2026-12-23' });
+    check('a bill due today is still listed at 11:30 PM', records.upcoming(3, night).some((r) => r.title === 'Due tonight'));
+    records.removeRecord((one.record || one).id);
+    const bad = ['2027-02-30', '2027-13-01', '4/31/2027', 'June 31', '2027-02-29'].filter((d) => records.normalizeDate(d) !== null);
+    check('a day that does not exist is refused; real ones, and a leap-day birthday, are kept', !bad.length && records.normalizeDate('2028-02-29') === '2028-02-29' && /^20(28|32|36|40)-02-29$/.test(records.normalizeDate('February 29')) && records.normalizeDate('3/3/2027') === '2027-03-03' && records.normalizeDate('') === '', bad.join());
+  }
+  { // A watch whose item is at the target already says so: no alert would come for that price (2026-12-24).
+    const at = watches.targetNote({ price: 249.99 }, 250), above = watches.targetNote({ price: 260 }, 250);
+    check('a watch already at its target says so at once', /ALREADY AT THE TARGET: \$249\.99/.test(at) && /ALREADY/.test(watches.targetNote({ price: 250 }, 250)), at);
+    check('above it, or with no price found, it names the target; without a target it adds nothing', /Alert at or below \$250/.test(above) && !/ALREADY/.test(above + watches.targetNote(null, 250)) && watches.targetNote({ price: 5 }, null) === '');
+    const tool = fs.readFileSync(new URL('../server/tools/travel.js', import.meta.url), 'utf8');
+    check('all three kinds of watch use it', tool.split('targetNote(best, w.below)').length === 4 && !/lerted? at or below/.test(tool));
+  }
   // 2. Bill creep detection + records update provenance + negotiation script
   records.addRecord({ kind: 'bill', title: 'Cox Internet', amount: 65, every: 'monthly', due: '2026-12-15', provider: 'Cox' });
   const r2 = records.addRecord({ kind: 'bill', title: 'Cox Internet', amount: 85, every: 'monthly', due: '2027-01-15', provider: 'Cox' });

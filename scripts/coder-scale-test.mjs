@@ -13,6 +13,7 @@ let failed = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ` (${info})`}`); if (!ok) failed++; };
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'coder-scale-'));
+process.env.AGENT_STUDIO_DATA = tmp; // helpers leave a record there, not in the real data folder
 try {
   // 1. Persistent milestone scratchpad
   const ws = path.join(tmp, 'scratch');

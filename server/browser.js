@@ -2568,6 +2568,16 @@ export function isHydratingText(text = '') {
   return false;
 }
 
+// A price that hasn't loaded: "--" or "Loading" right before "per month" (Dashlane and NordPass, 2026-12-24: Dashlane's hidden
+// "$1.00" stand-in was then reported as its price).
+const PENDING_PRICE = /(?:^|\n)[ \t]*(?:[$€£][ \t]*)?(?:-{2,3}|[–—]|-\.-{2}|Loading(?:\.{3}|…)?)[ \t]*\n\s*(?:\/|per)[ \t]?(?:month|mo|year|yr|user|seat|member)\b/i;
+export const pricePending = (text) => PENDING_PRICE.test(String(text || ''));
+// The page as it is read when that never changed: said in front, and without the stand-in.
+export function withoutPendingPrice(text) {
+  if (!pricePending(text)) return text;
+  return `(Some prices on this page had not loaded; they show as "--" or "Loading". Don't state a price for those from this page: use another page or source, or say it couldn't be read.)\n\n${String(text).replace(/ · [^\n·]*, price shown on the page/g, '')}`;
+}
+
 export function needsJsBrowser(text = '') {
   const clean = String(text || '').replace(/\s+/g, ' ').trim();
   return clean.length < 400 && JS_REQUIRED_RE.test(clean);
@@ -4462,7 +4472,7 @@ export class AgentBrowser {
       if (plain && (plain.status === 404 || plain.status === 410) && !plain.spaShell && !isExplicitBlock(plain.title, plain.text)) {
         throw new Error(`${host}: HTTP ${plain.status} Not Found.`);
       }
-      if (plain && plain.status < 400 && !plain.spaShell && plain.text && plain.text.length >= 250 && !detectBlock(plain.title, plain.text) && !needsJsBrowser(plain.text)) {
+      if (plain && plain.status < 400 && !plain.spaShell && plain.text && plain.text.length >= 250 && !detectBlock(plain.title, plain.text) && !needsJsBrowser(plain.text) && !pricePending(plain.text)) {
         recordTransport(host, plain.via === 'impit' ? 'impit' : 'http', { ms: Date.now() - tHttp });
         this.readPages.set(url, { ...plain, note: '', at: Date.now() });
         if (this.readPages.size > 8) this.readPages.delete(this.readPages.keys().next().value);
@@ -4470,7 +4480,7 @@ export class AgentBrowser {
       }
       // Plain HTTP hit a JS SPA or bot wall: try Exa /contents or Tavily /extract (~400ms) before launching Chrome.
       const apiPage = await extractPageViaApi(url).catch(() => { /* api extraction fallback optional */ return null; });
-      if (apiPage && apiPage.text && apiPage.text.length >= 250 && !detectBlock(apiPage.title, apiPage.text)) {
+      if (apiPage && apiPage.text && apiPage.text.length >= 250 && !detectBlock(apiPage.title, apiPage.text) && !pricePending(apiPage.text)) {
         const note = `(Read via ${apiPage.via === 'exa_contents' ? 'Exa contents' : 'Tavily extract'} because plain HTTP could not render ${host})\n`;
         this.readPages.set(url, { url: apiPage.url, title: apiPage.title, text: apiPage.text, note, at: Date.now() });
         if (this.readPages.size > 8) this.readPages.delete(this.readPages.keys().next().value);
@@ -4706,6 +4716,11 @@ export class AgentBrowser {
           stable = next.text.length === text.length ? stable + 1 : 0;
           ({ title, text } = next);
         }
+        // Prices that fill in late, on a page of any length.
+        for (let i = 0; !skipStabilityWait && i < 6 && pricePending(text) && remaining() > 4000; i++) {
+          await tab.waitForTimeout(1500);
+          ({ title, text } = await grab());
+        }
         let blocked = detectBlock(title, text, navStatus);
         if (blocked && remaining() >= 12000 && await warmUp(tab, url).catch(() => false)) {
           ({ title, text } = await grab());
@@ -4801,6 +4816,7 @@ export class AgentBrowser {
   }
 
   formatRead(url, title, text, offset, maxChars, note = '', find = '') {
+    text = withoutPendingPrice(text);
     if (String(find || '').trim() && !Number(offset)) return focusedRead(url, title, text, String(find).trim(), note);
     const start = Math.max(0, Number(offset) || 0);
     const end = start + maxChars;
@@ -4828,7 +4844,7 @@ export class AgentBrowser {
 
   async searchBing(query) {
     return this.withTab(async (tab) => {
-      await tab.goto(`https://www.bing.com/search?q=${encodeURIComponent(query)}`, { timeout: 20000 });
+      await tab.goto(`https://www.bing.com/search?adlt=strict&q=${encodeURIComponent(query)}`, { timeout: 20000 });
       await tab.waitForSelector('li.b_algo', { timeout: 6000 }).catch(() => {});
       const results = await tab.evaluate(() =>
         [...document.querySelectorAll('li.b_algo')].map((r) => ({

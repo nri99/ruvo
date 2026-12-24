@@ -72,8 +72,29 @@ async function wiktionary(q) {
   return [`${q} (Wiktionary):`, ...en.slice(0, 4).flatMap((m) => m.definitions.filter((d) => strip(d.definition)).slice(0, 2).map((d) => `- (${m.partOfSpeech.toLowerCase()}) ${strip(d.definition)}`))].join('\n');
 }
 
-async function recalls({ year, make, model }) {
-  if (!year || !make || !model) throw new Error('recalls needs year, make and model (e.g. 2018, Honda, Civic). Get them from a VIN with kind "vin" if needed.');
+// Anything that isn't a car: the Consumer Product Safety Commission's own list. A recalled product may not be sold, used ones
+// included, so it is worth a look before a flip. No match never means "safe".
+const FILLER = /^(the|a|an|and|for|with|of|in|new|used|size|set|model|inch|in\.?)$/;
+export async function productRecalls(query, get = getJson) {
+  const words = [...new Set(String(query || '').toLowerCase().match(/[a-z0-9]+(?:-[a-z0-9]+)*/g) || [])].filter((w) => w.length > 1 && !FILLER.test(w));
+  if (!words.length) throw new Error('recalls needs query (the product, e.g. "Peloton treadmill") or a car\'s year, make and model.');
+  const ask = [...new Set([words[0], [...words].sort((a, b) => b.length - a.length)[0]])], API = 'https://www.saferproducts.gov/RestWebServices/Recall?format=json&';
+  const got = (await Promise.all(ask.flatMap((w) => [`${API}RecallTitle=${encodeURIComponent(w)}`, `${API}ProductName=${encodeURIComponent(w)}`]).map((u) => get(u, 'CPSC')))).flat().filter((r) => r?.RecallID);
+  const stem = (w) => w.replace(/(ies|es|s)$/, '');
+  const rows = [...new Map(got.map((r) => [r.RecallID, r])).values()].map((r) => {
+    const text = `${r.Title} ${(r.Products || []).map((p) => `${p.Name} ${p.Model} ${p.Type}`).join(' ')} ${r.Description}`.toLowerCase();
+    return { r, missing: words.filter((w) => !new RegExp(`(^|[^a-z0-9])${stem(w).replace(/[^a-z0-9-]/g, '')}`).test(text)) };
+  }).sort((a, b) => String(b.r.RecallDate).localeCompare(String(a.r.RecallDate)));
+  const all = rows.filter((x) => !x.missing.length), near = rows.filter((x) => x.missing.length && x.missing.length <= words.length / 2 && !x.missing.includes(words[0])).slice(0, 3);
+  const line = ({ r, missing }) => `- ${String(r.RecallDate).slice(0, 10)} ${cut(r.Title, 170)}${missing.length ? ` [doesn't name: ${missing.join(', ')}]` : ''}. ${cut(r.Description, 260)}${r.RemedyOptions?.length ? ` Remedy: ${r.RemedyOptions.map((o) => o.Option).filter(Boolean).join(', ')}.` : ''} ${r.URL || ''}`;
+  const care = 'Only the models, serial numbers and dates in a recall are covered: compare them with the item. Selling a recalled product is illegal, second-hand too.';
+  if (all.length) return [`${all.length} CPSC recall(s) matching "${query}", newest first:`, `COUNTS: RECALLS NOT SHOWN=${Math.max(0, all.length - 8)}`, ...all.slice(0, 8).map(line), care].join('\n');
+  return [`No CPSC recall names all of "${query}". That is not proof it is safe: try the brand and the kind of product alone, or https://www.cpsc.gov/Recalls. (Food, drugs, cars and car seats are recalled elsewhere.)`, ...(near.length ? ['Closest, not the same:', ...near.map(line)] : [])].join('\n');
+}
+
+async function recalls({ year, make, model, query }) {
+  if (!year && !make && query) return productRecalls(query);
+  if (!year || !make || !model) throw new Error('recalls needs a car\'s year, make and model (e.g. 2018, Honda, Civic; from a VIN with kind "vin" if needed), or query for any other product (e.g. "Peloton treadmill").');
   const j = await getJson(`https://api.nhtsa.gov/recalls/recallsByVehicle?make=${encodeURIComponent(make)}&model=${encodeURIComponent(model)}&modelYear=${encodeURIComponent(year)}`, 'NHTSA');
   const list = j?.results || [];
   if (!list.length) return `NHTSA lists no safety recalls for a ${year} ${make} ${model}. (Check the spelling of the model as NHTSA writes it; a VIN check at https://www.nhtsa.gov/recalls shows whether a specific car's recalls were fixed.)`;

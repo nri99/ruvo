@@ -215,7 +215,12 @@ export function compareOffers(a) {
   const rows = options.map((o, i) => {
     const name = String(o.name || `Option ${i + 1}`).trim();
     const base = num(o.price, `price of ${name}`, { min: 0 }) * times(o.per);
-    const fees = (Array.isArray(o.fees) ? o.fees : []).map((f) => ({ name: String(f.name || 'fee'), total: num(f.amount, `${f.name || 'fee'} of ${name}`, { min: 0 }) * times(f.per) }));
+    const own = Object.keys(o).filter((k) => !/^(name|price|per|fees|rating|rating_scale|reviews|url|identity|quantity|sources|note|notes|currency|store|seller|condition|location|link|title|id|billing)$/i.test(k) && o[k] != null && o[k] !== '' && o[k] !== false);
+    const extra = own.filter((k) => /shipping|delivery|postage|handling|tax|fee|deposit|surcharge|installation|activation|set_?up|sign_?up|insurance|tip/i.test(k) && /^\$?[\d,]+(\.\d+)?$/.test(String(o[k]).trim()) && !/percent|pct|rate/i.test(k));
+    const unknown = own.filter((k) => !extra.includes(k) && /^\W*[\d,]+(\.\d+)?\W*$/.test(String(o[k]).trim()) && /shipping|deliver|tax|fee|deposit|surcharge|cost|discount|coupon|rebate|off|credit|charge|percent|total/i.test(k));
+    if (unknown.length) throw new Error(`compare can't tell how to count ${unknown.map((k) => `"${k}"`).join(', ')} of ${name}: put it in fees as { name, amount, per } in dollars, or take a discount off price.`);
+    const perOf = (k) => (/month/i.test(k) ? 'month' : /annual|year/i.test(k) ? 'year' : /night|resort/i.test(k) ? 'night' : /dai|per_day/i.test(k) ? 'day' : /week/i.test(k) ? 'week' : 'once');
+    const fees = [...(Array.isArray(o.fees) ? o.fees : []), ...extra.filter((k) => Number(String(o[k]).replace(/[$,]/g, ''))).map((k) => ({ name: k.replace(/_/g, ' '), amount: String(o[k]).replace(/[$,]/g, ''), per: perOf(k) }))].map((f) => ({ name: String(f.name || 'fee'), total: num(f.amount, `${f.name || 'fee'} of ${name}`, { min: 0 }) * times(f.per) }));
     const rating = o.rating == null || o.rating === '' ? null : num(o.rating, `rating of ${name}`, { min: 0 });
     return { name, total: base + fees.reduce((s, f) => s + f.total, 0), base, fees, rating, reviews: Number(o.reviews) || 0, url: o.url || '' };
   }).sort((x, y) => x.total - y.total);
@@ -383,7 +388,14 @@ export function flipMetrics(a = {}) {
   };
 }
 
-export function flipProfit(a) {
+// A cost the caller names in its own words is counted or refused, never dropped: "shipping": 18 was ignored and the profit shown
+// $18 too high, and a comparison named the dearer offer cheapest (2026-12-24).
+export function flipProfit(input) {
+  const { shipping, ...a } = input || {}, had = shipping != null && shipping !== '';
+  if (had && a.sell_shipping != null) throw new Error('flip: give buy_shipping and sell_shipping, not "shipping" as well.');
+  if (had) a.sell_shipping = num(shipping, 'shipping', { min: 0 });
+  const lost = Object.keys(a).filter((k) => /tax|fee|shipping|cost|repair|parts|postage|tip|discount/i.test(k) && !/^(fee_percent|fixed_fee|buy_tax_percent|buy_shipping|sell_shipping)$/.test(k) && a[k] != null && a[k] !== '' && Number(a[k]) !== 0);
+  if (lost.length) throw new Error(`flip can't count ${lost.map((k) => `"${k}"`).join(', ')}: use buy_tax_percent, buy_shipping, sell_shipping, fee_percent or fixed_fee (add repairs or parts to buy_price).`);
   const m = flipMetrics(a);
   const lines = [
     `Flip analysis (buy ${fmt(m.buyPrice)} -> sell ${fmt(m.sellPrice)}):`,
@@ -397,5 +409,11 @@ export function flipProfit(a) {
   } else {
     lines.push(`- Break-even pre-tax buy price: ${fmt(m.maxBuyPreTax)}`);
   }
+  if (had) lines.push('- The shipping given was counted as sending it to the buyer; use buy_shipping for getting it to you.');
+  if (!a.platform && a.fee_percent == null && a.fixed_fee == null) {
+    const e = flipMetrics({ ...a, platform: 'ebay' });
+    lines.push(`- NO SELLING FEE IS COUNTED: no platform was given. Sold on eBay the net profit would be ${fmt(e.netProfit)} (${e.feeLabel}). Say where it would be sold.`);
+  }
+  if (!m.sellShipping && !/^(local|facebook_local)$/i.test(String(a.platform || ''))) lines.push('- No shipping to the buyer is counted: right for a local pickup or when the buyer pays it, otherwise give sell_shipping.');
   return lines.join('\n');
 }

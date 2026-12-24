@@ -396,8 +396,8 @@ export function payMax(pay) {
 // are often posted as "security analyst" or "IT administrator". Level words stay with `level`.
 const RELATED = [
   [/\bsoc\b|\bsecurity operations\b|\bcyber ?security analyst\b|\b(information )?security analyst\b/i, ['security analyst', 'cybersecurity analyst', 'security operations analyst', 'information security analyst', 'SOC analyst']],
-  [/\bhelp ?desk\b|\bservice desk\b/i, ['help desk', 'service desk', 'IT support', 'technical support', 'desktop support']],
-  [/\bit support\b|\btechnical support\b|\bdesktop support\b/i, ['IT support', 'help desk', 'desktop support', 'technical support specialist']],
+  [/\bhelp ?desk\b|\bservice desk\b/i, ['help desk', 'service desk', 'IT support', 'technical support', 'desktop support', 'technology support', 'computer technician', 'computer support']],
+  [/\bit support\b|\btechnical support\b|\bdesktop support\b/i, ['IT support', 'help desk', 'desktop support', 'technical support specialist', 'technology support', 'computer support']],
   [/\bsys ?admin\b|\bsystems? administrator\b|\bit administrator\b/i, ['system administrator', 'systems administrator', 'IT administrator', 'Windows administrator', 'Microsoft 365 administrator']],
   [/\bit technician\b|\bsupport technician\b|\bdesktop technician\b/i, ['IT technician', 'IT support technician', 'desktop support technician', 'field technician']],
   [/\bnetwork (administrator|technician|engineer)\b/i, ['network administrator', 'network technician', 'network engineer']],

@@ -13,6 +13,8 @@ const run = (tool, args) => new Promise((resolve) => {
 });
 const quick = await run('dates', { action: 'add', date: '2026-11-19', amount: 3, unit: 'days' });
 check('exits promptly with code 0', quick.code === 0 && quick.sec < 5, `${quick.code} ${quick.sec}s`);
+const typo = await run('money', { action: 'split', amount: 100, people: 4, tip: 20 });
+check('an input name the tool doesn\'t have is refused, not skipped', typo.code === 1 && /no input "tip"/.test(typo.out) && /tip_percent/.test(typo.out), typo.out.slice(0, 200));
 check('...and prints the answer', /Sun, November 22, 2026/.test(quick.out), quick.out.slice(0, 200));
 const bad = await run('no_such_tool', {});
 check('an error still exits with code 1', bad.code === 1, String(bad.code));

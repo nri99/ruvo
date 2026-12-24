@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { cutOffNote, evidenceFrom, helperTip, resumeNote, turnReceipt } from './handoff.js';
 import { capabilities, chat, clearAutoSticky, fastModelFor, isCloudModel, isToolsOnlyError, isToolsOnlyModel, planModelFor, reviewModelFor, settings, tierModelFor } from './llm.js';
 import { heatStep, readHeat, waitForCooling } from './heat.js';
 import { withTape } from './tape.js';
@@ -470,6 +471,7 @@ export class Agent {
     // A sign-in card still waiting after a restart keeps waiting (Done or Skip answers it).
     this.pendingQuestion = this.events.findLast((e) => e.type === 'question' && e.signIn && !e.answered)?.id || null;
     this.plan = data.plan || [];
+    this.checked = data.checked || null; // a helper's report as Ruvo checked it: { state, notes } (delegate)
     this.files = data.files || [];
     this.status = 'idle';
     this.activity = null;
@@ -485,7 +487,7 @@ export class Agent {
     this.abort = null;
     this.seq = this.events.reduce((m, e) => Math.max(m, Number(String(e.id).slice(1)) || 0), 0);
     for (const e of this.events) {
-      if (e.type === 'tool' && ['pending', 'running', 'awaiting_approval'].includes(e.status)) e.status = 'interrupted';
+      if (e.type === 'tool' && ['pending', 'running', 'awaiting_approval'].includes(e.status)) { if (e.status === 'awaiting_approval') e.neverRan = true; e.status = 'interrupted'; }
       if (e.type === 'assistant') e.streaming = false;
     }
     this.browser = new AgentBrowser({
@@ -537,7 +539,7 @@ export class Agent {
       instructionFiles: this.instructionFiles,
       usage: { ...this.usage },
       savings: estimateCloudSavings(this.usage, { model: this.model }),
-      status: this.status, createdAt: this.createdAt, updatedAt: this.updatedAt,
+      status: this.status, checked: this.checked, createdAt: this.createdAt, updatedAt: this.updatedAt,
       lastTask: lastUser?.content?.slice(0, 120) || '',
       question: !!this.pendingQuestion,
       pendingApprovals: this.pending.size,
@@ -549,8 +551,8 @@ export class Agent {
   }
 
   serialize() {
-    const { id, name, model, workspace, role, parentId, sandbox, selfCheck, pinModel, autoVerify, autoApprove, permissionMode, think, effort, vision, settingsVersion, numCtx, workBudget, extraTools, findings, charsPerToken, ctxSize, usage, activeCheckpointId, createdAt, updatedAt, messages, events, plan, files, activeRun } = this;
-    return { id, name, model, workspace, role, parentId, sandbox, selfCheck, pinModel, autoVerify, autoApprove, permissionMode, think, effort, vision, settingsVersion, numCtx, workBudget, extraTools, findings, charsPerToken, ctxSize, usage, activeCheckpointId, createdAt, updatedAt, messages, events, plan, files, activeRun };
+    const { id, name, model, workspace, role, parentId, sandbox, selfCheck, pinModel, autoVerify, autoApprove, permissionMode, think, effort, vision, settingsVersion, numCtx, workBudget, extraTools, findings, charsPerToken, ctxSize, usage, activeCheckpointId, createdAt, updatedAt, messages, events, plan, files, checked, activeRun } = this;
+    return { id, name, model, workspace, role, parentId, sandbox, selfCheck, pinModel, autoVerify, autoApprove, permissionMode, think, effort, vision, settingsVersion, numCtx, workBudget, extraTools, findings, charsPerToken, ctxSize, usage, activeCheckpointId, createdAt, updatedAt, messages, events, plan, files, checked, activeRun };
   }
 
   // ---- event plumbing ------------------------------------------------------
@@ -689,6 +691,14 @@ export class Agent {
     return event.content;
   }
 
+  // What Ruvo's record says about this turn (events after `since`), shown under its answer (turnReceipt, handoff.js).
+  addReceipt(since, msgs = []) {
+    const events = this.events.filter((e) => Number(String(e.id).slice(1)) > since);
+    const answer = events.findLast((e) => e.type === 'assistant' && e.content?.trim())?.content;
+    const receipt = answer && turnReceipt({ answer, events, msgs, files: this.files || [], root: this.workspace });
+    return receipt ? this.addEvent({ type: 'notice', content: receipt.content, details: receipt.details, receipt: true, receiptOk: receipt.ok }) : null;
+  }
+
   addEvent(ev) {
     const event ={ id: `e${++this.seq}`, ts: Date.now(), ...ev };
     this.events.push(event);
@@ -790,11 +800,14 @@ export class Agent {
     if (callIdx >= 0) {
       const calls = this.messages[callIdx].tool_calls;
       const done = this.messages.slice(callIdx + 1).filter((m) => m.role === 'tool').length;
+      // Its own step on the screen tells a call that was still waiting for an OK from one that had begun.
+      const cut = this.events.filter((e) => e.type === 'tool' && e.status === 'interrupted');
       for (const c of calls.slice(done)) {
-        this.messages.push({ role: 'tool', tool_name: c.function?.name, content: 'Interrupted: Ruvo restarted before this call finished. Run it again if you still need it.' });
+        const name = c.function?.name, ev = cut.findLast((e) => e.name === name);
+        this.messages.push({ role: 'tool', tool_name: name, content: cutOffNote(name, { waiting: ev?.neverRan === true }) });
       }
     }
-    if (this.messages.at(-1).role === 'tool') this.addNote('[Ruvo] Ruvo restarted while you were working on this task. Continue from where you left off (your plan and progress notes show what is done); do not redo finished work.');
+    if (this.messages.at(-1).role === 'tool') this.addNote(resumeNote({ plan: this.plan, files: this.files, events: this.events.slice(Math.max(0, this.events.findLastIndex((e) => e.type === 'user'))) }));
     const minutes = Math.round((run.workedMs || 0) / 60000);
     this.addEvent({ type: 'notice', content: `Ruvo restarted while this agent was working; resuming the task${minutes ? ` (${minutes} min of work done before)` : ''}.` });
     this.run({ priorMs: run.workedMs || 0, resumes: (run.resumes || 0) + 1 });
@@ -807,6 +820,7 @@ export class Agent {
   }
 
   stop() {
+    this.stopped = true; // a helper the user stopped is not started again (delegate)
     this.queue = [];
     this.abort?.abort();
     for (const resolve of this.pending.values()) resolve({ decision: 'deny', note: 'Agent was stopped by the user.' });
@@ -1261,7 +1275,20 @@ export class Agent {
       await writeScratchpad(this.workspace, `# Progress Notes\n${this.findings}${planLine}`);
     }
     this.compactNotice(r, how);
+    if (r.dropped.length) this.condensed = true; // suggestHelpers, before the next step
     return true;
+  }
+
+  // Once per task (helperTip says when); the tool is put on this task's list if it wasn't picked.
+  suggestHelpers() {
+    const memo = (this.taskMemo ||= { searches: new Set(), reads: new Set() });
+    this.condensed = false;
+    if (memo.helperTip || this.finishRequested) return;
+    const tip = helperTip({ parentId: this.parentId, role: this.role, events: this.events.slice(Math.max(0, this.events.findLastIndex((e) => e.type === 'user'))) });
+    if (!tip || !this.activeTools({ full: true }).some(([n]) => n === 'delegate')) return;
+    memo.helperTip = true;
+    this.toolShortlist?.add('delegate');
+    this.addNote(tip);
   }
 
   // Safety pass inside the engine call, for when the context turns out smaller than expected
@@ -1721,7 +1748,7 @@ export class Agent {
     // compaction trims). Results from earlier requests in this chat stay too (2026-11-23: the fact check only reads
     // this list, so after "find a cheaper deal" the $722 fare and flight times read in the previous task were
     // "not found in any source").
-    this.evidence = carryEvidence(this.evidence);
+    this.evidence = carryEvidence(this.evidence || evidenceFrom(this.events)); // none yet: Ruvo restarted since, the saved steps have it
     this.inventedInputs = new Set();
     let lastSig = null;
     let repeats = 0;
@@ -1875,6 +1902,7 @@ export class Agent {
         // The tool list stays during the wrap-up (changing it would invalidate the prompt cache);
         // only if the model then answers with nothing are tools removed. Tools-only models still
         // receive a synthetic final_answer tool so providers that reject empty tools arrays succeed.
+        if (this.condensed && !wrapUp) this.suggestHelpers();
         const activeModel = this.pinModel ? this.model : tierModelFor(this.model, this.role);
         const tools = wrapRetry ? [] : this.activeTools();
         const toolNames = tools.map(([n]) => n);
@@ -2905,6 +2933,9 @@ export class Agent {
           const receipt = await coderTurnReceipt(this.messages.slice(turnStart()), this.workspace, { syntaxFn: syntaxNote }).catch(() => { /* the receipt is a report only: no receipt rather than a failed turn */ return null; });
           if (receipt) this.addEvent({ type: 'notice', content: receipt.content, details: receipt.details, receipt: true, receiptOk: receipt.ok });
         }
+      } else if (!this.parentId && !abort.signal.aborted) {
+        // The other agents' answers get one too, when they acted or saved something (a helper's goes to its parent).
+        try { this.addReceipt(factEventStart, this.messages.slice(turnStart())); } catch (e) { failed('agent:receipt')(e); }
       }
       this.abort = null;
       this.setActivity(null);
@@ -3333,29 +3364,46 @@ export class Agent {
     this.helperCount = (this.helperCount || 0) + 1;
     if (this.helperCount > 8) throw new Error('Helper limit reached (8 per agent). Do the remaining work yourself.');
     const helperModel = (this.role === 'coder' && String(settings.tiers?.coderFast || '').trim()) || tierModelFor(this.model, this.role);
+    // A coder's helper runs on the fast model; one that failed there gets the coder's full one, never a cloud model instead of a local one.
+    const full = tierModelFor(this.model, this.role), secondModel = isCloudModel(full) && !isCloudModel(helperModel) ? helperModel : full;
     let wt = null;
     if (isolate === true || isolate === 'true') {
       wt = await createIsolatedWorktree(this.workspace, name || `helper-${this.helperCount}`);
     }
     try {
-      const child = this.hub.createAgent({
-        name: name || `${this.name} · helper ${this.helperCount}`,
-        model: helperModel,
+      const { betterHelper, checkHandoff, handoffLine, noteHelper, receiptLines, sharedEvidence, worthRetry, retryTask } = await import('./handoff.js');
+      const kind = ROLES[role] ? role : (this.role === 'coder' ? 'coder' : 'general'), firstModel = betterHelper(helperModel, secondModel, kind);
+      const start = (again) => this.hub.createAgent({
+        name: `${name || `${this.name} · helper ${this.helperCount}`}${again ? ' (second try)' : ''}`,
+        model: again ? secondModel : firstModel,
         workspace: wt ? wt.wtDir : this.workspace,
-        role: ROLES[role] ? role : (this.role === 'coder' ? 'coder' : 'general'),
+        role: kind,
         think: this.think,
         effort: this.effort,
         vision: this.vision, // same vision setting = same loaded model config, no reload
         autoApprove: this.autoApprove,
         parentId: this.id,
       });
-      if (this.role === 'coder') child.selfCheck = false;
-      const done = child.waitForIdle();
-      const onAbort = () => child.stop();
-      signal?.addEventListener('abort', onAbort, { once: true });
-      child.send(task);
-      const { status, answer } = await done;
-      signal?.removeEventListener('abort', onAbort);
+      const work = async (again, brief) => {
+        const helper = start(again), began = Date.now();
+        if (this.role === 'coder') helper.selfCheck = false;
+        const done = helper.waitForIdle();
+        const onAbort = () => helper.stop();
+        signal?.addEventListener('abort', onAbort, { once: true });
+        helper.send(brief);
+        const { status, answer, error } = await done;
+        signal?.removeEventListener('abort', onAbort);
+        const seen = { status, answer, error, events: helper.events || [], msgs: helper.messages || [], files: helper.files || [], root: wt ? wt.wtDir : this.workspace, aborted: !!signal?.aborted || helper.stopped === true };
+        const check = checkHandoff(seen);
+        if (!seen.aborted) noteHelper({ model: again ? secondModel : firstModel, role: kind, state: check.state, seconds: (Date.now() - began) / 1000 });
+        helper.checked = { state: check.state, notes: check.notes.slice(0, 3).map((n) => String(n).slice(0, 200)) };
+        helper.emitSummary?.(); // the Plan tab shows it
+        return { helper, answer, seen, check };
+      };
+      let got = await work(false, task);
+      if (worthRetry(got.check, got.seen)) got = await work(true, retryTask(task, got.check));
+      const { helper: child, answer, check } = got;
+      if (check.state !== 'failed') this.evidence = [...(this.evidence || []), ...sharedEvidence(child.evidence, this.evidence)];
       const files = [...new Set(child.files.map((f) => f.display))];
       let mergeNote = '';
       if (wt) {
@@ -3371,8 +3419,8 @@ export class Agent {
         }
       }
       return {
-        text: `Helper "${child.name}" finished (${status}). Its report:\n${answer}${files.length && !wt ? `\n\nFiles it created or changed (in your workspace): ${files.join(', ')}` : ''}${mergeNote}`,
-        failed: status === 'error',
+        text: `${handoffLine(child.name, check)} Its report:\n${answer}${files.length && !wt ? `\n\nFiles it created or changed (in your workspace): ${files.join(', ')}` : ''}${receiptLines(child.events)}${mergeNote}`,
+        failed: check.state === 'failed',
       };
     } finally {
       if (wt) await removeWorktree(wt.repoRoot, wt.wtRoot);

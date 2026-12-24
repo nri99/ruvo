@@ -2,6 +2,8 @@
 // Moved unchanged from tools.js's createToolList (2026-11-20, one area per file); ctx carries the helpers and imports
 // these tools share (built in tools.js). Keep each tool's text as it is: its name, description and inputs are what
 // the model sees (scripts/tool-list-test.mjs).
+import { today as recordsToday } from '../records.js';
+
 export default function personalTools(ctx) {
   const { KINDS, PLACEHOLDER, addRecord, addSchedule, agent, describeRecord, describeSchedule, fn, fs, importFile, listPlaybooks, loadRecords, loadSchedules, path, pickAccount, placeholdersIn, previewOf, readEmail, readPlaybook, readStatement, recallNotes, recurring, remember, removeRecord, removeSchedule, resolve, saveAttachment, saveDraft, searchEmail, searchTransactions, security, sendEmail, spendingSummary, tablesToCsv, triageEmail, upcoming, updateRecord, updateSchedule } = ctx;
   return {
@@ -63,7 +65,7 @@ export default function personalTools(ctx) {
         if (action === 'upcoming') {
           const days = Math.min(400, Math.max(1, Number(args.days) || 30));
           const soon = upcoming(days);
-          return soon.length ? `Due in the next ${days} days (today is ${new Date().toISOString().slice(0, 10)}):\n${soon.map(describeRecord).join('\n')}` : `Nothing due in the next ${days} days (${loadRecords().length} records in all).`;
+          return soon.length ? `Due in the next ${days} days (today is ${recordsToday()}):\n${soon.map(describeRecord).join('\n')}` : `Nothing due in the next ${days} days (${loadRecords().length} records in all).`;
         }
         if (action === 'remove') return removeRecord(String(args.id || '')) ? `Removed record ${args.id}.` : `No record with id ${args.id}.`;
         const { action: _a, id, days: _d, ...fields } = args;

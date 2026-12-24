@@ -70,7 +70,8 @@ check('official: aggregators are not', !off('https://www.rome2rio.com/a', 'ABQ a
   check('relevance: results matching only one word go when others match more', relevant('Southern Dental Associates Springfield', res).every((x) => !/Georgia/.test(x.title)) && strongMatches('Southern Dental Associates Springfield', res) === 2);
   const three = [{ title: 'Blue Ridge Parkway camping', snippet: '', url: 'https://a.example' }, { title: 'Blue cheese recipes', snippet: '', url: 'https://b.example' }];
   check('relevance: a three-word search drops one-word matches too', relevant('Blue Ridge camping', three).length === 1);
-  check('relevance: never empty because of the filter', relevant('zzz qqq www', res).length === res.length);
+const filler = [{ title: 'Nature', snippet: 'Trees', url: 'https://a.example' }, { title: 'Crispy Fish Cakes', snippet: 'Recipe', url: 'https://b.example' }];
+check('relevance: filler with none of the words is nothing, one real match stays', relevant('Anovasolutions company official website', filler).length === 0 && relevant('Anovasolutions company official website', [...filler, { title: 'Anova Solutions | IT services', snippet: '', url: 'https://anovasolutions.com' }]).length === 1);
 }
 
 // Reading by question (bestPassages, formatPassages): real Wikipedia articles as the API returns them, with

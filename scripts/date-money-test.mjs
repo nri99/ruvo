@@ -122,5 +122,32 @@ check('late fee: on time is not late', /not late/.test(lateFee({ amount: 1450, l
   }
 }
 
+{ // Product recalls before a resale (2026-12-24): made-up answers in the agency's own form.
+  const { productRecalls } = await import('../server/lookup.js');
+  const rec = (RecallID, RecallDate, Title, Description, Name) => ({ RecallID, RecallDate: `${RecallDate}T00:00:00`, Title, Description, Products: [{ Name }], RemedyOptions: [{ Option: 'Refund' }], URL: `https://www.cpsc.gov/${RecallID}` });
+  const list = [rec(1, '2019-04-12', 'Acme Recalls Sleepers', 'All Acme Dreamy sleepers.', 'Dreamy Sleepers'), rec(2, '2021-05-05', 'Acme Recalls Treadmills', 'Model TR02 only.', 'Acme Runner treadmill'), rec(3, '2023-01-09', 'Acme Reannounces Recall of Dreamy Sleepers', 'All of them.', 'Sleepers')], asked = [];
+  const get = async (u) => { asked.push(u); return list; };
+  const hit = await productRecalls('Acme Dreamy sleeper', get);
+  check('recalls: each matching one once, newest first, nothing else', /^2 CPSC recall/.test(hit) && hit.indexOf('2023-01-09') < hit.indexOf('2019-04-12') && !/Treadmills/.test(hit) && /Selling a recalled product is illegal/.test(hit) && asked.every((u) => u.startsWith('https://www.saferproducts.gov/')), hit);
+  const none = await productRecalls('Acme toaster', get);
+  check('recalls: no match is never called safe, near ones are named as not the same', /^No CPSC recall names all/.test(none) && /not proof it is safe/.test(none) && /Closest, not the same/.test(none) && /doesn't name: toaster/.test(none), none);
+  check('recalls: nothing to look up is an error', /needs query/.test(await productRecalls('the a', get).then(() => '', (e) => e.message)));
+}
+{ // Costs named in the caller's own words (2026-12-24): counted or refused, never dropped.
+  const { compareOffers, flipProfit } = await import('../server/money.js');
+  const threw = (f) => { try { f(); return ''; } catch (e) { return e.message; } };
+  const two = (b) => compareOffers({ options: [{ name: 'A', price: 359, shipping: 0 }, { name: 'B', price: 340, ...b }] });
+  check('shipping beside the price decides which is cheapest', /1\. A: \$359\.00[\s\S]*2\. B: \$365\.00/.test(two({ shipping: 25 })) && /Cheapest: A/.test(two({ shipping: '$25' })), two({ shipping: 25 }));
+  const gym = compareOffers({ options: [{ name: 'G', price: 20, per: 'month', annual_fee: 49, sign_up_fee: 10 }, { name: 'H', price: 26, per: 'month' }] });
+  check('a yearly and a one-time fee are counted once over 12 months', /G: \$299\.00/.test(gym) && /H: \$312\.00/.test(gym), gym);
+  check('a discount or a percentage it can\'t place is refused, not skipped', /"discount"/.test(threw(() => two({ discount: 20 }))) && /"tax_percent"/.test(threw(() => two({ tax_percent: 7 }))));
+  check('notes and ratings change nothing', /B: \$340\.00/.test(two({ note: 'free returns', store: 'X', rating: 4 })));
+  const f = flipProfit({ buy_price: 250, sell_price: 420, shipping: 18 });
+  check('a flip counts the shipping given and says no selling fee was', /Net profit: \$152\.00/.test(f) && /NO SELLING FEE IS COUNTED/.test(f) && /eBay the net profit would be \$\d+/.test(f), f);
+  const local = flipProfit({ buy_price: 100, sell_price: 150, platform: 'local' });
+  check('a local sale needs no such warning', /Net profit: \$50\.00/.test(local) && !/NO SELLING FEE|No shipping/.test(local), local);
+  check('a cost a flip can\'t place is refused', /"repair_cost"/.test(threw(() => flipProfit({ buy_price: 1, sell_price: 2, repair_cost: 5 }))) && /not "shipping" as well/.test(threw(() => flipProfit({ buy_price: 1, sell_price: 2, shipping: 5, sell_shipping: 5 }))));
+}
+
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
-process.exit(failed ? 1 : 0);
+process.exitCode = failed ? 1 : 0; // not process.exit: right after a web request it crashes Node on Windows (exit 127)

@@ -52,13 +52,13 @@ area: `browser`, `commands`, `control`, `desktop`, `everyday`, `files`, `jobs`, 
 `sizescan.js`, `pricehistory.js`, `watches.js`, `resale.js`, `moneyops.js`, `travelagent.js`, `tripfinder.js`, `googlepace.js`, `daytrip.js`, `directions.js`, `places.js`,
 `weather.js`, `flightalerts.js`.
 
-**Jobs:** `jobs.js`, `jobhunt.js`, `bigtech.js`, `formfill.js`.
+**Jobs:** `jobs.js`, `jobboards.js` (company job boards met while hunting, read in full later), `jobhunt.js`, `bigtech.js`, `formfill.js`.
 
 **Personal (private data):** `email.js`, `emailwatch.js`, `subscriptions.js`, `records.js`, `transactions.js`,
 `finance.js` (local models only), `schedules.js`, `push.js`, `ownitems.js`, `fileindex.js`,
 `fileindex-worker.js`.
 
-**PC and code:** `desktop.js` (Windows apps), `sandboxwindow.js` (isolated web & hidden-desktop preview for Coder), `coderintel.js` (Coder failure triage, import/export guards & symbol map), `codeintel.js` (cross-repo symbol definitions, references & workspace diagnostics), `coderworkspace.js` (shared permission modes, `RUVO.md` init, custom slash commands, `@file` expansion, git/non-git safe checkpoints, trusted `.ruvo/hooks.json` runner & session matching), `worktree.js` (git-worktree isolation for parallel editing delegates), `bestof.js` (Best-of-N parallel worktree solver), `safety.js`, `bgjobs.js`, `customtools.js`, `projectnotes.js`,
+**PC and code:** `desktop.js` (Windows apps), `sandboxwindow.js` (isolated web & hidden-desktop preview for Coder), `coderintel.js` (Coder failure triage, import/export guards & symbol map), `codeintel.js` (cross-repo symbol definitions, references & workspace diagnostics), `coderworkspace.js` (shared permission modes, `RUVO.md` init, custom slash commands, `@file` expansion, git/non-git safe checkpoints, trusted `.ruvo/hooks.json` runner & session matching), `worktree.js` (git-worktree isolation for parallel editing delegates), `handoff.js` (checks a helper agent's report before its parent relies on it, and whether a failed one may be tried again), `bestof.js` (Best-of-N parallel worktree solver), `safety.js`, `bgjobs.js`, `customtools.js`, `projectnotes.js`,
 `temps.js`, `heat.js` (heat warnings to agents from the heatwatch watcher's state file), `claims.js`, `injectionguard.js`, `mcp.js`, `connectors.js`.
 
 **Exact math:** `datetools.js`, `money.js`, `units.js`, `doctools.js` (office documents).
@@ -80,6 +80,7 @@ area: `browser`, `commands`, `control`, `desktop`, `everyday`, `files`, `jobs`, 
 | `hook-trust.json`, `checkpoints/` | `coderworkspace.js` | SHA-256 workspace trust for `.ruvo/hooks.json` & non-git file-copy snapshots |
 | `feedback.jsonl` / `claude-reviews.jsonl` | owner's 👍/👎 / Claude's reviews | never mix them |
 | `autopilot.json`, `selftest.json`, `eval/` | autopilot, self-test, lessons | release state |
+| `helper-results.json` | `handoff.js` | how each helper agent did, as Ruvo checked it: model, kind of work, result, seconds |
 | **Secret:** `auth.json`, `sessions.json`, `initial-password.txt`, `cloud-keys.dat`, `chatgpt-auth.dat`, `email.json`, `push.json`, `browser-state/`, `agent-profile/`, `transactions.json`, `finance.json` | various | never read, print or back up (see CLAUDE.md) |
 
 ## Safety boundaries (and where they are enforced)

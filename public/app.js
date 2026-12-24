@@ -1,5 +1,6 @@
 import { marked } from '/vendor/marked.js';
 import DOMPurify from '/vendor/purify.js';
+import { helpersHtml } from '/helperlist.js';
 import { modelOptionsHtml, modelHint, modelShortName, modelLabel, billingTag, billingWhy } from '/modellist.js';
 
 // ---- helpers ----------------------------------------------------------------
@@ -309,6 +310,7 @@ function handle(msg) {
       if (full) Object.assign(full, msg.agent);
       renderSidebar();
       if (msg.agent.id === state.selected) renderHeader();
+      if (msg.agent.parentId && msg.agent.parentId === state.selected) renderPlan();
       break;
     }
     case 'task_timeline': {
@@ -1066,12 +1068,13 @@ function renderBrowser() {
 
 function renderPlan() {
   const plan = state.full.get(state.selected)?.plan || [];
-  const done = plan.filter((s) => s.status === 'done').length;
-  $('#tab-plan').innerHTML = plan.length
+  const done = plan.filter((s) => s.status === 'done').length, helpers = helpersHtml(state.agents.values(), state.selected);
+  $('#tab-plan').innerHTML = (plan.length
     ? `<div class="plan-progress"><div style="width:${(done / plan.length) * 100}%"></div></div>
        <div class="plan-count muted">${done} of ${plan.length} steps done</div>
        <ol class="plan">${plan.map((s) => `<li class="${esc(s.status)}"><span class="check"></span><span>${esc(s.step)}</span></li>`).join('')}</ol>`
-    : '<div class="panel-empty">For multi-step tasks the agent writes a plan here and checks steps off as it goes.</div>';
+    : helpers ? '' : '<div class="panel-empty">For multi-step tasks the agent writes a plan here and checks steps off as it goes.</div>') + helpers;
+  for (const b of document.querySelectorAll('#tab-plan [data-helper]')) b.onclick = () => select(b.dataset.helper);
 }
 
 function diffHtml(diff) {

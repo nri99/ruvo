@@ -628,7 +628,7 @@ export function runDealSearch(browser, kind, args) {
   if (k === 'hotel') return hotelDeals(browser, args);
   if (k === 'anywhere') return import('./tripfinder.js').then((t) => t.anywhereDeals(browser, args)); // here, not at the top: few searches need it
   if (k === 'grocery') return groceryDeals(args);
-  throw new Error('kind must be "car", "flight", "hotel" or "grocery".');
+  throw new Error('kind must be car, flight, anywhere, trip, hotel, rental, stay, grocery, product (store prices now), size, gas, comps (eBay sold prices) or listing (used items for sale).');
 }
 
 // The cheapest result in a deal table: { price, line } from its "1. $144 ..." line, or null.

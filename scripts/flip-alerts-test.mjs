@@ -317,6 +317,36 @@ try {
     check('playbooks/flip-alerts.md exists with comps and listing sniping instructions',
       fs.existsSync(pbPath) && /kind: "comps"/.test(fs.readFileSync(pbPath, 'utf8')) && /kind: "listing"/.test(fs.readFileSync(pbPath, 'utf8')));
   }
+// What the owner's own watches really listed (2026-12-23): sold items, neighbouring models, a screwdriver kit, a plush cow.
+{
+  const { filterListings, otherModel, hoursLeft } = await import('../server/resale.js');
+  const keep = (q, title, condition = 'used') => filterListings(q, [{ title, price: 20 }], { condition }).kept.length === 1;
+  const yes = [['New Nintendo 3DS XL', 'New Nintendo 3DS XL Red Console with Super Smash Bros'], ['Sony WH-1000XM4', 'Sony WH-1000XM4 Bluetooth Headphones'], ['TI-84 Plus CE', 'Ti 84 Plus Ce Graphing Calculator'], ['RTX 4070', 'MSI RTX 4070 Ventus 2X 12GB'], ['iPhone 13', 'Apple iPhone 13 128GB Blue'], ['Dell Latitude 5440 16GB', 'Dell Latitude 5440 i7 laptop'], ['KitchenAid mixer', 'KitchenAid Artisan stand mixer red'], ['Sony WH-1000XM4', 'Sony WH-1000XM4 headphones with case and cable'], ['TI-84 Plus CE', 'TI-84 Plus CE calculator w/ charger']];
+  const no = [['New Nintendo 3DS XL', 'Nintendo 3DS XL'], ['New Nintendo 3DS XL', 'New Nintendo 3DS XL Edition Box & Manual (No console)'], ['New Nintendo 3DS XL', 'Nintendo 3DS Switch Screwdriver Kit Repair Tool'], ['Sony WH-1000XM4', 'SOLD Sony WH-1000XM4'], ['Sony WH-1000XM4', 'Sony WH-1000XM5 Wireless Headphones'], ['Sony WH-1000XM4', 'Sony WH-CH720N Wireless Headphones'], ['TI-84 Plus CE', 'Way to Celebrate Plush Cow Face Journal'], ['TI-84 Plus CE', 'TI-84 calculator'], ['TI-84', 'TI-841 thing calculator'], ['RTX 4070', 'Gigabyte RTX 4070 Ti Gaming'], ['iPhone 13', 'iPhone 13 Pro Max 256GB'], ['Sony WH-1000XM4', 'Hard case with strap for Sony WH-1000XM4'], ['Sony WH-1000XM4', 'Stand for Sony WH-1000XM4'], ['TI-84 Plus CE', 'Charger cable for TI-84 Plus CE']];
+  check('the model asked for is kept', yes.every(([q, t]) => keep(q, t)), yes.filter(([q, t]) => !keep(q, t)).map(([q, t]) => `${t}: ${otherModel(q, t, { condition: 'used' })}`).join(' | '));
+  check('sold items, other models and things for it are dropped', !no.some(([q, t]) => keep(q, t)), no.filter(([q, t]) => keep(q, t)).map(([, t]) => t).join(' | '));
+  check('"New" is only part of the name when a used one is wanted', keep('New balance shoes 990', 'Balance shoes 990', 'new') && !keep('New Nintendo 3DS XL', 'Nintendo 3DS XL', 'used'));
+  check('time left is read', hoursLeft('3d 23h') === 95 && Math.abs(hoursLeft('2h 30m') - 2.5) < 1e-9 && hoursLeft('') === null);
+  const row = (itemId, currentPrice, remainingTime, more = {}) => ({ itemId, title: 'Texas Instruments TI-84 Plus CE Calculator', currentPrice, remainingTime, numBids: 1, shippingPrice: 0, buyNowPrice: 0, ...more });
+  const text = await searchListings(null, { query: 'TI-84 Plus CE', source: 'shopgoodwill', condition: 'used' }, { fetchShopGoodwill: async () => ({ searchResults: { items: [row(1, 7.99, '3d 23h'), row(2, 18, '2h 5m'), row(3, 30, '5d 1h', { buyNowPrice: 30 })] } }) });
+  const priced = parseListingResults(text);
+  check('an opening bid is no price: only an auction about to end or a buy-now one counts', priced.length === 2 && priced.map((x) => x.price).join() === '18,30' && /still running[\s\S]*\$7\.99 bid, 1 bid, 3d 23h left/.test(text), text);
+}
+
+// A watch and an auction: seen at its opening bid days ago, it is news again in its last hours, and never called a price to buy at.
+{
+  const said = [], url = 'https://shopgoodwill.com/item/77', t0 = Date.now();
+  const w = addWatch({ agentId: 'auction-agent', kind: 'listing', args: { query: 'TI-84 Plus CE', source: 'shopgoodwill', condition: 'used' }, everyHours: 1, below: 22, seenUrls: [url], best: { price: 8.47, title: 'Calculator screwdriver kit', url: 'https://x.example' } });
+  const text = `Live listings\n\n1. $18.00 (ShopGoodwill, auction bid, 2h 5m left) — Texas Instruments TI-84 Plus CE ${url}`;
+  const look = (hours, answer) => checkDue(null, (_w, msg) => said.push(msg), { now: () => t0 + hours * 3600000, runSearch: async (_b, _k, a) => (a.query === 'TI-84 Plus CE' ? answer : '') });
+  await look(2, 'Live listings\n\nNo matching listings found right now.');
+  check('a saved "cheapest" that is not the item is forgotten', !loadWatches().find((x) => x.id === w.id).best);
+  await look(4, text); await look(6, text);
+  const mine = said.filter((m) => m.includes(url));
+  check('an auction about to end is told once, as a bid', mine.length === 1 && /auction: the bid so far, 2h 5m left; it can still go up/.test(mine[0]), JSON.stringify(mine));
+  removeWatch(w.id);
+}
+
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }

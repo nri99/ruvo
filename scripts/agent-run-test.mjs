@@ -212,6 +212,20 @@ try {
   check('tools-only model survives wrapRetry with final_answer tool instead of failing 400',
     r5 !== 'timeout' && r5.status === 'idle' && sawEmptyTools400 && sawFinalAnswerTool && /Node\.js v24\.12\.0/.test(r5.answer),
     JSON.stringify({ r5, sawEmptyTools400, sawFinalAnswerTool, toolOnlyTurns, events: toolsOnlyAgent.events.filter((e) => e.type === 'error') }));
+
+  // The receipt under an answer that saved something, through a whole run; one that only read has none.
+  let step6 = 0;
+  globalThis.fetch = async () => {
+    step6++;
+    if (step6 === 1) return sse([{ choices: [{ delta: { tool_calls: [{ index: 0, id: 'w1', function: { name: 'write_file', arguments: '{"path":"summary.md","content":"Blue Heron 42"}' } }] } }] }]);
+    return sse([{ choices: [{ delta: { content: 'I saved the codeword to summary.md.' } }] }]);
+  };
+  const writer = new Agent(hub, { name: 'Writer', model: 'cloud:test/fake-model', workspace: ws, selfCheck: false, autoApprove: true, effort: 'medium' });
+  const r6done = writer.waitForIdle();
+  writer.send('Save the codeword Blue Heron 42 to summary.md.');
+  await Promise.race([r6done, new Promise((r) => { setTimeout(r, 15000); })]);
+  const slips = writer.events.filter((e) => e.receipt);
+  check('a run that saved a file ends with a receipt from the record; one that only read has none', slips.length === 1 && slips[0].receiptOk && /1 file saved and there/.test(slips[0].content) && !agent.events.some((e) => e.receipt), JSON.stringify([slips, writer.events.slice(-4)]).slice(0, 900));
 } finally {
   globalThis.fetch = origFetch;
   fs.rmSync(tmp, { recursive: true, force: true });

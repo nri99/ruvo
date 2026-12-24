@@ -8,6 +8,7 @@
 import { bigTechJobs } from './bigtech.js';
 import { fromSource } from './sitehealth.js';
 import { failed } from './log.js';
+import { knownBoards, readBoards, rememberBoards } from './jobboards.js';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36';
 
 // Career boards checked by default (tech and security employers that post on Greenhouse or Lever).
@@ -36,6 +37,16 @@ async function getJson(url, ttl = 3 * 3600 * 1000) {
   }
   const data = await res.json();
   cache.set(url, { at: Date.now(), data });
+  return data;
+}
+// The same for a list that is asked for with a form (Workday).
+async function postJson(url, body, ttl = 3 * 3600 * 1000) {
+  const key = `${url} ${JSON.stringify(body)}`, hit = cache.get(key);
+  if (hit && Date.now() - hit.at < ttl) return hit.data;
+  const res = await fetch(url, { method: 'POST', headers: { 'user-agent': UA, accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+  if (!res.ok) throw Object.assign(new Error(`${res.status}`), { status: res.status });
+  const data = await res.json();
+  cache.set(key, { at: Date.now(), data });
   return data;
 }
 async function getText(url, ttl = 3 * 3600 * 1000) {
@@ -110,10 +121,14 @@ const sources = {
   async hiring(q) {
     if (!q.search) return [];
     // Remote too: it ran only for a town, so every remote hunt got 0 from it (2026-10-24).
-    const where = q.place || 'remote';
+    // Anywhere in the US isn't only remote (2026-12-23).
+    const where = q.place || (q.anywhere ? 'United States' : 'remote');
     const out = [];
     // One site per search: search engines often ignore "site:a OR site:b" (a nurse search found 1 posting).
     const sites = ['myworkdayjobs.com', 'icims.com', 'jobs.lever.co', 'greenhouse.io', 'jobs.ashbyhq.com', 'jobs.smartrecruiters.com'];
+    // Two more systems a day in turn: what they show is remembered, and those boards are then read in full every day.
+    const turn = ['apply.workable.com', 'bamboohr.com/careers', 'breezy.hr/p', 'pinpointhq.com', 'applytojob.com', 'ats.rippling.com'], d = Math.floor(Date.now() / 86400000) % 3;
+    sites.push(...turn.slice(d * 2, d * 2 + 2));
     const queries = q.titles.slice(0, 2).flatMap((t) => sites.map((s) => `${t.join(' ')} ${where} site:${s}`));
     const pages = await Promise.all(queries.map((s) => q.search(s).catch(failed('jobs:search', ''))));
     for (const page of pages) {
@@ -121,7 +136,7 @@ const sources = {
       for (const m of text.matchAll(/^\d+\.\s+(.+)\n\s+(https?:\/\/\S+)\n\s*(.*)$/gm)) {
         const [, title, url, snippet] = m;
         if (!ATS.test(url) || /search for jobs|careers? (home|site)|job search|^jobs at/i.test(title)) continue;
-        const company = (url.match(/\/\/([\w-]+)\.(?:wd\d+\.myworkdayjobs|icims)\.com/) || url.match(/(?:lever\.co|greenhouse\.io|smartrecruiters\.com|ashbyhq\.com)\/([\w-]+)/) || [])[1] || '';
+        const company = (url.match(/\/\/([\w-]+)\.(?:wd\d+\.myworkdayjobs|icims)\.com/) || url.match(/(?:lever\.co|greenhouse\.io|smartrecruiters\.com|ashbyhq\.com|workable\.com|rippling\.com)\/([\w-]+)/) || url.match(/\/\/([\w-]+)\.(?:bamboohr\.com|breezy\.hr|pinpointhq\.com|applytojob\.com)/) || [])[1] || '';
         // The place comes from the search, not the posting: say so, and use the posting's own words if
         // its link or snippet names a place.
         const named = (`${url} ${snippet}`.match(STATE_NAMED) || [])[0];
@@ -153,10 +168,14 @@ const sources = {
   async bigtech(q) {
     return bigTechJobs(q);
   },
+  // Remembered boards of the other hiring systems (jobboards.js): SmartRecruiters, Workable, Workday, BambooHR, Breezy, Pinpoint.
+  async moreboards(q) {
+    return readBoards(q.titles, { get: getJson, post: postJson });
+  },
   async boards(q) {
-    const gh = [...new Set([...GREENHOUSE, ...GREENHOUSE_IT, ...q.companies])];
-    const ash = [...new Set([...ASHBY, ...q.companies])];
-    const lv = [...new Set([...LEVER, ...q.companies])];
+    const gh = [...new Set([...GREENHOUSE, ...GREENHOUSE_IT, ...knownBoards('greenhouse'), ...q.companies])];
+    const ash = [...new Set([...ASHBY, ...knownBoards('ashby'), ...q.companies])];
+    const lv = [...new Set([...LEVER, ...knownBoards('lever'), ...q.companies])];
     const results = await Promise.allSettled([
       ...gh.map(async (c) => (await getJson(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(c)}/jobs`)).jobs.map((j) => ({ title: j.title, company: c, location: j.location?.name || '', url: j.absolute_url, posted: String(j.updated_at || '').slice(0, 10), source: 'Greenhouse', remote: /remote/i.test(j.location?.name || ''), gh: `${c}/jobs/${j.id}` }))),
       ...lv.map(async (c) => (await getJson(`https://api.lever.co/v0/postings/${encodeURIComponent(c)}?mode=json`)).map((j) => ({ title: j.text, company: c, location: j.categories?.location || '', url: j.hostedUrl, posted: j.createdAt ? new Date(j.createdAt).toISOString().slice(0, 10) : '', source: 'Lever', remote: /remote/i.test(`${j.categories?.location} ${j.workplaceType}`), desc: [j.descriptionPlain, ...(j.lists || []).map((l) => `${l.text}\n${l.content}`), j.additionalPlain].join('\n') }))),
@@ -170,7 +189,7 @@ const sources = {
 // link to their own page, and Himalayas shows automated readers a bot check (403), so the employer link
 // behind it can't be read: l14 answers were full of board links (2026-10-24).
 export const DIRECT_APPLY = /greenhouse\.io|lever\.co|ashbyhq\.com|workable\.com|smartrecruiters\.com|recruitee\.com|bamboohr\.com|breezy\.hr|myworkdayjobs|icims\.com|rippling\.com|jobvite\.com|paylocity\.com|ultipro\.com|adp\.com|applytojob\.com|jazzhr\.com|dayforcehcm\.com|successfactors|taleo\.net|oraclecloud\.com|teamtailor\.com|pinpointhq\.com|paycomonline\.net|careers-page\.com/i;
-const ATS = /myworkdayjobs\.com|icims\.com|jobs\.lever\.co|greenhouse\.io|smartrecruiters\.com|jobs\.ashbyhq\.com/i;
+const ATS = /myworkdayjobs\.com|icims\.com|jobs\.lever\.co|greenhouse\.io|smartrecruiters\.com|jobs\.ashbyhq\.com|apply\.workable\.com|\.bamboohr\.com|\.breezy\.hr|\.pinpointhq\.com|\.applytojob\.com|ats\.rippling\.com/i;
 const SENIOR = /\b(senior|sr\.?|lead|principal|staff|manager|director|head|architect|vp|vice president|chief|distinguished|fellow|ii|iii|iv|2|3|expert|specialist ii|intermediate|mid-level|mid level|experienced)\b/i;
 // Mid level (a few years in): II-level and "experienced" roles are fine; leads, seniors and managers aren't.
 const ABOVE_MID = /\b(senior|sr\.?|lead|principal|staff|manager|director|head|architect|vp|vice president|chief|distinguished|fellow|iii|iv|3)\b/i;
@@ -242,6 +261,10 @@ export function postingNeeds(desc = '', title = '') {
   return out;
 }
 
+// Whether a posting's link names another country ("…/job/Spain---Remote/IT-Help-Desk-Technician").
+// Behind a dash too when it ends its part ("Remote-Brazil/", "Halyard-India/": both were filled in, 2026-12-24), never New Mexico.
+export const abroadLink = (u) => { let d = String(u || ''); try { d = decodeURIComponent(d); } catch {} return /[/_](poland|polska|india|philippines|uk|united[-_]kingdom|canada|mexico|germany|deutschland|france|spain|netherlands|ireland|brazil|argentina|colombia|singapore|australia|japan|romania|portugal|czech|hungary|ukraine|nigeria|kenya|pakistan|vietnam|indonesia|malaysia|emea|apac|latam)(?=[/_?#-]|$)|(?<!\bnew)-(poland|india|philippines|uk|united[-_]kingdom|canada|mexico|germany|france|spain|netherlands|ireland|brazil|argentina|colombia|singapore|australia|japan|taiwan|romania|portugal|malaysia|emea|apac|latam)(?=[/_?#]|$)/i.test(d); };
+
 // languages: what the person speaks besides English; citizen: true / false / null (unknown).
 export async function searchJobs({ query = '', level = 'entry', location = '', companies = [], limit = 25, search = null, days = 0, request = null, languages = [], citizen = null, head: headSize = 80, recorded = null, lookup = null } = {}) {
   // recorded: { source: [jobs] } saved from the real feeds, for tests: no network, no site-health records.
@@ -254,7 +277,7 @@ export async function searchJobs({ query = '', level = 'entry', location = '', c
   // for "cybersecurity").
   const titles = String(query).toLowerCase().split(/,|;|\/|\bor\b|\|/).map((p) => p.match(/[a-z0-9+#]{2,}/g)?.filter((w) => !['jobs', 'job', 'position', 'positions', 'role', 'roles', 'entry', 'level', 'remote', 'the', 'and', 'for', 'in', 'at'].includes(w)) || []).filter((p) => p.length);
   const place = String(location || '').replace(/\b(or|and)?\s*remote\b|\bany\b/gi, '').replace(/[^\w ,.-]/g, '').trim();
-  const q = { words, titles, place, search, tag: words[0], companies: (Array.isArray(companies) ? companies : String(companies).split(/\s*[,;]\s*/)).map((c) => String(c).toLowerCase().replace(/[^a-z0-9-]/g, '')).filter(Boolean).slice(0, 20) };
+  const q = { words, titles, place, anywhere: /^\s*any\s*$/i.test(location), search, tag: words[0], companies: (Array.isArray(companies) ? companies : String(companies).split(/\s*[,;]\s*/)).map((c) => String(c).toLowerCase().replace(/[^a-z0-9-]/g, '')).filter(Boolean).slice(0, 20) };
   // Each source is recorded (sitehealth.js): one that keeps failing rests and is tried again later.
   const settled = await Promise.allSettled(Object.entries(from).map(async ([name, fn]) => {
     const r = recorded ? { value: await fn(q) } : await fromSource(`jobs:${name}`, () => fn(q));
@@ -263,11 +286,16 @@ export async function searchJobs({ query = '', level = 'entry', location = '', c
   }));
   const counts = settled.map((r) => (r.status === 'fulfilled' ? `${r.value.name} ${r.value.skipped ? 'resting (failing lately)' : r.value.jobs.length}` : `${Object.keys(from)[settled.indexOf(r)]} failed`));
   let jobs = settled.flatMap((r) => (r.status === 'fulfilled' ? r.value.jobs : [])).filter((j) => j.title && j.url);
+  if (!recorded) rememberBoards(jobs.map((j) => j.url));
   const has = (title, w) => new RegExp(`\\b${w.replace(/[+#]/g, '\\$&').replace(/s$/, '')}s?\\b`).test(title) || (w === 'cybersecurity' && /\b(cyber|security)\b/.test(title));
   if (titles.length) {
+    // In one town few jobs are posted, and an employer words them its own way: a college's "Technology Support Technician"
+    // was found by neither "help desk technician" nor "IT support" (2026-12-24). The same work under another name counts there,
+    // after the titles asked for.
+    const others = q.place ? (await import('./jobhunt.js')).relatedTitles(titles.map((p) => p.join(' ')).join(', ')).map((t) => t.toLowerCase().split(/\s+/)) : [];
     jobs = jobs.map((j) => {
       const t = j.title.toLowerCase();
-      const best = Math.max(...titles.map((p) => (p.every((w) => has(t, w)) ? p.length : 0)));
+      const best = Math.max(...titles.map((p) => (p.every((w) => has(t, w)) ? p.length : 0))) || (others.some((p) => p.every((w) => has(t, w))) ? 0.5 : 0);
       return { ...j, hits: best };
     }).filter((j) => j.hits > 0);
   }
@@ -281,14 +309,14 @@ export async function searchJobs({ query = '', level = 'entry', location = '', c
   // posting): a 30-day hunt dropped all 29 of them (2026-10-24).
   if (Number(days) > 0) {
     const since = new Date(Date.now() - Number(days) * 86400000).toISOString().slice(0, 10);
-    jobs = jobs.filter((j) => (j.posted ? j.posted >= since : Number(days) >= 7 && j.source === 'Web (hiring sites)'));
+    jobs = jobs.filter((j) => (j.posted ? j.posted >= since : Number(days) >= 7 && /^(Web \(hiring sites\)|BambooHR|Pinpoint)$/.test(j.source))) /* these two list only what is open now, without dates */;
   }
   if (level === 'mid') jobs = jobs.filter((j) => !ABOVE_MID.test(j.title) && !/senior|lead|manager|director|executive/i.test(j.level || ''));
   const loc = String(location || '').toLowerCase().trim();
   // A careers-site link naming another country ("…myworkdayjobs.com/en-US/onestepahead_Poland/job/Junior-Security-Analyst",
   // listed as "Remote"): offered for a US remote search (l13-entry-remote, 2026-12-18). The only such link in every saved
   // job search was that one.
-  const linkAbroad = (u) => { let d = String(u || ''); try { d = decodeURIComponent(d); } catch {} return /[/_](poland|polska|india|philippines|uk|united[-_]kingdom|canada|mexico|germany|deutschland|france|spain|netherlands|ireland|brazil|argentina|colombia|singapore|australia|japan|romania|portugal|czech|hungary|ukraine|nigeria|kenya|pakistan|vietnam|indonesia|malaysia|emea|apac|latam)(?=[/_?#-]|$)/i.test(d); };
+  const linkAbroad = abroadLink;
   // "any" is anywhere in the US, on-site or remote: a US job hunt listed IT jobs in Dublin and Mexico
   // City (2026-10-22). A job whose location names only another country goes.
   if (loc === 'any') {
@@ -313,7 +341,8 @@ export async function searchJobs({ query = '', level = 'entry', location = '', c
       const titleAbroad = /\b(philippines|latam|latin america|india|europe|emea|apac|uk|canada|mexico|brazil|colombia|argentina|nigeria|kenya|pakistan|vietnam|indonesia)\b/i.test(j.title);
       if (titleAbroad || (!us && linkAbroad(j.url))) return false;
       if (wantsRemote && (j.remote || /remote/.test(l)) && (us || !abroad)) return true;
-      if (j.source === 'Web (hiring sites)') return true; // found by searching for this place
+      // Found by searching for this place, unless its own words name another one (a job in Charlotte, for Springfield).
+      if (j.source === 'Web (hiring sites)') return !/\(from the listing\)/.test(l) || /remote/.test(l) || towns.some((t) => l.includes(t)) || [...stateNames, ...place.filter((p) => p.length > 3)].some((s) => l.includes(s)) || place.some((p) => p.length === 2 && new RegExp(`\\b${p}\\b`).test(l));
       // Towns named ("Arcata CA, Eureka CA"): the job must be in one of them. The state alone let any
       // California job through, San Francisco and Los Angeles included (2026-10-20). Only a state
       // ("Florida", "TX") matches statewide.
@@ -449,7 +478,31 @@ async function boardJobs(slug, get = getJson) {
   return [];
 }
 // A posting's full text from its hiring system's public API, by its link ('' when not one of these).
+// Other hiring systems' own posting page: most carry the whole description as schema.org JobPosting data (Ashby, Pinpoint,
+// Breezy, ApplyToJob, Paylocity). A quarter of the forms were judged without it: an application went out unread (2026-12-23).
+export function pageDescription(html) {
+  const h = String(html || '');
+  for (const m of h.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
+    let data; try { data = JSON.parse(m[1]); } catch { continue; /* broken data on their page: the next block, or the text */ }
+    const job = [data].flat().flatMap((x) => x?.['@graph'] || x).find((x) => /JobPosting/.test(String(x?.['@type'])));
+    if (String(job?.description || '').length >= 200) return String(job.description);
+  }
+  const text = h.replace(/<(script|style|nav|header|footer|noscript)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ')
+    // The page's own share buttons: "Share Facebook Line LinkedIn X Whatsapp Email" read as an employer who hires over WhatsApp.
+    .replace(/\bshare(?: (?:this|job|on|via|to|facebook|line|linkedin|x|\(formerly twitter\)|twitter|whats ?app|telegram|email|copy link))+/gi, ' ').trim();
+  return text.length >= 800 && /\b(responsibilit|qualificat|requirement|what you('|’)ll do|duties)/i.test(text) ? text : '';
+}
+async function postingPage(url) {
+  const at = String(url).replace(/\/(apply|application|applications\/new)\/?(?=[?#]|$)/, '').replace(/([?&])apply=true&?/, '$1');
+  if (!/^https:\/\//.test(at)) return '';
+  const res = await fetch(at, { headers: { 'user-agent': UA, accept: 'text/html' }, signal: AbortSignal.timeout(15000) });
+  return res.ok ? pageDescription(await res.text()) : '';
+}
 export async function postingText(url) {
+  try { const t = await systemText(url); if (t) return t; } catch (e) { if (e.status === 404 || e.status === 410) throw e; /* busy or changed: its page is read instead */ }
+  return postingPage(url);
+}
+async function systemText(url) {
   const u = String(url);
   let m = u.match(/https?:\/\/([\w-]+)\.(wd\d+)\.myworkdayjobs\.com\/(?:[a-z]{2}-[A-Z]{2}\/)?([\w-]+)(\/job\/[^?#]+?)(?:\/apply.*)?(?:[?#]|$)/);
   if (m) return (await getJson(`https://${m[1]}.${m[2]}.myworkdayjobs.com/wday/cxs/${m[1]}/${m[3]}${m[4]}`)).jobPostingInfo?.jobDescription || '';
@@ -457,6 +510,12 @@ export async function postingText(url) {
   if (m) { const j = await getJson(`https://api.lever.co/v0/postings/${m[1]}/${m[2]}`); return [j.descriptionPlain, ...(j.lists || []).map((l) => `${l.text}: ${l.content}`), j.additionalPlain].filter(Boolean).join('\n'); }
   m = u.match(/greenhouse\.io\/(?:embed\/job_app\?for=([\w-]+)&token=(\d+)|([\w-]+)\/jobs\/(\d+))/);
   if (m) return (await getJson(`https://boards-api.greenhouse.io/v1/boards/${m[1] || m[3]}/jobs/${m[2] || m[4]}`)).content || '';
+  m = u.match(/jobs\.smartrecruiters\.com\/([\w-]+)\/(\d{9,})/);
+  if (m) return Object.values((await getJson(`https://api.smartrecruiters.com/v1/companies/${m[1]}/postings/${m[2]}`)).jobAd?.sections || {}).map((x) => `${x?.title || ''}\n${x?.text || ''}`).join('\n');
+  m = u.match(/apply\.workable\.com\/([\w-]+)\/j\/([A-Z0-9]{8,})/i);
+  if (m) { const j = await getJson(`https://apply.workable.com/api/v2/accounts/${m[1]}/jobs/${m[2]}`); return [j.description, j.requirements, j.benefits].filter(Boolean).join('\n'); }
+  m = u.match(/\/\/([\w-]+)\.bamboohr\.com\/careers\/(\d+)/);
+  if (m) return (await getJson(`https://${m[1]}.bamboohr.com/careers/${m[2]}/detail`)).result?.jobOpening?.description || '';
   return '';
 }
 

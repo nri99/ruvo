@@ -4,6 +4,18 @@ Versions follow `MAJOR.MINOR.PATCH`: a new minor version for new abilities, a pa
 release is tagged in git (`git tag -l`); the running version shows at the bottom of the sidebar.
 
 ## Unreleased
+- **A helper agent's work is checked before it is relied on.** Missing files, an empty report or a claim nothing backs up mark
+  it partial or failed, and a failed helper can get one more try. The Plan tab lists the helpers and what the check found.
+- **"Checked by Ruvo" under answers that acted or saved something,** from Ruvo's own record of what happened.
+- **After a restart** an agent is shown its plan, actions and files, and an action that was cut off is checked before it is repeated.
+- **Prices:** fetch_url waits for a price that loads late and says so when it never does; store prices match the right model
+  only and count "Restored" as used; a price watch says at once when the price is already at your target.
+- **Resale:** only the model asked for, nothing already sold, and an auction's opening bid is no price. A cost named in other
+  words is counted or refused, never dropped.
+- **Product recalls** (US CPSC) in lookup, for any product and not only cars.
+- **Search** drops results that have none of the words you asked for. **A job search in one town** takes the same work under
+  other names and leaves out listings that name another place.
+- **Records:** "today" is the day on your PC's clock, and a date that doesn't exist is refused.
 - **Schedules can be paused** and turned on again (Memory & playbooks, or ask an agent); before, one could only be deleted.
 - **A crash can't wipe your data.** Bills, watches, transactions, schedules, email accounts and settings lists are saved
   whole or not at all, and a file found cut off is set aside before anything is saved over it. Copies of private files are

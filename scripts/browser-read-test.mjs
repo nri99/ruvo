@@ -82,6 +82,19 @@ try {
   other.withTab = async () => { throw new Error('net::ERR_CONNECTION_RESET at https://x.test'); };
   const blockedRead = await other.readUrl(`${local}/search`, 0, 500).then(() => 'read', (e) => e.message);
   check('control: a site block (not a browser start) keeps the old behaviour', /ERR_CONNECTION_RESET/.test(blockedRead));
+  { // Prices that load late, or never (Dashlane and NordPass, 2026-12-24).
+    const plans = (script) => `<title>Plans</title><meta property="product:price:amount" content="1.00"><main><h2>Premium</h2><div id="p">--</div><div>Per month, billed annually</div><p>${'What the plan includes. '.repeat(250)}</p></main><script>${script}</script>`;
+    let html = '';
+    await context.route('https://plans.example/**', (route) => route.fulfill({ contentType: 'text/html', body: html }));
+    html = plans("setTimeout(() => { document.getElementById('p').textContent = '$4.99'; }, 6500)");
+    const late = await make().readUrl('https://plans.example/late', 0, 3000);
+    check('a price that loads late is waited for', /\$4\.99/.test(late) && !/had not loaded/.test(late), late.slice(0, 400));
+    html = plans('');
+    const never = await make().readUrl('https://plans.example/never', 0, 3000);
+    check('a price that never loads is said, and the hidden stand-in is not given as the price', /had not loaded/.test(never) && !/1\.00/.test(never), never.slice(0, 400));
+    const { pricePending } = await import('../server/browser.js');
+    check('ordinary dashes, loading words and real prices are left alone', !['$4.99\nper month', 'Notes\n--\nPersonal plans start at $3 per month', 'Loading dock hours\nper month', '| -- | -- |\nper month', '$0\n/month'].some(pricePending) && ['--\n\n Per month', 'Loading\n/month', '$--\n/mo'].every(pricePending));
+  }
   site.close();
 } finally { await browser.close(); }
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');

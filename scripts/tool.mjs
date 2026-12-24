@@ -55,6 +55,10 @@ try {
     const tool = tools[name];
     if (!tool) throw new Error(`No tool "${name}". Try --list.`);
     const args = JSON.parse(json);
+    // Agents can only use a tool's real input names; by hand a wrong one was skipped without a word ("tip" for "tip_percent": $25
+    // each instead of $30, 2026-12-24).
+    const known = Object.keys((tool.schema?.function || tool.schema)?.parameters?.properties || {}), wrong = Object.keys(args || {}).filter((k) => known.length && !known.includes(k));
+    if (wrong.length) throw new Error(`"${name}" has no input ${wrong.map((k) => `"${k}"`).join(', ')}. It takes: ${known.join(', ')}.`);
     const reason = tool.approval ? await tool.approval(args) : null;
     if (reason) throw new Error(`"${name}" needs the user's approval (${reason}); use the app.`);
     const out = await tool.run(args, { signal: AbortSignal.timeout(15 * 60000) });

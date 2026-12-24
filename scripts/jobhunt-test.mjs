@@ -274,6 +274,14 @@ if (process.argv.includes('--live')) {
   const town = { x: [{ title: 'Help Desk Technician', company: 'A', location: 'Columbus, OH', url: 'https://a.example/1', desc: 'x'.repeat(300) }, { title: 'Help Desk Technician', company: 'B', location: 'Dallas, TX', url: 'https://b.example/1', desc: 'x'.repeat(300) }, { title: 'Help Desk Technician', company: 'C', location: 'not confirmed (found searching Columbus OH; open the link)', url: 'https://c.example/1', source: 'Web (hiring sites)', desc: 'x'.repeat(300) }] };
   const near = await searchJobs({ query: 'help desk', level: 'entry', location: 'Columbus OH', recorded: town });
   check('town search: Columbus jobs and the ones found searching Columbus, not Dallas', near.jobs.map((j) => j.company).sort().join() === 'A,C');
+  { // One town: the same work under another name counts, after the title asked for; a listing naming another place doesn't (2026-12-24).
+    const d = 'x'.repeat(300), web = (title, company, location) => ({ title, company, location, url: `https://${company.toLowerCase()}.example/1`, source: 'Web (hiring sites)', desc: d });
+    const jobs = { x: [web('Technology Support Technician', 'College', 'not confirmed (found searching Springfield, IL; open the link)'), web('Help Desk Technician', 'Named', 'Springfield, IL (from the listing)'), web('Help Desk Technician', 'Far', 'Charlotte, North Carolina (from the listing)'), web('HVAC Support Technician', 'Hvac', 'Springfield, IL (from the listing)'), web('IT Support Specialist', 'Wfh', 'Remote (from the listing)')] };
+    const go = async (location) => (await searchJobs({ query: 'help desk technician', level: 'entry', location, recorded: jobs })).jobs.map((j) => j.company).join();
+    const here = await go('Springfield, IL'), far = await go('remote');
+    check('a town search takes the same work under other names, exact titles first, and no other town or trade', /^Named,/.test(here) && here.split(',').sort().join() === 'College,Named,Wfh', here);
+    check('elsewhere only the titles asked for count', !/College|Wfh|Hvac/.test(far), far);
+  }
   check('the search reports how many postings each source gave', near.counts.join() === 'x 3');
 }
 

@@ -4,6 +4,8 @@
 // the model sees (scripts/tool-list-test.mjs).
 import os from 'node:os';
 
+import { targetNote } from '../watches.js';
+
 export default function travelTools(ctx) {
   const { BOOKING_STEP, RETURN_TIMES, TRAVEL_COMMANDS, addWatch, agent, asksForSiteControls, buildArgs, cheapestOf, comparePrices, dealKey, drive, driverAge, fn, groceryStoreNote, hotelPlaces, loadWatches, memo, path, readWeb, removeWatch, runDealSearch, runTravelAgent, sizesFrom, travelAgentExe, truncateMiddle, wantsBookingStep, webSearch } = ctx;
   return {
@@ -166,7 +168,7 @@ export default function travelTools(ctx) {
         pickup: { type: 'string', description: 'Car: pick-up as "YYYY-MM-DD HH:MM", 24-hour (5 PM = 17:00)' },
         dropoff: { type: 'string', description: 'Car: drop-off as "YYYY-MM-DD HH:MM", 24-hour (6 AM = 06:00)' },
         driver_age: { type: 'number', description: 'Car: the driver\'s age, if known (from the request or memory)' },
-        from: { type: 'string', description: 'Flight: origin airport code or city; several, comma-separated ("ICT,TUL,OKC"), to compare them in one call. Anywhere or trip: up to 3, home first' },
+        from: { type: 'string', description: 'Flight: origin airport code or city; several, comma-separated ("PNS,MOB,MSY"), to compare them in one call. Anywhere or trip: up to 3, home first' },
         to: { type: 'string', description: 'Flight: destination airport code or city; several, comma-separated ("SFO,OAK,SJC")' },
         depart: { type: 'string', description: 'Flight: departure date YYYY-MM-DD, or a range "YYYY-MM-DD..YYYY-MM-DD" with nights to find the cheapest dates (every day in the range compared at once, up to about 6 months)' },
         return: { type: 'string', description: 'Flight: return date YYYY-MM-DD (leave out for one way)' },
@@ -190,6 +192,9 @@ export default function travelTools(ctx) {
         exclude: { type: 'string', description: 'Size: model names to skip, comma-separated ("lone peak,olympus" for no trail shoes)' },
       }, ['kind']),
       async run(args) {
+        // Other words for the same thing: "sold" prices, "resale" listings, a "store" price.
+        const alias = { sold: 'comps', sold_comps: 'comps', comp: 'comps', resale: 'listing', listings: 'listing', used: 'listing', store: 'product', stores: 'product', price: 'product', prices: 'product', groceries: 'grocery', flights: 'flight', hotels: 'hotel', cars: 'car' }[String(args?.kind || '').toLowerCase()];
+        if (alias) args = { ...args, kind: alias };
         // "Flights to anywhere" is the Explore page's question (tripfinder.js), whichever kind was named.
         if (/^flight$/i.test(args?.kind || '') && /^\W*(any|anywhere|everywhere)\W*$/i.test(String(args.to || ''))) args = { ...args, kind: 'anywhere' };
         // Flights with a month or a trip length and no destination: the same question (an agent's first try, 2026-12-23).
@@ -402,7 +407,7 @@ export default function travelTools(ctx) {
             const m = best ? flipMetrics({ ...w.flip, buy_price: best.price }) : flipMetrics({ ...w.flip, buy_price: 0 });
             flipNote = ` Flip snipe target: >= $${w.flip.min_profit.toFixed(2)} net profit at $${w.flip.sell_price.toFixed(2)} resale (max pre-tax buy $${m.maxBuyPreTax.toFixed(2)}).`;
           }
-          return `Sniping ${w.title} (id ${w.id}), checked every ${w.everyHours} hours (${items.length} existing listings baselined). Cheapest now: ${best ? best.line : 'none found'}.${w.below ? ` Alert at or below $${w.below}.` : ''}${flipNote} New qualifying listings push-alert immediately.`;
+          return `Sniping ${w.title} (id ${w.id}), checked every ${w.everyHours} hours (${items.length} existing listings baselined). Cheapest now: ${best ? best.line : 'none found'}.${targetNote(best, w.below)}${flipNote} New qualifying listings push-alert immediately.`;
         }
         if (kind === 'product') {
           const query = String(search.query || '').trim();
@@ -422,12 +427,12 @@ export default function travelTools(ctx) {
               ? ` Flip target: >= $${w.flip.min_profit.toFixed(2)} net profit at $${w.flip.sell_price.toFixed(2)} resale (now $${m.netProfit.toFixed(2)} net, max pre-tax buy $${m.maxBuyPreTax.toFixed(2)}).`
               : ` Flip target: >= $${w.flip.min_profit.toFixed(2)} net profit at $${w.flip.sell_price.toFixed(2)} resale (max pre-tax buy $${m.maxBuyPreTax.toFixed(2)}).`;
           }
-          return `Watching ${w.title} (id ${w.id}), checked every ${w.everyHours} hours. Cheapest now: ${best ? best.line : 'unknown'}.${w.below ? ` Alert at or below $${w.below}.` : ''}${flipNote} The user gets a push alert here when it triggers.`;
+          return `Watching ${w.title} (id ${w.id}), checked every ${w.everyHours} hours. Cheapest now: ${best ? best.line : 'unknown'}.${targetNote(best, w.below)}${flipNote} The user gets a push alert here when it triggers.`;
         }
         const table = await runDealSearch(agent.browser, search.kind, search); // validates the fields and sets the baseline
         const best = cheapestOf(table);
         const w = addWatch({ agentId: agent.id, kind, args: search, everyHours, below, flip, best, expiresAt });
-        return `Watching ${w.title} (id ${w.id}), checked every ${w.everyHours} hours until the date. Cheapest now: ${best ? best.line : 'unknown'}.${w.below ? ` The user is also alerted at or below $${w.below}.` : ''} The user gets an alert here when it drops.`;
+        return `Watching ${w.title} (id ${w.id}), checked every ${w.everyHours} hours until the date. Cheapest now: ${best ? best.line : 'unknown'}.${targetNote(best, w.below)} The user gets an alert here when it drops.`;
       },
     },
   };

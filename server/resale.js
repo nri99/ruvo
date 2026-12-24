@@ -3,13 +3,14 @@
 //    accessories/bundles, and computes conservative P25 comp, median, average shipping, and sell-through pace.
 // 2. Craigslist & eBay Newly-Listed Buy-It-Now scanner (deal_search & watch_price kind "listing"): finds underpriced
 //    newly listed items and filters out junk/parts listings so snipe alerts only fire on real matches.
+export { otherModel } from './shopping.js';
 import { checked, isConnectedSite } from './sitehealth.js';
-import { titleMatch } from './shopping.js';
+import { titleMatch, otherModel } from './shopping.js';
 import { recordPrice } from './pricehistory.js';
 
 const CONDITION_CODES = { new: '1000', open_box: '1500', used: '3000', refurbished: '2000' };
 const JUNK_RE = /\b(for parts|parts only|not working|no power|does not power|doesn'?t power|won'?t (?:turn|power) on|needs? (?:repair|fixing)|broken|as[- ]is|read desc|read description|empty box|box only|original box|retail box|no gpu|no card|manual only|damaged|cracked|defective|untested|locked|icloud|bad esn|water damage|salvage|junk|heatsink|heat sink|cooling fan|replacement fan|gpu fan|shroud|backplate|water ?block|pcb only|shell only|housing only)\b|[([]\s*box\s*[)\]]/i;
-const ACCESSORY_RE = /\b(case|cover|skin|stand|charger|cable|cord|strap|band|remote|mount|bag|pouch|adapter|dock|screen protector|replacement|earpads?|ear ?tips?|stylus|battery only|power supply|ac adapter|dust cover|cooler)\b/i;
+const ACCESSORY_RE = /\b(case|cover|skin|stand(?![ -]?(?:up|mixer|alone))|charger|cable|cord|strap|band|remote|mount|bag|pouch|adapter|dock|screen protector|replacement|earpads?|ear ?tips?|stylus|battery only|power supply|ac adapter|dust cover|cooler)\b/i;
 const BUNDLE_RE = /\b(lot of \d+|\d+\s*pack|bundle|wholesale|bulk lot)\b/i;
 
 const CL_CITY_MAP = {
@@ -246,7 +247,10 @@ function readFbListings() {
 
 // ---- filtering & comp analysis ---------------------------------------------------------------
 
-export function filterListings(query, rawItems = [], { includeParts = false } = {}) {
+// Sold already, or not the thing itself: a tool for it, or its box without it.
+const SOLD_RE = /^\s*sold\b/i;
+const NOT_IT_RE = /\b(no (console|calculator|headphones?|device|unit|system|laptop|tablet|phone|camera|watch)|(console|device|unit|system|headphones?|calculator) not included|screwdriver|repair (tool|kit)|tool kit|manual and box only)\b/i;
+export function filterListings(query, rawItems = [], { includeParts = false, condition = '' } = {}) {
   const q = String(query || '').toLowerCase();
   const allowJunk = includeParts || JUNK_RE.test(q);
   const allowAcc = ACCESSORY_RE.test(q);
@@ -259,8 +263,10 @@ export function filterListings(query, rawItems = [], { includeParts = false } = 
     const price = Number(it?.price);
     if (!title || !Number.isFinite(price) || price <= 0) { skipped++; continue; }
     if (!allowJunk && (JUNK_RE.test(title) || /parts only|not working/i.test(cond))) { skipped++; continue; }
-    if (!allowAcc && ACCESSORY_RE.test(title)) { skipped++; continue; }
+    // "headphones with case" is the headphones; "case with strap" is still a case.
+    if (!allowAcc && ACCESSORY_RE.test(title.replace(/\s(?:with|w\/|includes?|including)(?=\W|\w).*$/i, ''))) { skipped++; continue; }
     if (!allowBundle && BUNDLE_RE.test(title)) { skipped++; continue; }
+    if (SOLD_RE.test(title) || (!allowAcc && !allowJunk && NOT_IT_RE.test(title)) || otherModel(query, title, { condition })) { skipped++; continue; }
     if (titleMatch(query, title) < 0.5) { skipped++; continue; }
     const shipping = Number.isFinite(Number(it.shipping)) && Number(it.shipping) >= 0 ? Number(it.shipping) : 0;
     const total = Math.round((price + shipping) * 100) / 100;
@@ -361,6 +367,14 @@ export async function soldComps(browser, opts = {}, deps = {}) {
 
 const VALID_SOURCES = new Set(['craigslist', 'ebay_bin', 'ebay', 'both', 'ebay_typo', 'shopgoodwill', 'mercari', 'fb_marketplace', 'all']);
 
+// "3d 23h", "23h 13m", "12m 4s" -> hours; null when it doesn't say.
+export function hoursLeft(s) {
+  const m = [...String(s || '').matchAll(/(\d+)\s*([dhms])/g)];
+  return m.length ? m.reduce((n, [, v, u]) => n + Number(v) * { d: 24, h: 1, m: 1 / 60, s: 1 / 3600 }[u], 0) : null;
+}
+const BID_COUNTS = 4; // hours before its end that an auction's bid says something about its price (watches look every two)
+const openAuction = (it) => 'bidEndsIn' in it && !(it.bidEndsIn != null && it.bidEndsIn <= BID_COUNTS);
+
 async function fetchShopGoodwill(query, { maxPrice } = {}, deps = {}) {
   const fetcher = deps.fetchShopGoodwill || (async () => {
     const res = await fetch('https://buyerapi.shopgoodwill.com/api/Search/ItemListing', {
@@ -390,6 +404,8 @@ async function fetchShopGoodwill(query, { maxPrice } = {}, deps = {}) {
       shipping: Number.isFinite(shipping) && shipping >= 0 ? shipping : 0,
       total: Math.round((price + (Number.isFinite(shipping) && shipping > 0 ? shipping : 0)) * 100) / 100,
       url: `https://shopgoodwill.com/item/${id}`,
+      // An auction's price is only the bid so far, until it is about to end.
+      ...(Number(r.buyNowPrice) > 0 && Number(r.buyNowPrice) === price ? {} : r.remainingTime ? { bidEndsIn: hoursLeft(r.remainingTime), bids: Number(r.numBids) || 0, left: String(r.remainingTime).trim() } : {}),
       source: 'ShopGoodwill',
     };
   }).filter(Boolean);
@@ -487,7 +503,7 @@ export async function searchListings(browser, { query, source = 'both', city = '
     }
   }
 
-  const baseFiltered = filterListings(q, raw, { includeParts });
+  const baseFiltered = filterListings(q, raw, { includeParts, condition });
   const kept = [...baseFiltered.kept];
   let skipped = baseFiltered.skipped;
   for (const it of typoRaw) {
@@ -496,7 +512,8 @@ export async function searchListings(browser, { query, source = 'both', city = '
   }
   const deduped = [...new Map(kept.map((it) => [it.url, it])).values()];
   const capped = maxP ? deduped.filter((x) => x.total <= maxP) : deduped;
-  const sorted = [...capped].sort((a, b) => a.total - b.total);
+  const auctions = capped.filter(openAuction).sort((a, b) => (a.bidEndsIn ?? 1e9) - (b.bidEndsIn ?? 1e9));
+  const sorted = capped.filter((x) => !openAuction(x)).sort((a, b) => a.total - b.total);
   if (sorted.length) recordPrice(`listing ${rawSrc} ${q.toLowerCase()}`, sorted[0].total, sorted[0].source);
 
   const header = [
@@ -504,10 +521,12 @@ export async function searchListings(browser, { query, source = 'both', city = '
     ...urls,
     ...(errors.length ? [`Notes: ${errors.join('; ')}`] : []),
   ];
-  if (!sorted.length) return [...header, '', 'No matching listings found right now.'].join('\n');
+  // Not numbered: a watch reads the numbered ones, and an opening bid is no price to buy at (nor "seen" before its last hours).
+  const running = auctions.length ? ['', 'Auctions still running (the bid so far, NOT what it will sell for):', ...auctions.slice(0, 8).map((it) => `- $${it.total.toFixed(2)} bid, ${it.bids} bid${it.bids === 1 ? '' : 's'}, ${it.left} left (${it.source}) — ${it.title} ${it.url}`)] : [];
+  if (!sorted.length) return [...header, '', 'No matching listings found right now.', ...running].join('\n');
 
-  const rows = sorted.slice(0, 12).map((it, i) => `${i + 1}. $${it.total.toFixed(2)} (${it.source}${it.shipping ? `, $${it.price.toFixed(2)} + $${it.shipping.toFixed(2)} ship` : ''}${it.location ? `, ${it.location}` : ''}) — ${it.title} ${it.url}`);
-  return [...header, '', ...rows].join('\n');
+  const rows = sorted.slice(0, 12).map((it, i) => `${i + 1}. $${it.total.toFixed(2)} (${it.source}${it.shipping ? `, $${it.price.toFixed(2)} + $${it.shipping.toFixed(2)} ship` : ''}${it.location ? `, ${it.location}` : ''}${'bidEndsIn' in it ? `, auction bid, ${it.left} left` : ''}) — ${it.title} ${it.url}`);
+  return [...header, '', ...rows, ...running].join('\n');
 }
 
 // Parse numbered listing lines from searchListings() output: [{ price, store, title, url, line }].
@@ -521,7 +540,8 @@ export function parseListingResults(text) {
     const store = m[2].split(',')[0].trim();
     const title = m[3].trim();
     const url = m[4].trim();
-    out.push({ price, store, title, url, line: `${store}: $${price.toFixed(2)} — ${title} — ${url}` });
+    const left = m[2].match(/auction bid, (.+? left)/)?.[1]; // the price is the bid so far
+    out.push({ price, store, title, url, ...(left ? { auction: left } : {}), line: `${store}: $${price.toFixed(2)} — ${title} — ${url}` });
   }
   return out;
 }

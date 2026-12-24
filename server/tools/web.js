@@ -189,9 +189,9 @@ export default function webTools(ctx) {
     lookup: {
       schema: fn('lookup', 'Reference facts from official free sources: wiki, define, recalls, vin, drug, arxiv, github, github_issues, npm, pypi, hn (Hacker News), news (Google News RSS), openalex (scholarly papers), scholar (Google Scholar / OpenAlex), patents (Google Patents), similar (pages similar to URL), stackexchange (Stack Overflow), sec (EDGAR 10-K/10-Q/8-K), reddit, youtube (video/audio transcript), bluesky, mastodon, commoncrawl (Common Crawl CDX), courtlistener (case law/dockets), pubmed (EuropePMC biomedical), unpaywall (legal OA copy), osm (OpenStreetMap), archive (Wayback CDX), site_dive ("domain.com | terms"), cache (FTS5 web cache).', {
         kind: { type: 'string', enum: ['wiki', 'define', 'recalls', 'vin', 'drug', 'arxiv', 'github', 'github_issues', 'npm', 'pypi', 'hn', 'news', 'openalex', 'scholar', 'patents', 'similar', 'stackexchange', 'sec', 'reddit', 'youtube', 'bluesky', 'mastodon', 'commoncrawl', 'courtlistener', 'pubmed', 'unpaywall', 'osm', 'archive', 'site_dive', 'cache'] },
-        query: { type: 'string', description: 'Search query, package, owner/repo, DOI, paper/YouTube ID or URL, or for site_dive: "domain.com | search terms"' },
+        query: { type: 'string', description: 'recalls: any product that isn\'t a car ("Peloton treadmill"; check before buying used or reselling); otherwise: search query, package, owner/repo, DOI, paper/YouTube ID or URL, or for site_dive: "domain.com | search terms"' },
         domain: { type: 'string', description: 'site_dive: domain to crawl via native search / sitemap.xml / llms.txt' },
-        year: { type: 'number', description: 'recalls: model year' },
+        year: { type: 'number', description: 'recalls of a car: model year' },
         make: { type: 'string', description: 'recalls: e.g. Honda' },
         model: { type: 'string', description: 'recalls: e.g. Civic' },
       }, ['kind']),

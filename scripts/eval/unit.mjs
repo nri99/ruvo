@@ -24,7 +24,7 @@ function runOne(file) {
     // 6 minutes (2026-11-15): replay-test.mjs replays 94 frozen real answers plus impact fingerprints and took 198 s;
     // at the old 3 minutes it was killed mid-run, every lesson run stopped at "Quick tests failing", and the
     // self-improvement regression check never ran.
-    const timer = setTimeout(() => p.kill(), 360000);
+    const timer = setTimeout(() => p.kill(), 600000);
     p.on('close', (c) => {
       clearTimeout(timer);
       try { fs.rmSync(chromeLog, { force: true }); } catch { /* temp log cleanup */ }

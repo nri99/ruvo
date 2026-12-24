@@ -59,6 +59,34 @@ export function titleMatch(query, title) {
   return q.filter((w) => t.has(w) || [...t].some((x) => x.startsWith(w) || w.startsWith(x))).length / q.length;
 }
 
+const flatTitle = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+// The model asked for, not its neighbour: a WH-1000XM3 is not a WH-1000XM4, a 3DS XL is not a New 3DS XL (2026-12-23: half of
+// what a watch called "Sony WH-1000XM4" listed was another model or already sold). '' when it is that model, else what's missing.
+const VARIANT = ['xl', 'xs', 'ce', 'pro', 'max', 'plus', 'ultra', 'mini', 'lite', 'oled', 'slim', 'air', 'se', 'ti', 'super'];
+export function otherModel(query, title, { condition = '', digits = 1 } = {}) {
+  const alike = (s) => String(s || '').toLowerCase().replace(/\bps ?([2-5])\b/g, 'playstation $1');
+  const q = alike(query), t = alike(title), flat = flatTitle(t), words = new Set(t.match(/[a-z0-9]+/g) || []);
+  const asked = new Set(q.match(/[a-z0-9]+/g) || []);
+  // "wh-1000xm4", "ti-84", "3ds", "5440": a word with a digit in it, however the title spaces it.
+  let before = '';
+  for (const w of q.match(/[a-z0-9]+(?:-[a-z0-9]+)*/g) || []) {
+    const prev = before; before = w;
+    if (!/\d/.test(w) || /^(19|20)\d\d$|^\d{1,5}(gb|tb|mb|in|inch|mm|cm|ft|pack|pk|ct|v|w|wh|hz|mah|oz|lb|lbs|qt|ml|l|g|kg|k|p)$/.test(w)) continue;
+    const last = w.split('-').filter((x) => /\d/.test(x)).at(-1);
+    if (last.length < digits) continue; // "2 pack", "12 count": stores write those many ways
+    // "ti-84" is not in "ti-841", and "4070" is in "RTX 4070 12GB" and "RTX4070"; a Latitude E5440 (2014) is no Latitude 5440 (2023).
+    const lead = (w.split('-').length > 1 ? w.split('-').at(-2) : prev).replace(/[^a-z]/g, '');
+    if (/^\d+$/.test(last) ? !new RegExp('(?<![a-z0-9])(?:' + (lead || '-') + ')?' + last + '(?!\\d)').test(t.replace(/(\d),(?=\d{3})/g, '$1')) : !flat.includes(last)) return w;
+    // "RTX 4070 Ti" or "iPhone 13 Pro" when the plain one was asked for.
+    const more = t.match(new RegExp('(?<![a-z0-9])' + last + '[ -]?(ti|super|xt|xl|pro|max|plus|ultra|mini|lite|oled|se)\\b'))?.[1];
+    if (more && !asked.has(more)) return 'not the ' + more;
+  }
+  for (const v of VARIANT) if (asked.has(v) && !words.has(v) && !(v === 'plus' && t.includes('+')) && !(v === 'air' && /\bair/.test(t)) && !new RegExp('\\d' + v + '\\b').test(t)) return v;
+  // "New Nintendo 3DS XL", used: "New" is part of its name.
+  if (/^new\b/.test(q) && String(condition).toLowerCase() === 'used' && !words.has('new')) return 'new';
+  return '';
+}
+
 // A listing that isn't the item asked for: a bundle (a game or extras included), the digital edition
 // when the disc one was asked for, or the reverse. Asked for the PS5 Slim disc, the first live run
 // priced Walmart's Spider-Man 2 bundle ($849.99) and Amazon's Astro Bot bundle ($999.99) and Target's
@@ -85,7 +113,7 @@ export function variantOf(query, title) {
   if (/\b(skins?|decals?|customi[sz]ed|wraps?|charging station|controller charger|accessor(y|ies) (set|pack)|starter pack)\b/.test(t) && !/\b(skin|decal|custom|wrap|charger|accessor)/.test(q)) return 'a listing with add-ons';
   if (/\bdigital\b/.test(t) && /\bdisc\b/.test(q)) return 'the digital edition';
   if (/\bdisc\b/.test(t) && /\bdigital\b/.test(q) && !/\bdigital\b/.test(t)) return 'the disc edition';
-  if (/\b(renewed|refurbished|pre-?owned|used)\b/.test(t) && !/\b(renewed|refurbished|pre-?owned|used)\b/.test(q)) return 'refurbished or used';
+  if (/\b(renewed|refurbished|restored|pre-?owned|used)\b/.test(t) && !/\b(renewed|refurbished|restored|pre-?owned|used)\b/.test(q)) return 'refurbished or used';
   return '';
 }
 
@@ -101,16 +129,23 @@ export function productLinks(searchText, store, query) {
     // The title in search results can be cut ("... AMD Ryzen Zen 8 Cores ..."), so the address's own
     // words count too: Walmart's ".../PlayStation-5-Slim-...-Customized-Full-Body-Skins-C/5297072607".
     const slug = (() => { try { return decodeURIComponent(new URL(url).pathname).replace(/[-_/]+/g, ' '); } catch { return ''; } })();
-    const variant = variantOf(query, `${title} ${slug}`);
+    const variant = variantOf(query, `${title} ${slug}`) || (!isFood(query) && otherModel(query, `${title} ${slug}`, { digits: 3 }) ? 'a different model' : '');
     out.push({ url: url.replace(/[?#].*$/, (q) => (/amazon/.test(url) ? '' : q)), title, variant, score: titleMatch(query, title) - (accessory ? 0.5 : 0) - (variant ? 0.3 : 0) });
   }
   return out.sort((a, b) => b.score - a.score);
 }
 
+// A store that shows a "Robot or human?" page is left alone for an hour, and the answer says why: never worked around, and not
+// asked again for the next item on the list (Walmart after a few searches, 2026-12-23).
+const ROBOT = /\/blocked\?|^Title: *(robot or human|access denied|are you a (human|robot)|verify you are (a )?human|just a moment)|press (&|and) hold to confirm/im;
+const asked = new Map();
+export const resting = (key, now = Date.now()) => now - (asked.get(key) ?? -Infinity) < 3600000;
+export function noteRobotPage(key, page, now = Date.now()) { const hit = ROBOT.test(String(page).slice(0, 1500)); if (hit) asked.set(key, now); return hit; }
 // Products on a store's own search page, from the browser's "Results on this page" lines ("1. <name> |
 // $2.78 | 4.6 stars | <link>"), scored like search results (productLinks): [{ url, title, price, score, variant }].
 export async function searchPageListings(url, store, query, open) {
   const page = String(await open(url));
+  if (noteRobotPage(store, page)) return [];
   const rows = [];
   for (const m of page.matchAll(/^\d+\.\s+(.+?) \| \$([\d,]+(?:\.\d\d)?)(?: \|[^\n]*?)? \| (https?:\/\/\S+)\s*$/gm)) {
     const title = m[1].replace(/^[^,]*\b(bought|pick|best ?seller|sponsored|rollback|popular)\b[^,]*,\s*/i, '').replace(/,?\s*(Price|Now|Current price)\s+\$[\d,.]+.*$/i, '').trim();
@@ -157,21 +192,32 @@ export async function comparePrices(browser, query, { stores, request = '' } = {
       // The store's own search page, read here: goal-p2's web search found no Walmart page for milk or bread,
       // the agent was told to read Walmart's search page and instead searched weekly ads 30 times until its
       // time ran out (2026-11-07); that page lists every product with its price and link.
+      const wary = () => ({ store: s.name, url: good[0]?.url, status: 'the store is asking for a human check right now, so it was left alone; the user can open it themselves, and it can be tried again in an hour' });
+      if (resting(key)) return wary();
       if (!good.length && s.search && (deps.open || browser?.open)) {
         const listed = await searchPageListings(`${s.search}${encodeURIComponent(query).replace(/%20/g, '+')}`, key, query, openOwn).catch(() => []);
         const best = listed.filter((l) => l.score >= 0.6 && !l.variant).sort((a, b) => a.price - b.price)[0];
         if (best) return { store: s.name, url: best.url, title: best.title, price: best.price, note: `the cheapest of ${listed.filter((l) => l.score >= 0.6 && !l.variant).length} matching listings on ${s.name}'s own search page` };
       }
+      if (resting(key)) return wary();
       if (!good.length) return { store: s.name, status: found.length ? `no page that matches "${query}" (closest: ${found[0].title})${own}` : `${failed ? 'the web search failed' : 'no product page found in search'}${own}` };
       for (const f of good.slice(0, 2)) {
         let page;
         try { page = await read(f.url); } catch (e) { return { store: s.name, url: f.url, title: f.title, status: `the page couldn't be read (${String(e.message).split('\n')[0].slice(0, 100)}); open the link` }; }
+        if (noteRobotPage(key, page)) return wary();
         const { line, prices, unclear } = factPrices(page);
         if (prices.length) {
           const main = prices[0];
           return { store: s.name, url: f.url, title: f.title, variant: f.variant, price: main.value, note: [main.note, unclear ? `other prices on the page (${prices.slice(1, 4).map((p) => `$${p.value}`).join(', ')}) may be open-box or refurbished` : ''].filter(Boolean).join('; '), line };
         }
       }
+      // The product page keeps its price from readers, the store's own search page often shows it (Walmart, 2026-12-23).
+      if (s.search && (deps.open || browser?.open)) {
+        const listed = (await searchPageListings(`${s.search}${encodeURIComponent(query).replace(/%20/g, '+')}`, key, query, openOwn).catch(() => [])).filter((l) => l.score >= 0.6 && l.variant !== 'a different model').sort((a, b) => a.price - b.price); // unread: said below
+        const same = listed.filter((l) => !l.variant), best = same[0] || listed[0];
+        if (best) return { store: s.name, url: best.url, title: best.title, variant: best.variant, price: best.price, note: `the cheapest of ${(same[0] ? same : listed).length} matching listings on ${s.name}'s own search page` };
+      }
+      if (resting(key)) return wary();
       return { store: s.name, url: good[0].url, title: good[0].title, status: `${good[0].variant ? `only ${good[0].variant} came up (${good[0].title}), and its` : 'the'} page doesn't show its price to automated readers (reading it again won't either); give the user the link to see it` };
     })());
   }

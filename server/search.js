@@ -58,7 +58,7 @@ function remember(key, text) {
 }
 
 // One request at a time with a minimum gap between them.
-function spacer(gapMs) {
+export function spacer(gapMs) {
   let queue = Promise.resolve();
   let last = 0;
   return (fn) => {
@@ -362,7 +362,7 @@ function searxngUrl() {
 let searxngDownUntil = 0; // skip it for a while when it isn't running instead of waiting on every search
 
 async function searxng(base, query) {
-  const r = await fetch(`${base.replace(/\/$/, '')}/search?format=json&q=${encodeURIComponent(query)}`, {
+  const r = await fetch(`${base.replace(/\/$/, '')}/search?format=json&safesearch=2&q=${encodeURIComponent(query)}`, {
     headers: { accept: 'application/json' },
     signal: AbortSignal.timeout(12000),
   });
@@ -466,8 +466,9 @@ export function relevant(query, results) {
   // query's words, the one-word matches go, and the best matches come first.
   const need = terms.length >= 3 && scored.some((x) => x.n >= 2) ? 2 : 1;
   const kept = scored.filter((x) => x.n >= need).sort((a, b) => b.n - a.n).map((x) => x.r);
-  // Never leave the agent with nothing because of the filter.
-  return kept.length ? kept : results;
+  // Not one result with any of the query's words is filler from a rate-limited engine, not an answer: a search for a small
+  // IT company gave adult videos, one for a car-care firm farmland in India (2026-12-23). "Nothing found" is the truth then.
+  return kept;
 }
 // How many results match at least two of the query's words (one for a short query).
 export function strongMatches(query, results) {
@@ -873,7 +874,7 @@ async function doSearch(query, key, browser) {
   }
   const cves = cveLinks(query);
   const results = [...cves, ...relevant(query, merge(lists, query)).filter((r) => !cves.some((c) => c.url === r.url))];
-  if (!results.length) return 'No results found. Try different keywords, or open a known site directly with fetch_url.';
+  if (!results.length) return `No results found${lists.flat().length ? ' (the search engines are limiting us and sent pages with none of these words)' : ''}. Try different keywords, or open a known site directly with fetch_url.`;
   const text = note + results
     .slice(0, 8)
     .map((r, i) => `${i + 1}. ${r.title}${r.date ? ` (${r.date})` : ''}${staleNote(r)}${officialNote(r, query)}\n   ${r.url}\n   ${(r.snippet || '').slice(0, 250)}`)

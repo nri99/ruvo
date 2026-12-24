@@ -16,6 +16,24 @@ check('a price shown on the page (no structured data) becomes a fact', /\$649\.0
 check('"See price in cart" is not a price', withShownPrice([], { price: 'See price in cart', name: 'X' }).length === 0);
 check('open-box prices are flagged as unclear', factPrices('Facts this page publishes (its structured data):\n- Product: PS5 · $649.99, in stock; $577.99, in stock (several prices and the page doesn\'t say which is new: check before quoting the lowest)\n\n').unclear);
 
+// 2026-12-23: a $250 Latitude E5440 (2014) and a 5430 passed for a Latitude 5440, "Restored" for new, and a store whose product page
+// hides its price was given up on though its own search page shows it.
+{
+  const one = (q, title) => productLinks(`1. ${title}\n   https://www.walmart.com/ip/x/123`, 'walmart', q)[0]?.variant || '';
+  check('a neighbouring model is not the item', ['Dell Latitude E5440 i5 laptop', 'Dell Latitude 5430 laptop'].every((t) => one('Dell Latitude 5440 laptop', t) === 'a different model') && one('Dell Latitude 5440 laptop', 'Restored Dell Latitude 5440 laptop') === 'refurbished or used');
+  const same = [['Dell Latitude 5440 laptop', 'Dell Latitude 5440 14" Laptop'], ['PS5 Slim', 'PlayStation 5 Slim console'], ['RTX 4070', 'MSI RTX4070 Ventus'], ['Ninja air fryer', 'Ninja Airfryer 5 qt'], ['AA batteries 24 pack', 'AA Batteries, 24 Count'], ['1000 piece puzzle', 'Puzzle, 1,000-Piece'], ['eggs 12 count', 'Large Eggs, 1 dozen'], ['LG C4 65 inch', 'LG C4 65" OLED TV']];
+  check('the same item written another way is', same.every(([q, t]) => one(q, t) === ''), same.filter(([q, t]) => one(q, t)).map(([q, t]) => `${t}: ${one(q, t)}`).join(' | '));
+  const find = async () => '1. Dell Latitude 5440 Laptop\n   https://www.walmart.com/ip/Dell-Latitude-5440/111\n   x';
+  const hid = async () => 'URL: w\nTitle: Walmart\n\nno price here', list = (rows) => async () => rows.map(([t, p, n], i) => `${i + 1}. ${t} | $${p} | https://www.walmart.com/ip/a/${n}`).join('\n');
+  const run = (rows) => comparePrices(null, 'Dell Latitude 5440 laptop', { stores: ['walmart'] }, { search: find, read: hid, open: list(rows) });
+  const shown = await run([['Dell Latitude E5440 Laptop', '249.99', 1], ['Dell Latitude 5440 Laptop i5', '899.00', 2], ['Restored Dell Latitude 5440 Laptop', '624.99', 3]]);
+  check('a hidden price is read from the store\'s own search page, for the right model, new before used', /Walmart: \$899\.00/.test(shown) && /Cheapest found: Walmart at \$899\.00/.test(shown), shown);
+  const used = await run([['Dell Latitude E5440 Laptop', '249.99', 1], ['Restored Dell Latitude 5440 Laptop', '624.99', 3]]);
+  check('only used ones there: shown as used, never as the cheapest', /\$624\.99.*NOT the same item: refurbished or used/.test(used) && !/Cheapest found/.test(used) && !/249\.99/.test(used), used);
+  const none = await run([['Dell Latitude E5440 Laptop', '249.99', 1]]);
+  check('nothing right there: no price is claimed', /doesn't show its price/.test(none) && !/\$249/.test(none), none);
+}
+
 // The PS5 check of 2026-10-22: Amazon's page showed no price, and its "price" came from an old snippet.
 const search = async (q) => (q.includes('walmart') ? '1. PlayStation 5 Disc Console Slim - Walmart.com\n   https://www.walmart.com/ip/PlayStation-5-Disc-Console-Slim/17816601985\n   Mar 30, 2026 ... $499'
   : q.includes('bestbuy') ? '1. PlayStation 5 Slim Console – 1TB - Best Buy\n   https://www.bestbuy.com/product/playstation-5-slim-console-1tb/JXHQ37TYLC\n   z'
@@ -180,5 +198,10 @@ check('dealKey: the order and case of arguments do not matter, the values do', d
   check('price pipeline: own-search navigations stay serial, every store retained', maxOpen === 1 && /Walmart: no product page/.test(result) && /Target: no product page/.test(result) && /Amazon: no product page/.test(result));
 }
 
+// Last: Walmart stays left alone from here on.
+  { let opened = 0; const wall = async () => { opened++; return 'URL: https://www.walmart.com/blocked?url=x\nTitle: Robot or human?\n\nPress & hold'; };
+    const { resting } = await import('../server/shopping.js');
+    const deps = { search: async () => '1. Dell Latitude 5440 Laptop\n   https://www.walmart.com/ip/Dell-Latitude-5440/111\n   x', read: async () => 'URL: w\nTitle: Walmart\n\nno price here', open: wall }, a = await comparePrices(null, 'Dell Latitude 5440 laptop', { stores: ['walmart'] }, deps), b = await comparePrices(null, 'Dell Latitude 5440 laptop', { stores: ['walmart'] }, deps);
+    check('a store that asks for a human check is left alone and that is said', [a, b].every((x) => /human check right now/.test(x)) && opened === 1 && resting('walmart') && !resting('walmart', Date.now() + 3700000) && !resting('target'), `${opened} ${a}`); }
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exit(failed ? 1 : 0);

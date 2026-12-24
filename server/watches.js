@@ -10,7 +10,7 @@ import { cheapestOf, runDealSearch } from './deals.js';
 import { comparePrices } from './shopping.js';
 import { recordPrice } from './pricehistory.js';
 import { flipMetrics } from './money.js';
-import { searchListings, parseListingResults, soldCompsStats } from './resale.js';
+import { searchListings, parseListingResults, soldCompsStats, filterListings } from './resale.js';
 import { addMoneyAction, draftBuyerMessage, draftResaleListing, scoreFlipOpportunity } from './moneyops.js';
 
 const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
@@ -70,6 +70,11 @@ export function normalizeFlip(raw) {
   return cfg;
 }
 
+// A price already at the target sets off no alert later (an alert is for reaching it), so it is said at once: the headphones at
+// $249.99 with a target of $250 were only "watched" (2026-12-24).
+export const targetNote = (best, below) => (!below ? '' : best?.price > 0 && best.price <= below
+  ? ` ALREADY AT THE TARGET: $${best.price.toFixed(2)} is at or below $${below}, so tell the user it can be bought at their price now. The next alert comes only if it drops further.`
+  : ` Alert at or below $${below}.`);
 export function addWatch({ agentId, kind, args, everyHours = 12, below = null, flip = null, best, seenUrls = null, expiresAt = '', autoComps = false }) {
   const list = loadWatches();
   const flipCfg = normalizeFlip(flip);
@@ -144,9 +149,14 @@ export async function checkDue(browser, alert, deps = {}) {
       } catch { /* comp refresh optional on transient block */ }
       cur.compsRefreshedAt = now();
     }
+    // A "cheapest so far" that isn't the item (a $8.47 screwdriver kit for a 3DS, 2026-12-23) is forgotten.
+    if (cur.kind === 'listing' && cur.best?.title && cur.args?.query && !filterListings(cur.args.query, [cur.best], { condition: cur.args.condition, includeParts: cur.args.includeParts }).kept.length) cur.best = null;
     if (cur.kind === 'listing' && Array.isArray(listings) && listings.length) {
       const seen = new Set(cur.seenUrls || []);
-      const freshItems = listings.filter((it) => !seen.has(it.url));
+      // An auction in its last hours is news even if its opening bid was seen days ago.
+      const seenKey = (it) => (it.auction ? `${it.url}#ending` : it.url);
+      const bidNote = (it) => (it.auction ? ` (auction: the bid so far, ${it.auction}; it can still go up)` : '');
+      const freshItems = listings.filter((it) => !seen.has(seenKey(it)));
       const prev = cur.best?.price;
       const hits = [];
       for (const it of freshItems) {
@@ -166,7 +176,7 @@ export async function checkDue(browser, alert, deps = {}) {
       for (const { it, flip } of hits.slice(0, 3)) {
         if (flip) {
           const roi = flip.roiPct != null ? `, ${flip.roiPct.toFixed(0)}% ROI` : '';
-          const msg = `Flip snipe for ${cur.title}: $${it.price.toFixed(2)} on ${it.store} — "${it.title}" (est. resale $${cur.flip.sell_price.toFixed(2)} -> $${flip.netProfit.toFixed(2)} net profit${roi}, target >= $${cur.flip.min_profit.toFixed(2)}) — ${it.url}`;
+          const msg = `Flip snipe for ${cur.title}: $${it.price.toFixed(2)} on ${it.store}${bidNote(it)} — "${it.title}" (est. resale $${cur.flip.sell_price.toFixed(2)} -> $${flip.netProfit.toFixed(2)} net profit${roi}, target >= $${cur.flip.min_profit.toFixed(2)}) — ${it.url}`;
           alert(cur, msg, true);
           try {
             addMoneyAction({
@@ -176,12 +186,12 @@ export async function checkDue(browser, alert, deps = {}) {
               estDollars: flip.netProfit,
               detail: msg,
               url: it.url,
-              draft: `BUY MESSAGE:\n${draftBuyerMessage(it)}\n\nRESALE LISTING DRAFT:\n${draftResaleListing({ title: it.title, estSellPrice: cur.flip.sell_price, platform: cur.flip.platform })}`,
+              draft: `${it.auction ? '' : `BUY MESSAGE:\n${draftBuyerMessage(it)}\n\n`}RESALE LISTING DRAFT:\n${draftResaleListing({ title: it.title, estSellPrice: cur.flip.sell_price, platform: cur.flip.platform })}`,
               meta: { watchId: cur.id, buyPrice: it.price, sellPrice: cur.flip.sell_price, platform: cur.flip.platform || 'ebay' },
             });
           } catch { /* action queue update optional */ }
         } else {
-          const msg = `New listing alert for ${cur.title}: $${it.price.toFixed(2)} on ${it.store} — "${it.title}"${cur.below ? ` (target <= $${cur.below})` : ''} — ${it.url}`;
+          const msg = `New listing alert for ${cur.title}: $${it.price.toFixed(2)} on ${it.store}${bidNote(it)} — "${it.title}"${cur.below ? ` (target <= $${cur.below})` : ''} — ${it.url}`;
           alert(cur, msg, true);
           try {
             addMoneyAction({
@@ -191,12 +201,12 @@ export async function checkDue(browser, alert, deps = {}) {
               estDollars: cur.below && it.price < cur.below ? cur.below - it.price : prev ? Math.max(5, prev - it.price) : 10,
               detail: msg,
               url: it.url,
-              draft: draftBuyerMessage(it),
+              draft: it.auction ? '' : draftBuyerMessage(it),
             });
           } catch { /* action queue update optional */ }
         }
       }
-      cur.seenUrls = [...new Set([...(cur.seenUrls || []), ...listings.map((it) => it.url)])].slice(-100);
+      cur.seenUrls = [...new Set([...(cur.seenUrls || []), ...listings.map(seenKey)])].slice(-100);
       if (found) {
         recordPrice(`listing ${cur.args?.source || 'both'} ${String(cur.args?.query || '').trim().toLowerCase()}`, found.price, found.store || 'listing');
         cur.history = [...(cur.history || []), { at: new Date(now()).toISOString(), price: found.price }].slice(-30);

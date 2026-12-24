@@ -43,7 +43,15 @@ const iso = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStar
 // "2027-03-03", "3/3/2027", "March 3", "June 5, 2027", "5 June", "the 12th" -> "YYYY-MM-DD". A date
 // without a year is its next occurrence; "the 12th" is this month's 12th (a monthly series rolls on
 // from there). The model passes dates as the user wrote them: it once turned "March 3" into Nov 3.
+// A day that doesn't exist (February 30) is no date: it was saved, and its reminder never came (2026-12-24). A February 29
+// without a year is the next one there is.
 export function normalizeDate(v) {
+  const d = readDate(v), real = (x) => { const t = new Date(`${x}T12:00:00Z`); return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === x; };
+  if (!d || real(d)) return d;
+  if (d.endsWith('-02-29') && !/\d{4}|\/\d+\//.test(String(v))) { let y = Number(d.slice(0, 4)); while (!real(`${y}-02-29`)) y++; return `${y}-02-29`; }
+  return null;
+}
+function readDate(v) {
   const s = String(v || '').trim().toLowerCase().replace(/(\d)(st|nd|rd|th)\b/g, '$1').replace(/,/g, ' ').replace(/\s+/g, ' ');
   if (!s) return '';
   const now = new Date();
@@ -87,7 +95,8 @@ function kindOf(v) {
   return 'other';
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
+// The day on this PC's clock: by UTC it was tomorrow from 6 PM on, and a bill due today was off the list (2026-12-24).
+export const today = (now = new Date()) => iso(now.getFullYear(), now.getMonth() + 1, now.getDate());
 // The k-th due date after `date`, counted from the original date so a bill due on the 31st is due
 // on the 30th in 30-day months and back on the 31st after.
 function addPeriods(date, every, k) {
@@ -220,11 +229,11 @@ export function describeRecord(r) {
 }
 
 // Records due within `days` (recurring ones by their next date), soonest first.
-export function upcoming(days = 30) {
-  const end = new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+export function upcoming(days = 30, now = new Date()) {
+  const from = today(now), end = today(new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, 12));
   return loadRecords()
-    .map((r) => ({ r, next: nextDue(r) }))
-    .filter(({ next }) => next && next >= today() && next <= end)
+    .map((r) => ({ r, next: nextDue(r, from) }))
+    .filter(({ next }) => next && next >= from && next <= end)
     .sort((a, b) => a.next.localeCompare(b.next))
     .map(({ r }) => r);
 }

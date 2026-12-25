@@ -162,8 +162,8 @@ check('find: "search button" lists the Search button, not the box', /button "Sea
   await page.setContent('<label for="m">Mobile</label><input id="m" maxlength="10" placeholder="Mobile Number"><label for="z">Zip</label><input id="z" maxlength="5">');
   const snap = await b.snapshot();
   const mobile = snap.match(/\[(\d+)\] input\[text\] "Mobile"/)?.[1];
-  const out = await b.type(mobile, '850-555-0100');
-  check('a 10-character phone box gets the digits of 850-555-0100', (await page.inputValue('#m')) === '8505550100' && /went in as its digits: 8505550100/.test(out), await page.inputValue('#m'));
+  const out = await b.type(mobile, '615-555-0100');
+  check('a 10-character phone box gets the digits of 615-555-0100', (await page.inputValue('#m')) === '6155550100' && /went in as its digits: 6155550100/.test(out), await page.inputValue('#m'));
   const zip = snap.match(/\[(\d+)\] input\[text\] "Zip"/)?.[1];
   const z = await b.type(zip, 'Springfield');
   check('other text too long for its box is cut, and the result says so', (await page.inputValue('#z')) === 'Sprin' && /holds at most 5 characters; it kept "Sprin"/.test(z));
@@ -220,7 +220,7 @@ check('find: "search button" lists the Search button, not the box', /button "Sea
 {
   const page = await browser.newPage();
   const b = Object.assign(Object.create(AgentBrowser.prototype), { page, pageData: [], getPage: async () => page, waitForUser: async () => {}, trackData: () => {}, screenshot: async () => {}, downloadsNote: async () => '', settle: async () => {} });
-  await page.setContent('<main><p>Search results 3 results returned. PNS–DEN Change</p><h2>Choose return to Springfield</h2><h3>Returning flights</h3><a href="#">From 389 US dollars round trip total. 1 stop flight with Southwest</a></main>');
+  await page.setContent('<main><p>Search results 3 results returned. BNA–DEN Change</p><h2>Choose return to Springfield</h2><h3>Returning flights</h3><a href="#">From 389 US dollars round trip total. 1 stop flight with Southwest</a></main>');
   check('return still to choose: the listing says to pick it and go on', /^Step: this page asks you to pick a flight for the next leg/m.test(await b.snapshot()));
   await page.setContent('<main><p>Search results 19 results returned. Best Cheapest from $389</p><h2>Top departing flights</h2><a href="#">From 389 US dollars round trip total. 1 stop flight with Southwest</a></main>');
   check('outbound results: no such step note', !/^Step: /m.test(await b.snapshot()));

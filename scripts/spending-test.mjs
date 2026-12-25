@@ -53,7 +53,7 @@ const C = { Groceries: ['WM SUPERCENTER #1234', 'WAL-MART #5678', 'ALDI 72012', 
   Shopping: ['AMZN MKTP US*2K3AB4', 'TARGET 00012345', 'BESTBUYCOM8061234', 'THE HOME DEPOT #6301', 'LOWES #00907', 'ROSS STORES #123', 'WALGREENS #1234', 'DOLLAR GENERAL #123', 'TJMAXX #0123', 'CVS/PHARMACY #01234', 'KOHLS #0456', 'MARSHALLS #0321', 'ACE HARDWARE 1234'],
   Subscriptions: ['NETFLIX.COM', 'Spotify USA', 'APPLE.COM/BILL', 'GOOGLE *YouTubePremium', 'HULU 8774858', 'DISNEY PLUS', 'AUDIBLE*2K3AB4', 'PLANET FIT CLUB FEES', 'ADOBE *CREATIVE CLOUD', 'MICROSOFT*365'],
   'Utilities and phone': ['VERIZON WRLS MYACCT', 'TMOBILE*AUTO PAY', 'ATT*BILL PAYMENT', 'COX SPRINGFIELD COMM', 'FLORIDA POWER LIGHT', 'RIVER COUNTY UTIL'],
-  Health: ['BAPTIST HOSPITAL', 'ASPEN DENTAL 123', 'LABCORP 8001234'], Insurance: ['GEICO *AUTO', 'STATE FARM INSURANCE', 'PROGRESSIVE INS'], Transfers: ['ZELLE TO JANE', 'VENMO PAYMENT', 'TRANSFER TO SAVINGS'], 'Fees and interest': ['INTEREST CHARGE ON PURCHASES', 'FOREIGN TRANSACTION FEE', 'OVERDRAFT FEE'] };
+  Health: ['LAKESIDE HOSPITAL', 'ASPEN DENTAL 123', 'LABCORP 8001234'], Insurance: ['GEICO *AUTO', 'STATE FARM INSURANCE', 'PROGRESSIVE INS'], Transfers: ['ZELLE TO JANE', 'VENMO PAYMENT', 'TRANSFER TO SAVINGS'], 'Fees and interest': ['INTEREST CHARGE ON PURCHASES', 'FOREIGN TRANSACTION FEE', 'OVERDRAFT FEE'] };
 let n = 0; const wrong = []; for (const [want, l] of Object.entries(C)) for (const d of l) { n++; const got = categorize({ description: d, amount: -20 }); if (got !== want) wrong.push(`${d}: ${got} instead of ${want}`); }
 say(`${n} merchants as statements write them, each in its category`, !wrong.length, wrong.join('; '));
 fs.rmSync(tmp, { recursive: true, force: true });

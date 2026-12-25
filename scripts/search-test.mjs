@@ -19,7 +19,7 @@ check('quoted name no result has: results kept', relevant('"Zzyzx Lodge" Rio Ran
 // A 3-letter word ("SOC") counts as one of the query's words: with it, a result matching only one word
 // goes (a planted bug that dropped 3-letter words went unnoticed, mutate.mjs 2026-10-31).
 {
-  const soc = [{ title: 'SOC Analyst - Springfield, FL', snippet: '', url: 'https://jobs.example.com/1' }, { title: 'Analyst jobs in Springfield', snippet: '', url: 'https://jobs.example.com/2' }, { title: 'Springfield weather', snippet: '', url: 'https://wx.example.com/3' }];
+  const soc = [{ title: 'SOC Analyst - Springfield, TN', snippet: '', url: 'https://jobs.example.com/1' }, { title: 'Analyst jobs in Springfield', snippet: '', url: 'https://jobs.example.com/2' }, { title: 'Springfield weather', snippet: '', url: 'https://wx.example.com/3' }];
   const kept = relevant('SOC analyst Springfield', soc).map((r) => r.url.slice(-1));
   check('a 3-letter word counts: two-word matches stay, the one-word match goes, best first', kept.join() === '1,2', kept.join());
 }
@@ -199,9 +199,9 @@ check('relevance: filler with none of the words is nothing, one real match stays
   check('skip search: the front page, another address, or after typing on the site is fine', skipsSiteSearch('https://www.etsy.com/', etsy) === '' && skipsSiteSearch('https://www.etsy.com/search?q=wallet+card', etsy) === ''
     && skipsSiteSearch('https://www.etsy.com/search?q=leather+wallet&page=2', etsy, new Set(['etsy.com'])) === '' && skipsSiteSearch('https://www.etsy.com/search?q=leather+wallet', 'Find me a leather wallet on etsy under $40') === '');
   // browse-r6's weather task: asked to use the site's box, it opened a coordinates address instead.
-  const weather = 'Open weather.gov in the browser, enter ZIP 32501 in its local forecast box, and tell me tonight\'s forecast low from the page, with the link.';
-  check('skip box: an address with a query on the site is refused, with what to type', /^Not run: .*https:\/\/forecast\.weather\.gov\/ with browser_open, type "32501"/.test(skipsSiteSearch('https://forecast.weather.gov/MapClick.php?textField1=30.356&textField2=-87.214', weather)), skipsSiteSearch('https://forecast.weather.gov/MapClick.php?textField1=30.356&textField2=-87.214', weather));
-  check('skip box: the front page, or after typing on the site, is fine', skipsSiteSearch('https://www.weather.gov/', weather) === '' && skipsSiteSearch('https://forecast.weather.gov/MapClick.php?lat=30.4&lon=-87.2', weather, new Set(['weather.gov'])) === '');
+  const weather = 'Open weather.gov in the browser, enter ZIP 37172 in its local forecast box, and tell me tonight\'s forecast low from the page, with the link.';
+  check('skip box: an address with a query on the site is refused, with what to type', /^Not run: .*https:\/\/forecast\.weather\.gov\/ with browser_open, type "37172"/.test(skipsSiteSearch('https://forecast.weather.gov/MapClick.php?textField1=36.514&textField2=-86.885', weather)), skipsSiteSearch('https://forecast.weather.gov/MapClick.php?textField1=36.514&textField2=-86.885', weather));
+  check('skip box: the front page, or after typing on the site, is fine', skipsSiteSearch('https://www.weather.gov/', weather) === '' && skipsSiteSearch('https://forecast.weather.gov/MapClick.php?lat=36.5&lon=-86.9', weather, new Set(['weather.gov'])) === '');
   // browse-hard-m1's towels (2026-11-06): "using each site's own search" with no "search for" words.
   const ownSearch = 'In the browser, find the price of a Bounty Select-A-Size paper towels pack on target.com and on walmart.com, using each site\'s own search. Give both prices with links to both products. Don\'t add anything to a cart.';
   check('skip search: "each site\'s own search" refuses a search address from memory, with the words to type', /^Not run: the user asked you to use target\.com's own search\. Open https:\/\/www\.target\.com\/ with browser_open, type "Bounty Select-A-Size paper towels"/.test(skipsSiteSearch('https://www.target.com/s?searchTerm=Bounty+Select-A-Size+paper+towels', ownSearch))
@@ -215,11 +215,11 @@ check('relevance: filler with none of the words is nothing, one real match stays
   check('blocks: the known search address itself, a product page, or a site with none still count', !wrongSearchAddress('https://www.target.com/s?searchTerm=paper+towels&sortBy=PriceLow', TARGET) && !wrongSearchAddress('https://www.target.com/p/make-a-size-paper-towels/-/A-79727134', TARGET) && !wrongSearchAddress('https://www.target.com/search?searchTerm=x', null));
   // goal-3's weekly-ad answers for Walmart milk (lines of the real output): Walmart wasn't in them.
   const { groceryStoreNote } = await import('../server/tools.js');
-  const ads = 'Weekly-ad items matching "milk" near ZIP 32501 (11 found at 5 stores: Winn-Dixie, Family Dollar, Rouses Supermarkets, Costco , BJ\'s Wholesale Club), read 12:58 PM from the stores\' own digital ads (via Flipp). Running now first, then buy-one-get-one/free, then cheapest:\n- Winn-Dixie: Promised Land Milk — BUY ONE GET ONE FREE* (through Tue, Nov 3)\n- Family Dollar: Chestnut Hill Sweetened Condensed Milk — $1.50';
+  const ads = 'Weekly-ad items matching "milk" near ZIP 37172 (11 found at 5 stores: Winn-Dixie, Family Dollar, Rouses Supermarkets, Costco , BJ\'s Wholesale Club), read 12:58 PM from the stores\' own digital ads (via Flipp). Running now first, then buy-one-get-one/free, then cheapest:\n- Winn-Dixie: Promised Land Milk — BUY ONE GET ONE FREE* (through Tue, Nov 3)\n- Family Dollar: Chestnut Hill Sweetened Condensed Milk — $1.50';
   const note = groceryStoreNote(ads, 'walmart', 'milk');
   check('grocery: Walmart missing from the ads points to its own page price', /Not in this week's ads: walmart/.test(note) && /kind "product"/.test(note) && /stores "walmart"/.test(note));
   check('grocery: no note when the store is in the ads, or none was named', groceryStoreNote(ads, 'winn-dixie', 'milk') === '' && groceryStoreNote(ads, '', 'milk') === '');
-  check('grocery: "No weekly-ad items" for a named store gets the note too', /walmart/.test(groceryStoreNote('No weekly-ad items matching "1-gallon milk" near 32501 right now.', 'walmart', '1-gallon milk')));
+  check('grocery: "No weekly-ad items" for a named store gets the note too', /walmart/.test(groceryStoreNote('No weekly-ad items matching "1-gallon milk" near 37172 right now.', 'walmart', '1-gallon milk')));
 }
 
 // A 5-letter word matches by its start ("hotel" in Hotels.com), and a word every passage has counts less
@@ -227,15 +227,15 @@ check('relevance: filler with none of the words is nothing, one real match stays
 {
   const { strongMatches, bestPassages } = await import('../server/search.js');
   check('relevance: "hotel" matches "Hotels"', strongMatches('cheap hotel', [{ title: 'Hotels in Springfield', snippet: '', url: 'https://hotels.com/x' }]) === 1);
-  const text = ['Springfield news. Springfield weather in Springfield today, Springfield traffic and Springfield events.', 'The old lighthouse was built in 1859 near the naval air station.', 'Springfield Beach has white sand and a fishing pier.', 'Springfield Bay is crossed by a long bridge to Gulf Breeze.'].join('\n\n');
+  const text = ['Springfield news. Springfield weather in Springfield today, Springfield traffic and Springfield events.', 'The old lighthouse was built in 1859 near the naval air station.', 'Springfield Beach has white sand and a fishing pier.', 'Springfield Bay is crossed by a long bridge to Greenbrier.'].join('\n\n');
   check('passages: the rare word outranks a word every passage has', /lighthouse/.test(bestPassages(text, 'springfield lighthouse', { count: 1, size: 100 })[0]?.text || ''));
 }
 // Learned site addresses (sites.js fillTemplate): place names are encoded, airport codes and dates aren't,
 // and US dates come out as MM/DD/YYYY (planted bugs went unnoticed, mutate.mjs 2026-11-03).
 {
   const { fillTemplate } = await import('../server/sites.js');
-  const q = { from: 'PNS', to: 'DEN', where: 'New York', city: 'Denver, CO', d1: '2027-03-14', d2: '2027-03-17' };
-  check('template: where and city are encoded, codes and dates are not', fillTemplate('/s/{where}/{city}?f={from}&t={to}&a={d1}&b={d2}', q) === '/s/New%20York/Denver%2C%20CO?f=PNS&t=DEN&a=2027-03-14&b=2027-03-17');
+  const q = { from: 'BNA', to: 'DEN', where: 'New York', city: 'Denver, CO', d1: '2027-03-14', d2: '2027-03-17' };
+  check('template: where and city are encoded, codes and dates are not', fillTemplate('/s/{where}/{city}?f={from}&t={to}&a={d1}&b={d2}', q) === '/s/New%20York/Denver%2C%20CO?f=BNA&t=DEN&a=2027-03-14&b=2027-03-17');
   check('template: US dates, plain and encoded', fillTemplate('{d1us}|{d2usx}', q) === '03/14/2027|03%2F17%2F2027');
 }
 

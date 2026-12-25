@@ -25,7 +25,7 @@ await ctx.addInitScript(() => {
   const now = Date.now();
   const agent = { id: 'a1', name: 'Travel agent', model: 'cloud:chatgpt/gpt-6.2-sol', role: 'general', status: 'running', workspace: 'C:\\ws', createdAt: now, updatedAt: now, plan: [], files: [], events: [
     { id: 'e1', ts: now - 300000, type: 'user', content: 'Find me travel deals in northern california' },
-    { id: 'e2', ts: now - 200000, type: 'assistant', content: 'From PNS to SFO: $354 round trip.' },
+    { id: 'e2', ts: now - 200000, type: 'assistant', content: 'From BNA to SFO: $354 round trip.' },
     { id: 'e3', ts: now - 151000, type: 'user', content: 'now look at october' },
     { id: 'e4', ts: now - 30000, type: 'tool', name: 'travel_agent', status: 'running', args: {} },
   ] };
@@ -38,7 +38,7 @@ await ctx.addInitScript(() => {
       if (m.type === 'tool_typical') setTimeout(() => this._recv({ type: 'tool_typical', typical: { travel_agent: 249 } }), 10);
       if (m.type === 'whats_new' && m.since === 'aaaaaaa') setTimeout(() => this._recv({ type: 'whats_new', head: 'bbbbbbb', commits: [{ hash: 'bbbbbbb', date: '2026-11-20', subject: 'Model pickers say where each model runs' }, { hash: 'ccccccc', date: '2026-11-20', subject: 'Cloud errors: busy providers are retried' }] }), 10);
       if (m.type === 'task_timeline') setTimeout(() => this._recv({ type: 'task_timeline', agentId: 'a1', eventId: m.eventId, breakdown: { total: 300, steps: 4, model: 'cloud:google/gemini-4-hydrogen', parts: [{ label: 'Tool: travel_agent', secs: 200 }], cost: { usd: 0.675, inTokens: 400000, outTokens: 10000, estimated: false, text: '$0.68' }, thinking: { steps: 2, reported: 2, reasoning: 3200, levels: { high: { steps: 2, reasoning: 3200 } } } } }), 10);
-      if (m.type === 'compare_run') setTimeout(() => this._recv({ type: 'compare_ready', pairId: 'b1', request: 'Find me travel deals in northern california', a: { model: 'cloud:chatgpt/gpt-6.2-sol', answer: 'From PNS to SFO: $354 round trip.', seconds: 1068, cost: 'included in your ChatGPT plan' }, b: { model: 'cloud:google/gemini-4-hydrogen', answer: 'From PNS to OAK: $298 round trip.', seconds: 412, cost: '$0.31' } }), 10);
+      if (m.type === 'compare_run') setTimeout(() => this._recv({ type: 'compare_ready', pairId: 'b1', request: 'Find me travel deals in northern california', a: { model: 'cloud:chatgpt/gpt-6.2-sol', answer: 'From BNA to SFO: $354 round trip.', seconds: 1068, cost: 'included in your ChatGPT plan' }, b: { model: 'cloud:google/gemini-4-hydrogen', answer: 'From BNA to OAK: $298 round trip.', seconds: 412, cost: '$0.31' } }), 10);
       if (m.type === 'cloud_status') setTimeout(() => this._recv({ type: 'cloud_status', enabled: true, providers: [], presets: [], chatgpt: { signedIn: true, planEnabled: true, models: [], consent: { granted: true } }, prices: { 'cloud:google/gemini-4-hydrogen': { in: 1.5, out: 7.5 } }, spend: 5.25, cap: 20, pricedModels: [{ name: 'cloud:google/gemini-4-hydrogen', findable: true }, { name: 'cloud:openrouter/x/y', findable: false }] }), 10);
     }
     close() {}

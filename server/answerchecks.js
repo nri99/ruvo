@@ -361,7 +361,7 @@ export function noBetterFindings(missing, answer = '') {
   return SAYS_NONE_CHEAPER.test(String(answer)) ? missing.filter((m) => NOT_BEATEN.test(m)) : [];
 }
 // An "assumption" the user's memory notes already answer (2026-11-23): the review called "assumes the couple lives in
-// Springfield ZIP 32401, but the request gives no location" unsupported, though the ZIP was in the owner's memory, which
+// Springfield ZIP 37172, but the request gives no location" unsupported, though the ZIP was in the owner's memory, which
 // the reviewer doesn't see. Such a finding is dropped only when a place, number or name it names is in the memory.
 const ASSUMES = /\bassum|\b(?:request|user|question)\s+(?:gives|gave|provides?|states?|mentions?|says)\s+no(?:thing)?\b|\bnot (?:given|stated|provided|mentioned|specified) (?:in|by) the (?:request|user)\b/i;
 const NOT_FACT = /^(?:The|This|That|It|Its|Request|User|Answer|Unsupported|Find|Identify|Provide|Give|If|For|Both|Each)$/;
@@ -586,7 +586,7 @@ export function dropUnreadYears(answer, evidence, request = '') {
   return String(answer || '').replace(/\b(((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?),?\s+(20\d\d)\b/gi, (m, date, mon, day, year) => (known.has(year) || !new RegExp(`\\b${mon}[a-z]*\\.?\\s+0?${day}\\b`, 'i').test(src) ? m : date));
 }
 // Asked for an answer "in this form: <station> — <address> — $<price>/gal — <link>", a line of the
-// answer keeps the form's own text between the placeholders: goal-4 wrote "Circle K - 1905 E Olive Rd
+// answer keeps the form's own text between the placeholders: goal-4 wrote "Circle K - 1905 E Walnut Rd
 // - ..." with hyphens for the dashes asked for (2026-10-31). Lines quoted in a request about the reply
 // count too ('Reply in exactly two lines: "High: <n>°F (<link>)" and "Sunrise: <time> (<link>)"', 'a last
 // line "Cheapest: <store>"': goal-5 answered both in paragraphs). Returns the first form no line fits.

@@ -75,8 +75,8 @@ const stub = {
       el('No Link Place', { tourism: 'attraction' }),
       el('Weekday Gallery', { tourism: 'gallery', website: 'https://gallery.example/', opening_hours: 'Mo-Fr 10:00-17:00', wikidata: 'Q4' })]),
 };
-const out = await dayTrip({ from: 'Springfield, FL', to: 'New Orleans, LA', date: 'Saturday' }, { ...stub, today: new Date(2026, 10, 6) });
-check('tool: the drive and the leaving time', /Driving: 201 miles, about 3 h 43 min each way/.test(out) && /1\. 8:00 AM: leave Springfield, FL; arrive about 11:45 AM\./.test(out), out);
+const out = await dayTrip({ from: 'Springfield, TN', to: 'New Orleans, LA', date: 'Saturday' }, { ...stub, today: new Date(2026, 10, 6) });
+check('tool: the drive and the leaving time', /Driving: 201 miles, about 3 h 43 min each way/.test(out) && /1\. 8:00 AM: leave Springfield, TN; arrive about 11:45 AM\./.test(out), out);
 check('tool: lunch and 3 sights, each with its Saturday hours and own link', /Lunch at Napoleon House \(restaurant, creole\)\. Saturday hours: 11:00 AM - 10:00 PM \(listed as "Mo-Su 11:00-22:00"\)\. https:\/\/www\.napoleonhouse\.com\//.test(out)
   && /The National WWII Museum \(museum\), 945 Magazine Street\. Saturday hours: 9:00 AM - 5:00 PM/.test(out) && out.includes('https://en.wikipedia.org/wiki/Jackson_Square_(New_Orleans)'), out);
 check('tool: no place without a link, none closed that day', !/No Link Place|Weekday Gallery/.test(out), out);
@@ -84,9 +84,9 @@ check('tool: the drive home and the note to call the times planned', /drive home
 check('tool: no "to" is an error that says what to give', await dayTrip({}).then(() => false, (e) => /Give to/.test(e.message)));
 // Leaving at another time: "9:30 AM" and "1 PM".
 {
-  const late = await dayTrip({ from: 'Springfield, FL', to: 'New Orleans, LA', date: 'Saturday', start: '9:30 AM' }, { ...stub, today: new Date(2026, 10, 6) });
-  const pm = await dayTrip({ from: 'Springfield, FL', to: 'New Orleans, LA', date: 'Saturday', start: '1 PM', stops: 1 }, { ...stub, today: new Date(2026, 10, 6) });
-  check('tool: the leaving time given is used', /1\. 9:30 AM: leave Springfield, FL; arrive about 1:15 PM/.test(late) && /1\. 1:00 PM: leave/.test(pm), `${late.split('\n')[2]} / ${pm.split('\n')[2]}`);
+  const late = await dayTrip({ from: 'Springfield, TN', to: 'New Orleans, LA', date: 'Saturday', start: '9:30 AM' }, { ...stub, today: new Date(2026, 10, 6) });
+  const pm = await dayTrip({ from: 'Springfield, TN', to: 'New Orleans, LA', date: 'Saturday', start: '1 PM', stops: 1 }, { ...stub, today: new Date(2026, 10, 6) });
+  check('tool: the leaving time given is used', /1\. 9:30 AM: leave Springfield, TN; arrive about 1:15 PM/.test(late) && /1\. 1:00 PM: leave/.test(pm), `${late.split('\n')[2]} / ${pm.split('\n')[2]}`);
 }
 // What the user likes moves a matching place up (jazz over a better-known museum).
 {
@@ -100,7 +100,7 @@ check('tool: no "to" is an error that says what to give', await dayTrip({}).then
 // All Overpass servers busy: the map's name index fills in, for the sights and the lunch spot.
 {
   const asked = [];
-  const out3 = await dayTrip({ from: 'Springfield, FL', to: 'New Orleans, LA', date: 'Saturday', stops: 1 }, {
+  const out3 = await dayTrip({ from: 'Springfield, TN', to: 'New Orleans, LA', date: 'Saturday', stops: 1 }, {
     ...stub, today: new Date(2026, 10, 6), overpass: async () => null,
     nominatim: async (words) => { asked.push(words.join('/')); return /restaurant/.test(words.join()) ? [el('Name Index Diner', { amenity: 'restaurant', website: 'https://diner.example/', opening_hours: 'Mo-Su 07:00-15:00' })] : [el('Name Index Museum', { tourism: 'museum', website: 'https://nim.example/', opening_hours: 'Mo-Su 09:00-17:00' })]; },
   });

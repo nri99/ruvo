@@ -16,7 +16,7 @@ export const SITES = [
   ['opentable.com', 'https://www.opentable.com/s?term=italian&metroId=4'],
   ['indeed.com', 'https://www.indeed.com/jobs?q=it+support&l=Remote'],
   ['booking.com', 'https://www.booking.com/searchresults.html?ss=Denver&checkin=2026-12-08&checkout=2026-12-11&group_adults=1&no_rooms=1'],
-  ['yelp.com', 'https://www.yelp.com/search?find_desc=Plumbers&find_loc=Springfield%2C+FL'],
+  ['yelp.com', 'https://www.yelp.com/search?find_desc=Plumbers&find_loc=Springfield%2C+TN'],
   ['usaa.com', 'https://www.usaa.com/'],
   ['nhtsa.gov', 'https://www.nhtsa.gov/vehicle/2018/HONDA/CIVIC/4%252520DR/FWD'],
   ['airportrentalcars.com', 'https://www.airportrentalcars.com/'],

@@ -27,7 +27,7 @@ for (const [label, opts] of [['phone', devices['iPhone 13']], ['desktop', { view
     const long = 'https://www.example.com/a/very/long/link/that/should/wrap/instead/of/pushing/the/page/sideways/' + 'x'.repeat(120);
     const agent = { id: 'a1', name: 'Travel agent with a fairly long name', model: 'auto:best', role: 'general', status: 'idle', workspace: 'C:\\Users\\you\\dev\\agent-studio\\workspaces\\travel-agent-with-a-long-folder-name', createdAt: now, updatedAt: now, plan: [{ step: 'Search flights', status: 'done' }], files: [], events: [
       { id: 'e1', ts: now - 9000, type: 'user', content: `Find deals ${long}` },
-      { id: 'e2', ts: now - 8000, type: 'tool', name: 'deal_search', status: 'done', args: { from: 'PNS', to: 'SFO' }, result: `Flights ${long}` },
+      { id: 'e2', ts: now - 8000, type: 'tool', name: 'deal_search', status: 'done', args: { from: 'BNA', to: 'SFO' }, result: `Flights ${long}` },
       { id: 'e3', ts: now - 7000, type: 'notice', content: 'Fact check: 1 value sent back', details: long },
       { id: 'e4', ts: now - 6000, type: 'assistant', content: `Here: ${long}`, stats: { model: 'cloud:chatgpt/gpt-6.2-sol', outputTokens: 50, tokensPerSec: 40 }, memoryUsed: [{ text: `A memory line ${long}`, note: 'About me' }] },
       { id: 'e5', ts: now - 5000, type: 'question', question: 'Which date?', options: ['Dec 4', 'Dec 11'] },

@@ -22,7 +22,7 @@ check('a newsletter "job" email is a promotion', g({ from: 'Indeed', address: 'a
 check('a delivery is a delivery', g({ from: 'Amazon', address: 'shipment-tracking@amazon.com', subject: 'Your package was delivered' }) === 'delivery');
 check('a renewal deadline from a real sender is a deadline', g({ from: 'SCHOOL Registrar', address: 'registrar@school.edu', subject: 'Action required: register by Nov 1' }) === 'deadline');
 check('a company\'s sending subdomain is not a person', g({ from: 'Taco Bell', address: 'bell@email.tacobell.com', subject: 'A new menu item' }) === 'other');
-check('a text forwarded by Google Voice is from a person', g({ from: '(850) 555-0101', address: '18505550101.1@txt.voice.google.com', subject: 'New text message from (850) 555-0101' }) === 'people');
+check('a text forwarded by Google Voice is from a person', g({ from: '(615) 555-0101', address: '16155550101.1@txt.voice.google.com', subject: 'New text message from (615) 555-0101' }) === 'people');
 check('the user\'s own mail is left out', g({ from: 'Alex', address: 'you@example.com', subject: 'Re: hello?' }) === 'mine');
 
 const out = formatTriage([

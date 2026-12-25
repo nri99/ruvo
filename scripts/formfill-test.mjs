@@ -43,11 +43,11 @@ fs.writeFileSync(path.join(dir, 'form.html'), `<!doctype html><body><form>
 </form>
 <script>
 const ci = document.getElementById('ci'), opts = document.getElementById('opts');
-ci.addEventListener('input', () => { opts.innerHTML = ci.value ? '<li role="option">Springfield, Florida, United States</li><li role="option">Springfield Beach, Florida, United States</li>' : ''; });
+ci.addEventListener('input', () => { opts.innerHTML = ci.value ? '<li role="option">Springfield, Tennessee, United States</li><li role="option">Springfield Beach, Tennessee, United States</li>' : ''; });
 opts.addEventListener('click', (e) => { ci.value = e.target.textContent; ci.dataset.picked = '1'; opts.innerHTML = ''; });
 </script></body>`);
 
-const profile = { school: 'Springfield State University', location: 'Springfield, FL', first_name: 'Alex', last_name: 'Doe', email: 'you@example.com', phone: '555-555-0123', country: 'United States', city: 'Springfield, Florida, United States', linkedin: 'https://linkedin.com/in/test-profile', current_company: 'Acme Credit Union', heard_about: 'Job board', resume_file: 'resume.docx', cover_letter_file: 'cover.docx' };
+const profile = { school: 'Springfield State University', location: 'Springfield, TN', first_name: 'Alex', last_name: 'Doe', email: 'you@example.com', phone: '555-555-0123', country: 'United States', city: 'Springfield, Tennessee, United States', linkedin: 'https://linkedin.com/in/test-profile', current_company: 'Acme Credit Union', heard_about: 'Job board', resume_file: 'resume.docx', cover_letter_file: 'cover.docx' };
 const browser = await chromium.launch();
 const page = await browser.newPage();
 await page.goto(`file:///${path.join(dir, 'form.html').replace(/\\/g, '/')}`);
@@ -80,7 +80,7 @@ check('resume attached', (await page.locator('#rs').evaluate((e) => e.files[0]?.
 check('cover letter attached', (await page.locator('#cl').evaluate((e) => e.files[0]?.name)) === 'cover.docx');
 check('Aerwave-style boxes: nothing extra once both files are attached', (await page.locator('#up1').evaluate((e) => e.files.length)) === 0 && (await page.locator('#up2').evaluate((e) => e.files.length)) === 0);
 check('"work for a Jenzabar client/institution?" NOT filled with the school', (await val('#cli')) === '');
-check('location', (await val('#loc')) === 'Springfield, FL');
+check('location', (await val('#loc')) === 'Springfield, TN');
 check('"referred by an employee" NOT filled', (await val('#ref')) === '');
 check('field inside a frame filled', (await page.frames()[1].locator('#q1').inputValue()) === 'Job board');
 check('report lists the unanswered required questions', /previously worked for Jenzabar\? \*.*\(required\)/s.test(report) && /authorized to work/i.test(report));
@@ -218,7 +218,7 @@ check('covered list: the option is still picked', (await page.locator('#g').getA
 // 5. Breezy's repeated work-history rows get the employer once; a plain City box gets the city only.
 await page.setContent(`<label for="c1">Company</label><input id="c1"><label for="c2">Company</label><input id="c2"><label for="c3">Company</label><input id="c3">
 <label for="city">City *</label><input id="city"><label for="st">State</label><input id="st">`);
-await fillForm(page, { profile: { current_company: 'Acme Credit Union', city: 'Springfield, Florida, United States' } });
+await fillForm(page, { profile: { current_company: 'Acme Credit Union', city: 'Springfield, Tennessee, United States' } });
 check('employer in the first row only', (await val('#c1')) === 'Acme Credit Union' && (await val('#c2')) === '' && (await val('#c3')) === '');
 check('plain City box: "Springfield"', (await val('#city')) === 'Springfield');
 
@@ -252,8 +252,8 @@ if (saved.answers) {
   check('a /regex/ answer matches without caring about case', (await p2.locator('#sp').inputValue()) === 'No');
   const cut = await fillForm(p2, { profile: { city: 'Springfield' } });
   check('a field that cut what was typed is reported', /City: typed "Springfield" but the field shows "Sprin"/.test(cut), cut.slice(0, 160));
-  const phone = await fillForm(p2, { profile: { phone: '850-555-0142' } });
-  check('a phone the site reformats counts as filled', /Phone: 850-555-0142/.test(phone) && !/Needs checking/.test(phone), phone.slice(0, 160));
+  const phone = await fillForm(p2, { profile: { phone: '615-555-0142' } });
+  check('a phone the site reformats counts as filled', /Phone: 615-555-0142/.test(phone) && !/Needs checking/.test(phone), phone.slice(0, 160));
   await p2.setContent(`<form><label for="sa">Desired salary</label><input id="sa" maxlength="3">
 <label><input type="checkbox" id="tx" checked>Text me about openings</label>
 <label><input type="checkbox" id="ag">I agree to the privacy notice</label></form>`);
@@ -350,7 +350,7 @@ if (saved.answers) {
   check('yes/no: "Yes" to a shift question nobody answered isn\'t the user\'s', !backedAnswer('SHIFT', 'Yes', saved, 'Find one remote SOC job and fill it in') && !backedAnswer('Please confirm you are able to work this shift: 9:30AM - 6:30PM PHT', 'Yes', saved, 'apply for me'));
   check('yes/no: a saved answer\'s question with its own answer is', backedAnswer('Are you authorized to work in the US?', 'Yes', saved) && backedAnswer('/sponsor|visa/', 'No', saved));
   check('yes/no: the opposite of the saved answer isn\'t', !backedAnswer('Will you require sponsorship?', 'Yes', saved));
-  check('yes/no: the user naming the subject in chat is enough; other answers are checked elsewhere', backedAnswer('Can you work night shifts?', 'Yes', saved, 'I can work night shifts, yes') && backedAnswer('Current location', 'Springfield, FL', saved));
+  check('yes/no: the user naming the subject in chat is enough; other answers are checked elsewhere', backedAnswer('Can you work night shifts?', 'Yes', saved, 'I can work night shifts, yes') && backedAnswer('Current location', 'Springfield, TN', saved));
 }
 
 // Questions in fieldsets, as many ATS forms write them: a radio group whose question is the legend

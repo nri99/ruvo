@@ -403,7 +403,7 @@ const namesOwner=(claim,fact)=>{const line=words(claim.header||'');return ownerW
 // owner, so right values straight from a tool's own line were sent back. A label whose words all stand in the part of the
 // source line that holds the value names a field; so does a source label right beside the value in the answer. Only that part
 // counts: in "Budget $27 a day, Dollar $30 a day" the label Dollar still doesn't get Budget's $27.
-// "Springfield, FL" asked, "Weather for Springfield, Missouri" read: the same town name, another state.
+// "Springfield, TN" asked, "Weather for Springfield, Missouri" read: the same town name, another state.
 const stateIn=s=>{const t=String(s||'').match(/,\s*([A-Z]{2}|[A-Z][a-z]+(?: [A-Z][a-z]+)?)\b/)?.[1]||'';return STATES[t]||Object.values(STATES).find(x=>x===t)||'';};
 const otherState=(a,b)=>!!a.asked&&!!stateIn(b.subject)&&stateIn(b.subject)!==a.asked;
 const partWith=(text,raw)=>{const n=String(raw).match(/\d[\d,.]*/)?.[0]||String(raw);return String(text||'').split(/[;|]|,(?!\d)|\s(?:and|vs\.?|versus|than|but|while)\s/i).find(p=>p.includes(n))||'';};
@@ -529,7 +529,7 @@ export function elapsedTimeIssues(answer,request='') {
         if(times.length!==2||times.some(t=>!t))continue;
         if(times.some(t=>t.role==='departure')&&times.some(t=>t.role==='arrival')&&/flight/i.test(line+' '+request))continue;
         // Travel times are local clocks in two time zones (2026-11-23: "Leaves 7:00 AM ... arrives 12:18 PM (1 stop in Houston,
-        // 7 hr 18 min)" on PNS to SFO was "corrected" to 5.3 hr): abstain on a flight's own leave and arrive times, or a line
+        // 7 hr 18 min)" on BNA to SFO was "corrected" to 5.3 hr): abstain on a flight's own leave and arrive times, or a line
         // with stops or a route. A pickup "30 minutes after landing" stays checked (same place, same clock).
         if((/\b(?:leaves?|departs?|departure|takes? off)\b/i.test(line)&&/\b(?:arrives?|arrival|lands?)\b/i.test(line))||/\b(?:\d+\s+stops?|stops? in|nonstop|non-stop|layovers?)\b|\b[A-Z]{3}\s*(?:→|->)\s*[A-Z]{3}\b/i.test(line))continue;
         if(/\b(?:time ?zones?|timezone|UTC[+-]|GMT[+-]|[ECMP][SD]T)\b/i.test(line+' '+request))continue;

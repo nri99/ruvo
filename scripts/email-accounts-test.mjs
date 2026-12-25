@@ -62,7 +62,7 @@ if (process.argv.includes('--live')) {
   const { useMailClient, searchEmail, newInboxMessages } = await import('../server/email.js');
   fs.writeFileSync(file, JSON.stringify({ accounts: [{ address: 'one@example.com', password: 'x', imap: 'imap.example.com' }, { address: 'two@example.edu', password: 'y', imap: 'imap.example.edu' }] }));
   const mail = {
-    'one@example.com': [{ uid: 10, date: '2026-10-29T15:00:00Z', from: [{ name: 'Gulf Power', address: 'bills@example.com' }], subject: 'Your bill is ready', seen: true, attach: 1 }],
+    'one@example.com': [{ uid: 10, date: '2026-10-29T15:00:00Z', from: [{ name: 'City Power', address: 'bills@example.com' }], subject: 'Your bill is ready', seen: true, attach: 1 }],
     'two@example.edu': [{ uid: 7, date: '2026-10-30T09:00:00Z', from: [{ address: 'advisor@example.edu' }], subject: 'Spring schedule', seen: false, attach: 0 }],
   };
   const raw = (uid) => `From: Sam <sam@example.com>\r\nTo: one@example.com\r\nSubject: Saturday ${uid}\r\nDate: Fri, 30 Oct 2026 10:00:00 +0000\r\n\r\nAre you free at 10?\r\n`;
@@ -78,7 +78,7 @@ if (process.argv.includes('--live')) {
     async fetchOne(uid) { return { source: Buffer.from(raw(uid)) }; },
   }));
   const found = await searchEmail('');
-  check('mail: both accounts are searched, newest first, ids naming their account', /\[2:7\][^\n]*Spring schedule[^\n]*UNREAD[^\n]*to two@example\.edu\n- \[1:10\][^\n]*Gulf Power <bills@example\.com>[^\n]*1 attachment/.test(found), found);
+  check('mail: both accounts are searched, newest first, ids naming their account', /\[2:7\][^\n]*Spring schedule[^\n]*UNREAD[^\n]*to two@example\.edu\n- \[1:10\][^\n]*City Power <bills@example\.com>[^\n]*1 attachment/.test(found), found);
   const one = await searchEmail('', 20, 'one@example.com');
   check('mail: one account named: only it', /1 message in one@example\.com/.test(one) && !/Spring/.test(one));
   const first = await newInboxMessages({ account: '1' });

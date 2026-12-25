@@ -59,26 +59,26 @@ check('and back down to 1 from its label', (await sp.textContent('#n')) === '1')
 // exactly the words typed is clicked; one that isn't is named, not clicked.
 const suggest = `<input id="q" role="combobox" aria-autocomplete="list"><ul id="list" role="listbox"></ul><p id="went"></p>
 <script>const q=document.getElementById('q'),list=document.getElementById('list');
-q.addEventListener('keyup',()=>{list.innerHTML='';if(q.value.length<3)return;['Escambia County, Florida','Escambia County, Alabama'].filter(s=>s.toLowerCase().startsWith(q.value.toLowerCase().slice(0,3))).forEach(s=>{const li=document.createElement('li');li.setAttribute('role','option');li.textContent=s;li.onclick=()=>{document.getElementById('went').textContent='went to '+s;};list.appendChild(li);});});</script>`;
+q.addEventListener('keyup',()=>{list.innerHTML='';if(q.value.length<3)return;['Robertson County, Tennessee','Robertson County, Alabama'].filter(s=>s.toLowerCase().startsWith(q.value.toLowerCase().slice(0,3))).forEach(s=>{const li=document.createElement('li');li.setAttribute('role','option');li.textContent=s;li.onclick=()=>{document.getElementById('went').textContent='went to '+s;};list.appendChild(li);});});</script>`;
 const ac = await browser.newPage();
 await ac.setContent(suggest);
-await ac.fill('#q', 'Escambia County, Florida');
-const acNote = await AgentBrowser.prototype.pickSuggestion.call(context({ page: ac }), ac.locator('#q'), 'Escambia County, Florida');
-check('suggest box: the suggestion that is the typed words is clicked (typed key by key after fill() brought none)', /Picked the box's suggestion "Escambia County, Florida"/.test(acNote) && (await ac.textContent('#went')) === 'went to Escambia County, Florida', acNote);
+await ac.fill('#q', 'Robertson County, Tennessee');
+const acNote = await AgentBrowser.prototype.pickSuggestion.call(context({ page: ac }), ac.locator('#q'), 'Robertson County, Tennessee');
+check('suggest box: the suggestion that is the typed words is clicked (typed key by key after fill() brought none)', /Picked the box's suggestion "Robertson County, Tennessee"/.test(acNote) && (await ac.textContent('#went')) === 'went to Robertson County, Tennessee', acNote);
 const ac2 = await browser.newPage(); // a fresh page: setContent keeps the page's script globals
 await ac2.setContent(suggest);
-await ac2.fill('#q', 'Escambia');
-const acOther = await AgentBrowser.prototype.pickSuggestion.call(context({ page: ac2 }), ac2.locator('#q'), 'Escambia');
-check('suggest box: no exact suggestion: they are named, none clicked', /suggested "Escambia County, Florida", "Escambia County, Alabama"/.test(acOther) && (await ac2.textContent('#went')) === '', JSON.stringify([acOther, await ac2.textContent('#went')]));
+await ac2.fill('#q', 'Robertson');
+const acOther = await AgentBrowser.prototype.pickSuggestion.call(context({ page: ac2 }), ac2.locator('#q'), 'Robertson');
+check('suggest box: no exact suggestion: they are named, none clicked', /suggested "Robertson County, Tennessee", "Robertson County, Alabama"/.test(acOther) && (await ac2.textContent('#went')) === '', JSON.stringify([acOther, await ac2.textContent('#went')]));
 // census.gov's real box (browse-hard-8): jQuery UI's class, no ARIA, and on a busy machine its list
 // came up after 0.8 seconds.
 const ac3 = await browser.newPage();
 await ac3.setContent(`<input id="qf-search-box" class="ui-autocomplete-input" autocomplete="off"><ul class="ui-autocomplete"></ul><p id="went"></p>
 <script>const q=document.getElementById('qf-search-box'),ul=document.querySelector('ul');
-q.addEventListener('input',()=>{clearTimeout(window.t);window.t=setTimeout(()=>{ul.innerHTML='<li>Santa Rosa County, Florida</li>';ul.firstChild.onclick=()=>{document.getElementById('went').textContent='added';};},1500);});</script>`);
-await ac3.fill('#qf-search-box', 'Santa Rosa County, Florida');
-const late = await AgentBrowser.prototype.pickSuggestion.call(context({ page: ac3 }), ac3.locator('#qf-search-box'), 'Santa Rosa County, Florida');
-check('suggest box: a jQuery UI box\'s list that comes up late is still picked', /Picked the box's suggestion "Santa Rosa County, Florida"/.test(late) && (await ac3.textContent('#went')) === 'added', late);
+q.addEventListener('input',()=>{clearTimeout(window.t);window.t=setTimeout(()=>{ul.innerHTML='<li>Sumner County, Tennessee</li>';ul.firstChild.onclick=()=>{document.getElementById('went').textContent='added';};},1500);});</script>`);
+await ac3.fill('#qf-search-box', 'Sumner County, Tennessee');
+const late = await AgentBrowser.prototype.pickSuggestion.call(context({ page: ac3 }), ac3.locator('#qf-search-box'), 'Sumner County, Tennessee');
+check('suggest box: a jQuery UI box\'s list that comes up late is still picked', /Picked the box's suggestion "Sumner County, Tennessee"/.test(late) && (await ac3.textContent('#went')) === 'added', late);
 await ac3.close();
 await ac.setContent('<input id="plain2">');
 check('a box with no suggestions: nothing', (await AgentBrowser.prototype.pickSuggestion.call(context({ page: ac }), ac.locator('#plain2'), 'pdf')) === '');
@@ -323,13 +323,13 @@ await app.setContent('<form><div class="g-recaptcha"></div><button type="submit"
 // step with "Execution context was destroyed" though it had worked (2026-11-01).
 {
   const page = await browser.newPage();
-  await page.setContent('<h1>7-Day Forecast for Springfield FL</h1><a href="#hourly">Hourly Weather Forecast</a>');
+  await page.setContent('<h1>7-Day Forecast for Springfield TN</h1><a href="#hourly">Hourly Weather Forecast</a>');
   let reads = 0;
   const moving = new Proxy(page, { get: (t, k) => (k === 'evaluate' ? (...a) => (++reads === 1 ? Promise.reject(new Error('page.evaluate: Execution context was destroyed, most likely because of a navigation')) : t.evaluate(...a)) : typeof t[k] === 'function' ? t[k].bind(t) : t[k]) });
   const b = new AgentBrowser({});
   Object.assign(b, { waitForUser: async () => {}, getPage: async () => moving, trackData: () => {}, screenshot: async () => {}, downloadsNote: async () => '' });
   const snap = await b.snapshot().catch((e) => `threw: ${e.message}`);
-  check('snapshot: a page mid-navigation is read again once loaded', reads === 2 && /Springfield FL/.test(snap) && /Hourly Weather Forecast/.test(snap), String(snap).slice(0, 200));
+  check('snapshot: a page mid-navigation is read again once loaded', reads === 2 && /Springfield TN/.test(snap) && /Hourly Weather Forecast/.test(snap), String(snap).slice(0, 200));
   let other = '';
   reads = 0;
   const broken = new Proxy(page, { get: (t, k) => (k === 'evaluate' ? () => { reads++; return Promise.reject(new Error('page.evaluate: TypeError: x is not a function')); } : typeof t[k] === 'function' ? t[k].bind(t) : t[k]) });

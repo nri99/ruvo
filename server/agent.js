@@ -594,7 +594,7 @@ export class Agent {
   // evidence list too, which history compaction doesn't shorten. Returns { note, notice }.
   // `told`: prices the agent was already sent back over (url|price), which aren't raised again; a new
   // one is. Once is not enough: the gym lesson's one send-back was about a "$5/month" listing, and the
-  // YMCA page it read later ($24.50/mo, Gulf Breeze only) went unchecked (2026-10-22).
+  // YMCA page it read later ($24.50/mo, Greenbrier only) went unchecked (2026-10-22).
   // A newer model on a page the agent read, when the user asked for the newest (see newerModel). Returns
   // { note, notice } or null.
   newerModelIn(content, from = 0) {
@@ -2179,7 +2179,7 @@ export class Agent {
           }
           // The answer checks below are skipped after a wrap-up, but a lower price on a page already
           // read needs no tools to fix: the gym lesson's wrap-up answer gave the YMCA at $31.50/mo
-          // when its page also listed $24.50/mo (Gulf Breeze only), 2026-10-22. One text-only revision.
+          // when its page also listed $24.50/mo (Greenbrier only), 2026-10-22. One text-only revision.
           const missed = cheaperNudges < 2 && content.trim() && !abort.signal.aborted ? this.missedCheaperIn(content, turnStart(), cheaperTold) : null;
           if (missed) {
             cheaperNudges++;

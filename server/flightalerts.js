@@ -2,7 +2,7 @@
 // 2026-11-17: asked about their tracked flights, an agent read the alerts one by one for 25 minutes (timed out), took
 // one tracked Delta flight's $953 as the trip's price, called it "$953/person" and claimed $605 in savings. Each alert
 // mixes two prices: a SEARCH's cheapest fare ("Springfield to Albuquerque · 1 adult · $393") and a specific TRACKED FLIGHT
-// listed under it ("Delta · 1 stop · PNS–ABQ · $953"). This keeps them apart, with each one's price history, and says
+// listed under it ("Delta · 1 stop · BNA–ABQ · $953"). This keeps them apart, with each one's price history, and says
 // the price is for the search's travelers (the email doesn't say per person). No model; nothing is acted on.
 
 const MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };

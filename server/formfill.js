@@ -351,7 +351,7 @@ export async function fillForm(page, { profile = {}, answers = [] } = {}, resolv
         if (key && usedLabels.has(`${key}|${norm(f.label)}`)) key = null;
         if (key) usedLabels.add(`${key}|${norm(f.label)}`);
         let value = ans ? String(ans.answer).split('||')[0].trim() : key ? String(profile[key]) : null;
-        // A plain City box (with its own State field) gets "Springfield", not "Springfield, Florida, United States".
+        // A plain City box (with its own State field) gets "Springfield", not "Springfield, Tennessee, United States".
         if (key === 'city' && !f.combo && f.kind === 'text') value = value.split(',')[0].trim();
         if (value == null) {
           // A required dropdown nothing answers: its choices are read (never picked), so the user can be

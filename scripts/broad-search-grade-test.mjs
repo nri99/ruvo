@@ -7,7 +7,7 @@ let failed = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ` ${info}`}`); if (!ok) failed++; };
 const lesson = LESSON_TASKS.find((t) => t.id === 'l7-anywhere');
 const answer = '1. Oklahoma City (OKC): flight $96 + hotel $72 = $168\n2. Phoenix (PHX): flight $96 + hotel $82 = $178\n3. Las Vegas (LAS): flight $270 + hotel $71 = $341';
-const run = (flights) => ({ answer, seconds: 280, toolCalls: flights.map((args) => ({ name: 'deal_search', args: { kind: 'flight', from: 'PNS', travelers: 1, ...args }, result: '' })) });
+const run = (flights) => ({ answer, seconds: 280, toolCalls: flights.map((args) => ({ name: 'deal_search', args: { kind: 'flight', from: 'BNA', travelers: 1, ...args }, result: '' })) });
 const grade = async (flights) => lesson.grade(null, run(flights));
 
 const sweep = await grade([{ to: 'LAS,PHX,DEN,OKC,ABQ', depart: '2027-03-01..2027-03-31', nights: 2 }]);

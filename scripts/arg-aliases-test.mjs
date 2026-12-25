@@ -11,7 +11,7 @@ const schema = (props, required = []) => ({ function: { parameters: { type: 'obj
 const s = (t = 'string') => ({ type: t });
 
 check('q -> query', normalizeArgs(schema({ query: s() }, ['query']), { q: 'pizza' }).args.query === 'pizza');
-check('city -> location', normalizeArgs(schema({ location: s(), days: s('number') }, ['location']), { city: 'Springfield, FL' }).args.location === 'Springfield, FL');
+check('city -> location', normalizeArgs(schema({ location: s(), days: s('number') }, ['location']), { city: 'Springfield, TN' }).args.location === 'Springfield, TN');
 const dir = normalizeArgs(schema({ from: s(), to: s() }, ['from', 'to']), { start: 'Springfield', end: 'Mobile' }).args;
 check('start/end -> from/to', dir.from === 'Springfield' && dir.to === 'Mobile' && !('start' in dir), JSON.stringify(dir));
 check('an alias that is itself a parameter is left alone (dates has from and start)', normalizeArgs(schema({ from: s(), start: s() }), { start: '2026-11-19' }).args.from === undefined);

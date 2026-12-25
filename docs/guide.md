@@ -361,8 +361,8 @@ multi-hop research and action-item extraction. Every grader was checked against 
 answer. Results are saved in `data/eval/`. Agents that fail are kept for inspection.
 
 `--set real` runs 8 tasks taken word for word from your own sessions (household budget workbook, PC
-health check, USAA joint account, adding a spouse to State Farm, ABQ car rental, PNS-ABQ flights, AI
-model rumors, travel deals). Office and PC tasks are graded exactly against the files written; web
+health check, a joint bank account, a change to a car policy, a rental car, flights, AI model rumors,
+travel deals). Office and PC tasks are graded exactly against the files written; web
 tasks are graded on what a good answer must contain (prices, sources, required facts), since live
 results change.
 

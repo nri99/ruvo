@@ -36,10 +36,10 @@ try {
  // 2026-11-12: the date after a time is its date ("departs at 8:40 AM on Monday, January 26"), not the earlier one.
  const trip='My flight lands in Albuquerque at 4:20 PM on Friday, January 23, 2027, and my return flight departs at 8:40 AM on Monday, January 26. I\'ll pick up a rental car 30 minutes after landing and return it 2 hours before my departure.';
  check('a time followed by its date: "6:40 AM (2 hours before departure)" is not called 70 hours',elapsedTimeIssues('- Drop off: Tuesday, January 26, 2027 at 6:40 AM (2 hours before departure)',trip).length===0);
- // 2026-11-23: a flight's local leave/arrive clocks are in two time zones (PNS 7:00 AM Central to SFO 12:18 PM Pacific is
+ // 2026-11-23: a flight's local leave/arrive clocks are in two time zones (BNA 7:00 AM Central to SFO 12:18 PM Pacific is
  // 7 h 18 min, not 5.3 h): not "corrected".
  check('a flight\'s leave and arrive times across time zones are not "corrected"',elapsedTimeIssues('* **United:** Leaves 7:00 AM Wednesday, Sep 15, arrives 12:18 PM (1 stop in Houston, 7 hr 18 min duration; 0 carry-on bags included).','find cheaper options').length===0);
- check('a route line with two times isn\'t either',elapsedTimeIssues('PNS → SFO: 6:00 AM to 11:30 AM, 7 hours 30 minutes from start to end','cheaper').length===0);
+ check('a route line with two times isn\'t either',elapsedTimeIssues('BNA → SFO: 6:00 AM to 11:30 AM, 7 hours 30 minutes from start to end','cheaper').length===0);
  check('control: a wrong offset to that departure is still corrected (5:40 AM is 3 hours before)',elapsedTimeIssues('- Drop off: Tuesday, January 26, 2027 at 5:40 AM (2 hours before departure)',trip).some(c=>c.actual.includes('3 hours')));
  check('unique endpoints elsewhere in the answer are checked too',elapsedTimeIssues('Landing: 4:20 PM.\nPickup: 5:00 PM.\nPickup is 30 minutes after landing.').length===1);
  check('conflicting endpoints elsewhere in the answer stay ambiguous',!elapsedTimeIssues('Landing: 4:20 PM or 4:30 PM.\nPickup: 5:00 PM.\nPickup is 30 minutes after landing.').length);

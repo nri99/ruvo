@@ -1,5 +1,5 @@
 // Flight results (server/deals.js flightDeals) and the price history they keep (server/pricehistory.js),
-// in a scratch data folder, never the user's. The flights are the real PNS to DEN results of goal-1
+// in a scratch data folder, never the user's. The flights are the real BNA to DEN results of goal-1
 // (2026-10-31), written back in the aria-label form Google Flights gives them. Run: node scripts/flights-test.mjs
 import fs from 'node:fs';
 import os from 'node:os';
@@ -22,7 +22,7 @@ const items = [
   flight(357, 'Delta', '10:28 AM', '5:38 PM', '8 hr 10 min', '3 hr 32 min', 'Atlanta', 1),
 ];
 const browser = { extract: async () => ({ items, insight: 'Prices are currently high' }) };
-const args = { from: 'PNS', to: 'DEN', depart: '2027-01-23', return: '2027-01-26' };
+const args = { from: 'BNA', to: 'DEN', depart: '2027-01-23', return: '2027-01-26' };
 
 const one = await flightDeals(browser, { ...args, travelers: 1 });
 check('flights: each fare with its airline and times', /1\. \$357 round trip — United, 1 stop flight|1\. \$357 round trip — United/.test(one) && /leaves 6:46 AM/.test(one) && /arrives 11:37 AM/.test(one), one.split('\n')[4]);
@@ -34,13 +34,13 @@ const two = await flightDeals(browser, { ...args, travelers: 2 });
 check('flights: two travelers, each line shows the total for both', /for 2 travelers: \$714 total/.test(two));
 check('flights: two travelers, prices are said to be per person', /Prices are per person; totals for 2/.test(two));
 check('flights: a search that worked marks Google Flights as working', siteStatus('google-flights') === 'working');
-check('flights: nothing read, it says so and offers Kayak', /No flights could be read[\s\S]*kayak\.com\/flights\/PNS-DEN/.test(await flightDeals({ extract: async () => ({ items: [] }) }, args)));
+check('flights: nothing read, it says so and offers Kayak', /No flights could be read[\s\S]*kayak\.com\/flights\/BNA-DEN/.test(await flightDeals({ extract: async () => ({ items: [] }) }, args)));
 check('flights: one empty search alone doesn\'t mark it broken', siteStatus('google-flights') !== 'broken');
 await flightDeals({ extract: async () => ({ items: [] }) }, args);
 check('flights: two in a row do', siteStatus('google-flights') === 'broken');
 
 // Price history: the cheapest price per day, compared with earlier checks.
-const key = 'flight PNS-DEN 2027-01-23..2027-01-26';
+const key = 'flight BNA-DEN 2027-01-23..2027-01-26';
 const saved = JSON.parse(fs.readFileSync(path.join(dir, 'price-history.json'), 'utf8'));
 check('history: the search recorded its cheapest price for today', saved[key]?.length === 1 && saved[key][0].p === 357);
 recordPrice(key, 400, 'Google Flights');
@@ -49,7 +49,7 @@ recordPrice(key, 340, 'Google Flights');
 check('history: a lower price the same day does', JSON.parse(fs.readFileSync(path.join(dir, 'price-history.json'), 'utf8'))[key][0].p === 340);
 const all = JSON.parse(fs.readFileSync(path.join(dir, 'price-history.json'), 'utf8'));
 all[key].unshift({ d: '2026-10-20', p: 380, src: 'Google Flights' }, { d: '2026-10-25', p: 350, src: 'Google Flights' });
-all['flight PNS-DEN 2027-02-06..2027-02-09'] = [{ d: '2026-10-30', p: 290, src: 'Google Flights' }];
+all['flight BNA-DEN 2027-02-06..2027-02-09'] = [{ d: '2026-10-30', p: 290, src: 'Google Flights' }];
 fs.writeFileSync(path.join(dir, 'price-history.json'), JSON.stringify(all));
 const ctx = priceContext(key, 340);
 check('history: earlier checks give their range and how today compares', /Earlier checks of this same search \(2, 2026-10-20 to 2026-10-25\): \$350 to \$380\. Today's \$340 is the lowest so far \(\$10 below the earlier low\)/.test(ctx), ctx);
@@ -66,10 +66,10 @@ check('history: the app\'s own price history wasn\'t written', !fs.existsSync(ap
 const read = () => JSON.parse(fs.readFileSync(path.join(dir, 'price-history.json'), 'utf8'));
 recordPrice(key, 340, 'Kayak');
 check('history: the same low price later in the day keeps where it was first seen', read()[key].at(-1).src === 'Google Flights');
-check('history: a cheaper date at the same price as today isn\'t named', !/other dates/.test(priceContext('flight PNS-DEN 2027-02-06..2027-02-09', 290)) && !/other dates/.test(priceContext(key, 290)));
-const old = read(); old['flight PNS-ATL 2026-09-01'] = [{ d: '2026-08-20', p: 200, src: 'x' }]; fs.writeFileSync(path.join(dir, 'price-history.json'), JSON.stringify(old));
+check('history: a cheaper date at the same price as today isn\'t named', !/other dates/.test(priceContext('flight BNA-DEN 2027-02-06..2027-02-09', 290)) && !/other dates/.test(priceContext(key, 290)));
+const old = read(); old['flight BNA-ATL 2026-09-01'] = [{ d: '2026-08-20', p: 200, src: 'x' }]; fs.writeFileSync(path.join(dir, 'price-history.json'), JSON.stringify(old));
 recordPrice(key, 339, 'Google Flights');
-check('history: a search for a trip over a month past is dropped', !read()['flight PNS-ATL 2026-09-01'] && !!read()[key]);
+check('history: a search for a trip over a month past is dropped', !read()['flight BNA-ATL 2026-09-01'] && !!read()[key]);
 {
   const recentDate = new Date(Date.now() - 10 * 86400000).toISOString().slice(0, 10);
   const recentKey = `flight SEA-DEN ${recentDate}`;
@@ -97,9 +97,9 @@ check('history: a search for a trip over a month past is dropped', !read()['flig
   const { checked } = await import('../server/sitehealth.js');
   const fresh = path.join(dir, 'new-install', 'data');
   process.env.AGENT_STUDIO_DATA = fresh;
-  recordPrice('flight PNS-DEN 2027-03-06..2027-03-09', 312, 'Google Flights');
+  recordPrice('flight BNA-DEN 2027-03-06..2027-03-09', 312, 'Google Flights');
   checked('google-flights', true);
-  check('new data folder: price history and site health are written into it', JSON.parse(fs.readFileSync(path.join(fresh, 'price-history.json'), 'utf8'))['flight PNS-DEN 2027-03-06..2027-03-09']?.[0]?.p === 312 && JSON.parse(fs.readFileSync(path.join(fresh, 'site-health.json'), 'utf8'))['google-flights']?.ok === true);
+  check('new data folder: price history and site health are written into it', JSON.parse(fs.readFileSync(path.join(fresh, 'price-history.json'), 'utf8'))['flight BNA-DEN 2027-03-06..2027-03-09']?.[0]?.p === 312 && JSON.parse(fs.readFileSync(path.join(fresh, 'site-health.json'), 'utf8'))['google-flights']?.ok === true);
   const stale = path.join(dir, 'stale-health');
   fs.mkdirSync(stale, { recursive: true });
   fs.writeFileSync(path.join(stale, 'site-health.json'), JSON.stringify({

@@ -24,8 +24,8 @@ async function getJson(url) {
   return res.json();
 }
 
-// "City ST 12345" / "City ST" / "City, ST 12345" -> { name, qualifier, zip }. 2026-11-12: "Springfield FL
-// 32401" and "Springfield FL" were looked up as one name and failed ten times in a food-deals run.
+// "City ST 12345" / "City ST" / "City, ST 12345" -> { name, qualifier, zip }. 2026-11-12: "Springfield TN
+// 37172" and "Springfield TN" were looked up as one name and failed ten times in a food-deals run.
 export function parseLocation(location) {
   let text = String(location || '').trim();
   const zip = text.match(/\b(\d{5})(?:-\d{4})?\s*$/)?.[1] || null;
@@ -40,7 +40,7 @@ export function parseLocation(location) {
 }
 
 // The ZIP the user gave for the same city, when the agent left it out: asked for deals "near Springfield,
-// FL 32401", the agent searched places in "Springfield FL" and listed downtown restaurants (2026-11-12).
+// TN 37172", the agent searched places in "Springfield TN" and listed downtown restaurants (2026-11-12).
 export function withZip(location, request = '') {
   const { name, zip } = parseLocation(location);
   if (zip || !name) return location;
@@ -51,7 +51,7 @@ export function withZip(location, request = '') {
 const UA = { 'user-agent': 'AgentStudio/1.0 (local assistant)' };
 
 // A US ZIP code's center (OpenStreetMap; only the ZIP is sent), so distances count from the user's part
-// of town, not downtown: 32401 is 7 miles north of Springfield's center. null when it can't be read.
+// of town, not downtown: a ZIP's center can be 7 miles from the city's. null when it can't be read.
 const zipCenters = new Map(); // ZIP -> its center, for this run of Ruvo
 async function zipCenter(zip) {
   if (zipCenters.has(zip)) return zipCenters.get(zip);
@@ -79,8 +79,8 @@ export function milesBetween(a, b) {
   return 2 * 3958.8 * Math.asin(Math.sqrt(x));
 }
 
-// A ZIP that isn't in the city written with it. 2026-12-22 l19-cheap-gym: asked for gyms near ZIP 32401 (Panama City), the
-// agent put another city's name with the ZIP, was quietly given Panama City's gyms, and answered with
+// A ZIP that isn't in the city written with it. 2026-12-22 l19-cheap-gym: asked for gyms near ZIP 37172 (Springfield), the
+// agent put another city's name with the ZIP, was quietly given Springfield's gyms, and answered with
 // the other city's, 90 miles away. cities: every place of that name in the state given. Returns the warning, or ''.
 export function zipCityMismatch(name, center, cities) {
   if (!name || !center || !cities?.length) return '';
@@ -90,7 +90,7 @@ export function zipCityMismatch(name, center, cities) {
   return `WRONG CITY: ZIP ${center.zip} is ${real}, not ${name} (about ${Math.round(nearest)} miles away). This result is for ZIP ${center.zip}. If the user gave the ZIP, search for ${real} from now on, and leave out places in ${name}.`;
 }
 
-// "Springfield, FL" / "Springfield, Florida" / "Paris, France" / "Springfield FL 32401" -> the best matching place.
+// "Springfield, TN" / "Springfield, Tennessee" / "Paris, France" / "Springfield TN 37172" -> the best matching place.
 export async function findPlace(location) {
   const { name, qualifier, zip } = parseLocation(location);
   if (!name && !zip) throw new Error('Give location: a city, e.g. "Columbus, OH".');
@@ -105,13 +105,13 @@ export async function findPlace(location) {
       // The city's time zone only when the ZIP is in that city.
       return { ...z, timezone: mismatch ? undefined : (cities[0] || city?.results?.[0])?.timezone, ...(mismatch ? { mismatch } : {}) };
     }
-    if (!name) throw new Error(`ZIP code ${zip} could not be found. Give the city too, e.g. "Springfield, FL".`);
+    if (!name) throw new Error(`ZIP code ${zip} could not be found. Give the city too, e.g. "Springfield, TN".`);
   }
   const state = STATES[qualifier.toUpperCase()]?.toLowerCase() || qualifier;
   const j = await getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=10&language=en&format=json`);
   const match = (p) => !state || [p.admin1, p.country, p.country_code].some((x) => x && (x.toLowerCase() === state || x.toLowerCase().startsWith(state)));
   let places = j.results || [];
-  // The first ten are the biggest worldwide: "Springfield, FL" wasn't among them, and the user was told Missouri's weather
+  // The first ten are the biggest worldwide: "Springfield, TN" wasn't among them, and the user was told Missouri's weather
   // (2026-12-24). With a state or country given and no match, ask for the name with it.
   const usState = Object.values(STATES).find((s) => s.toLowerCase() === state);
   if (state && places.length && !places.some(match)) {
@@ -122,10 +122,10 @@ export async function findPlace(location) {
     // A town in another state is a wrong answer, not a near one. (Provinces like "ON" can't be compared, so those stay.)
     else if (usState) throw new Error(`No place called "${name}" was found in ${usState} (there is one in ${[...new Set(places.map((p) => p.admin1 || p.country).filter(Boolean))].slice(0, 3).join(', ')}). Check the state, or give the ZIP code or a larger city nearby.`);
   }
-  // A misspelled name ("Sprngfield FL" found nothing, 2026-11-19 tool tour): places starting with its first letters
+  // A misspelled name ("Sprngfield TN" found nothing, 2026-11-19 tool tour): places starting with its first letters
   // (in its state, when given), and the closest spelling within 2 letters.
   if (!places.length && name.length >= 5) {
-    // Four letters first ("Pens"): three ("Pen") brings too many places worldwide for Springfield to be among them.
+    // Four letters first ("Spri"): three ("Spr") brings too many places worldwide for Springfield to be among them.
     const lists = await Promise.all([4, 3].map((n) => getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name.slice(0, n))}&count=100&language=en&format=json`).catch(() => null)));
     const want = name.toLowerCase();
     const scored = lists.flatMap((l) => l?.results || []).filter(match).map((p) => ({ p, d: editDistance(want, String(p.name).toLowerCase()) })).filter((x) => x.d <= 2).sort((a, b) => a.d - b.d || (b.p.population || 0) - (a.p.population || 0));

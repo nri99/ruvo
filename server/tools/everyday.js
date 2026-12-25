@@ -116,7 +116,7 @@ export default function everydayTools(ctx) {
     places: {
       schema: fn('places', 'Find nearby places (dentist, pharmacy, urgent care, mechanic, grocery, gym, vet, gas, laundromat, coffee, a chain by name like "Walgreens") in a city, nearest first, with address, phone, website and opening hours from OpenStreetMap. Use before browsing maps sites; it has no ratings, so use web_search for reviews.', {
         what: { type: 'string', description: 'The kind of place or a business name' },
-        location: { type: 'string', description: 'City, with the ZIP code when known ("Springfield, FL 32401"): distances count from the ZIP\'s center. The user\'s home city from memory if they don\'t say.' },
+        location: { type: 'string', description: 'City, with the ZIP code when known ("Springfield, TN 37172"): distances count from the ZIP\'s center. The user\'s home city from memory if they don\'t say.' },
         radius_miles: { type: 'number', description: 'Search radius (default 5, max 25)' },
         limit: { type: 'number', description: 'How many results (default 10)' },
       }, ['what', 'location']),

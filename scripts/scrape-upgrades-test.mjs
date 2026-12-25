@@ -127,12 +127,12 @@ try {
         <h1>How Airline Mistake Fares Actually Happen</h1>
         <p>${'Airlines occasionally file erroneous base fares or forget fuel surcharges when updating ATPCO tariffs across international fare buckets. '.repeat(8)}</p>
         <h2>How to Spot Verified Drops Fast</h2>
-        <p>${'Checking direct airline RSS feeds and setting instant alerts for Gulf Coast hubs like PNS, VPS, and MSY gives travelers hours of lead time before fares get pulled. '.repeat(6)}</p>
+        <p>${'Checking direct airline RSS feeds and setting instant alerts for Riverside hubs like BNA, HSV, and MSY gives travelers hours of lead time before fares get pulled. '.repeat(6)}</p>
       </div>
       <div class="footer">Copyright 2026 All Rights Reserved Unsubscribe Preferences</div>
     </body></html>`;
     const clean = readabilityExtract(noisyArticle, 'https://blog.example/error-fares');
-    check('readabilityExtract uses linkedom + Readability and strips nav/footer chrome', clean.includes('ATPCO tariffs') && clean.includes('Gulf Coast hubs') && !clean.includes('Unsubscribe Preferences'));
+    check('readabilityExtract uses linkedom + Readability and strips nav/footer chrome', clean.includes('ATPCO tariffs') && clean.includes('Riverside hubs') && !clean.includes('Unsubscribe Preferences'));
   }
 
   // 2. Local HTTP server for Markdown negotiation, ETag/Last-Modified 304 caching, SSR plainFetch, impit 403 retry, and CDX archive

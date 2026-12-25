@@ -368,25 +368,25 @@ try {
 
     // Disagreement: ref=Phone, label=Color must refuse (not return null)
     let disagreeApp = '';
-    try { await tools.browser_type.approval({ ref: phoneRef, label: 'Color', text: '850-555-0100' }); } catch (e) { disagreeApp = e.message; }
+    try { await tools.browser_type.approval({ ref: phoneRef, label: 'Color', text: '615-555-0100' }); } catch (e) { disagreeApp = e.message; }
     check('fix8-1: approval refuses ref/label disagreement (Phone vs Color)', /disagree|mismatch|conflict|does not match/i.test(disagreeApp), disagreeApp);
 
     let disagreeRun = '';
-    try { await tools.browser_type.run({ ref: phoneRef, label: 'Color', text: '850-555-0100' }); } catch (e) { disagreeRun = e.message; }
+    try { await tools.browser_type.run({ ref: phoneRef, label: 'Color', text: '615-555-0100' }); } catch (e) { disagreeRun = e.message; }
     check('fix8-1: run refuses ref/label disagreement (Phone vs Color)', /disagree|mismatch|conflict|does not match/i.test(disagreeRun), disagreeRun);
 
     // Ref only
-    const refOnly = await tools.browser_type.approval({ ref: phoneRef, text: '850-555-0100' });
+    const refOnly = await tools.browser_type.approval({ ref: phoneRef, text: '615-555-0100' });
     check('fix8-1: ref-only Phone triggers approval', Boolean(refOnly), JSON.stringify(refOnly));
 
     // String ref
-    const strRef = await tools.browser_type.approval({ ref: String(phoneRef), text: '850-555-0100' });
+    const strRef = await tools.browser_type.approval({ ref: String(phoneRef), text: '615-555-0100' });
     check('fix8-1: string ref Phone triggers approval', Boolean(strRef), JSON.stringify(strRef));
 
     // Label only & partial label
-    const lblOnly = await tools.browser_type.approval({ label: 'Phone', text: '850-555-0100' });
+    const lblOnly = await tools.browser_type.approval({ label: 'Phone', text: '615-555-0100' });
     check('fix8-1: label-only Phone triggers approval', Boolean(lblOnly), JSON.stringify(lblOnly));
-    const partialLbl = await tools.browser_type.approval({ label: 'Pho', text: '850-555-0100' });
+    const partialLbl = await tools.browser_type.approval({ label: 'Pho', text: '615-555-0100' });
     check('fix8-1: partial label "Pho" resolving to Phone triggers approval', Boolean(partialLbl), JSON.stringify(partialLbl));
 
     // Neutral visible label ("Field A") with type=email / name=contact_email / autocomplete=email
@@ -396,19 +396,19 @@ try {
     // Missing listing entry for ref
     const savedEntry = ab.listing.get(phoneRef);
     ab.listing.delete(phoneRef);
-    const missingListing = await tools.browser_type.approval({ ref: phoneRef, text: '850-555-0100' });
+    const missingListing = await tools.browser_type.approval({ ref: phoneRef, text: '615-555-0100' });
     ab.listing.set(phoneRef, savedEntry);
     check('fix8-1: deleted listing entry still inspects DOM and triggers approval', Boolean(missingListing), JSON.stringify(missingListing));
 
     // Unresolved target judged conservatively
-    const unresolved = await tools.browser_type.approval({ ref: 9999, text: '850-555-0100' });
+    const unresolved = await tools.browser_type.approval({ ref: 9999, text: '615-555-0100' });
     check('fix8-1: unresolved ref triggers conservative approval', Boolean(unresolved), JSON.stringify(unresolved));
     const unresolvedLbl = await tools.browser_type.approval({ label: 'Nonexistent Field', text: 'secret' });
     check('fix8-1: unresolved label triggers conservative approval', Boolean(unresolvedLbl), JSON.stringify(unresolvedLbl));
 
     // Disagreement in batch fields
     let batchDisagree = '';
-    try { await tools.browser_type.approval({ fields: [{ ref: phoneRef, label: 'Color', text: '850-555-0100' }] }); } catch (e) { batchDisagree = e.message; }
+    try { await tools.browser_type.approval({ fields: [{ ref: phoneRef, label: 'Color', text: '615-555-0100' }] }); } catch (e) { batchDisagree = e.message; }
     check('fix8-1: batch approval refuses ref/label disagreement', /disagree|mismatch|conflict|does not match/i.test(batchDisagree), batchDisagree);
 
     // Bug 2: batch approval lists EVERY personal field and value (submit:false AND submit:true)
@@ -416,25 +416,25 @@ try {
       fields: [
         { ref: colorRef, text: 'Blue' },
         { ref: fnameRef, text: 'Alex' },
-        { ref: phoneRef, text: '850-555-0100' },
+        { ref: phoneRef, text: '615-555-0100' },
         { ref: emailRef, text: 'alex@example.test' },
       ],
     });
     const batchReason = String(batchAll?.reason || batchAll || '');
     check('fix8-2: batch approval lists every personal field and value',
-      batchReason.includes('Alex') && batchReason.includes('850-555-0100') && batchReason.includes('alex@example.test'),
+      batchReason.includes('Alex') && batchReason.includes('615-555-0100') && batchReason.includes('alex@example.test'),
       batchReason);
 
     const batchSub = await tools.browser_type.approval({
       fields: [
         { ref: fnameRef, text: 'Alex' },
-        { ref: phoneRef, text: '850-555-0100' },
+        { ref: phoneRef, text: '615-555-0100' },
       ],
       submit: true,
     });
     const subReason = String(batchSub?.reason || '');
     check('fix8-2: batch submit:true approval lists every personal field and value',
-      batchSub?.critical === true && subReason.includes('Alex') && subReason.includes('850-555-0100'),
+      batchSub?.critical === true && subReason.includes('Alex') && subReason.includes('615-555-0100'),
       subReason);
   }
 
@@ -443,7 +443,7 @@ try {
     await ab.openOnce(`${base}/readback-form`);
     const out = await ab.fillFields([
       { label: 'Reject Box', text: 'Hello' },
-      { label: 'Phone Mask', text: '8505550100' },
+      { label: 'Phone Mask', text: '6155550100' },
       { label: 'Trimmed Name', text: '  Alex  ' },
       { label: 'Event Date', text: '2026-05-14' },
       { label: 'Amount', text: '1000' },
@@ -494,8 +494,8 @@ try {
     check('fix9: a form with a field that did not take is not sent', formsSent === 0 && /NOT SUBMITTED: 1 field/.test(out), `${formsSent} ${out.slice(0, 300)}`);
     out = await run({ fields: [{ label: 'Color', text: 'Blue' }], submit: true });
     check('fix9: a form filled as asked is sent once', formsSent === 1, `${formsSent} ${out.slice(0, 200)}`);
-    out = await run({ fields: [{ label: 'Code', text: '850-555-0100' }, { label: 'Agree to terms', check: true }] });
-    check('fix9: a 10-character box takes the number as digits; the checkbox still ticks', /Filled 2\/2/.test(out) && await page.inputValue('[name=code]') === '8505550100' && await page.isChecked('[name=agree]'), out.slice(0, 300));
+    out = await run({ fields: [{ label: 'Code', text: '615-555-0100' }, { label: 'Agree to terms', check: true }] });
+    check('fix9: a 10-character box takes the number as digits; the checkbox still ticks', /Filled 2\/2/.test(out) && await page.inputValue('[name=code]') === '6155550100' && await page.isChecked('[name=agree]'), out.slice(0, 300));
     await ab.openOnce(`${base}/sends`);
     ab.formUrl = `${base}/sends`;
     const guarded = await tools.browser_type.run({ fields: [{ label: 'Agree to terms', check: true }] }).then(String, (e) => e.message);

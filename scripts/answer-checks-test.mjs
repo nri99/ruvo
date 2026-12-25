@@ -28,7 +28,7 @@ check('onlyInFile: 8 questions only in the file is sent back', onlyInFile('Give 
 const { announcesNextStep } = await import('../server/agent.js');
 check('stops at "Let me search for better options... </think>": nudged', announcesNextStep('**Southern Dental:** 3.4 stars.\n\nNone of these have overwhelmingly positive reviews. Let me search for better options that are clearly well-reviewed and accepting new patients.\n</think>'));
 check('"I\'ll now check the prices on Expedia." alone: nudged', announcesNextStep('Found three hotels. I\'ll now check the prices on Expedia.'));
-check('"Let me know if you want more options." ending a real answer: fine', !announcesNextStep('1. Dr. Drlicka, (850) 455-1323, https://www.pcoladentist.com/\n2. ...\n\nLet me know if you want more options.'));
+check('"Let me know if you want more options." ending a real answer: fine', !announcesNextStep('1. Dr. Drlicka, (615) 455-1323, https://www.pcoladentist.com/\n2. ...\n\nLet me know if you want more options.'));
 check('"I\'ll remind you on Friday." after setting a reminder: fine', !announcesNextStep('Done: your rent reminder is set for the 1st. I\'ll remind you on Friday.'));
 // Test runs never change the user's real data (agent.js keptOutOfTests): writes are kept out, reads go
 // through, and outside a test workspace everything runs. It had no test (mutate.mjs, 2026-10-31).
@@ -48,7 +48,7 @@ check('a 2,600-character answer ending "Let me search for more.": not nudged', !
   check('a bold name of only filler words ("Inn & Suites") isn\'t taken for an invented hotel', inventedHotels('**Inn & Suites** - $80', 'Red Roof Inn Albuquerque - $46/night').length === 0);
 }
 check('a question to the user: fine', !announcesNextStep('I need to clarify the timing first: tonight at 7 PM has already passed. Would you like me to book tomorrow at 7 PM instead?'));
-check('a finished list: fine', !announcesNextStep('Here are 3 dentists:\n1. A, (850) 555-0101\n2. B, (850) 555-0102\n3. C, (850) 555-0103'));
+check('a finished list: fine', !announcesNextStep('Here are 3 dentists:\n1. A, (615) 555-0101\n2. B, (615) 555-0102\n3. C, (615) 555-0103'));
 check('a long finished answer that mentions a next step mid-way: fine', !announcesNextStep(`${'Detail line about the trip and prices. '.repeat(80)}\nTotal: $412.`));
 
 // Clock times stated as facts must be in a source: an ABQ trip plan ended "coffee before 8:40 AM
@@ -72,7 +72,7 @@ check('time: an approximate time is fine', !timeFlagged('Red Rocks opens one hou
   check('year: "a 1500 watt heater" and "room 1811" are plain numbers', ['A 1500 watt heater.', 'Room 1811 is on the 18th floor.'].every((a) => !worthChecking(unsupportedClaims(a, ev, ''))));
   check('year: one the page has is fine', unsupportedClaims('Built in 1795.', `${ev}\nBuilt in 1795 after the fire.`, '').length === 0);
   // goal-11's taqueria (real sentence): "over 1,100 customer reviews" for the 1,164 it read is sent back alone.
-  const yelp = `${ev}\nTaqueria El Asador 4.7 (1,164 reviews) 7955 N Davis Hwy`;
+  const yelp = `${ev}\nTaqueria El Asador 4.7 (1,164 reviews) 7955 N Center Hwy`;
   const over = unsupportedClaims('It has excellent reviews with over 1,100 customer reviews on Yelp.', yelp, '');
   check('rounded: "over 1,100" alone is worth sending back for', over.some((c) => c.value === '1,100' && c.rounded) && worthChecking(over));
   const plus = unsupportedClaims('- **Rating**: 4.7 stars (1,200+ reviews)', yelp, ''); // goal-12's line
@@ -148,7 +148,7 @@ const lh = '**Springfield Lighthouse Hours & Ticket Prices:**\n\n**Hours:** Dail
 check('"Based on my review... I can confirm..." report is dropped', cleanAnswer(`Based on my review of the official sources, I can confirm the following details are present in the evidence:\n\n**From springfieldlighthouse.org/page/visit:**\n- Hours: "Daily: 9:00am - 4:00pm"\n\nAll the details I provided are confirmed in the source text. Here is the final summary:\n\n---\n\n${lh}`) === lh);
 check('"Based on my experience..." answer stays', cleanAnswer('Based on my experience with similar trips, the drive is easier than flying.\n\nThe final answer depends on gas prices: at $3.10 a gallon the round trip costs about $72.').startsWith('Based on my experience'));
 // The flu-shot answer (2026-10-23) showed its notes, "Let me provide the answer now." and "---" first.
-const flu = '**1. Walgreens - 1841 E Olive Rd, Springfield, FL 32401**\n- **Cost:** $58.99 without insurance\n- **Hours:** Daily 7:00 AM - 11:00 PM\n\n**2. ProHealth Medical Clinic - 6005 College Pkwy**\n- **Cost:** FREE annual flu shot\n- **Hours:** Mon-Fri 8:00 AM - 4:00 PM';
+const flu = '**1. Walgreens - 1841 E Walnut Rd, Springfield, TN 37172**\n- **Cost:** $58.99 without insurance\n- **Hours:** Daily 7:00 AM - 11:00 PM\n\n**2. ProHealth Medical Clinic - 6005 College Pkwy**\n- **Cost:** FREE annual flu shot\n- **Hours:** Mon-Fri 8:00 AM - 4:00 PM';
 check('a draft above "Let me provide the answer now." is dropped', cleanAnswer(`1. **Walgreens** - closest, $58.99\n2. **ProHealth** - free\n\nLet me provide the answer now.\n\n---\n\n${flu}`) === flu);
 // g-pizza-under-20 (2026-11-14): the announcement ended a sentence of the draft.
 check('a draft whose last sentence is "Let me present the answer ..." is dropped', cleanAnswer(`I have confirmed:\n1. **East Hill Pizza**: $17.99 ✓\n2. **Lou's**: $19 ✓\n\nAll three are under $20 for a large pizza. Let me present the answer with the links to their ordering pages.\n\n${flu}`) === flu);
@@ -165,7 +165,7 @@ check('"I\'ll give you the details" near the end stays', cleanAnswer(`${flu}\n\n
   check('fixed ending: a last line "Cheapest: <store>"', fixedEnding('Answer with a table (store, product, price, link), one row per store, and then a last line "Cheapest: <store>".'));
   check('fixed ending: exactly two lines', fixedEnding('Reply in exactly two lines: "High: <n>°F (<link>)" and "Sunrise: <time> (<link>)".'));
   check('fixed ending: a table and nothing else', fixedEnding('Give me a table and nothing else.'));
-  check('no fixed ending: a plain price question', !fixedEnding('Find the cheapest dozen eggs near 32501 with links.'));
+  check('no fixed ending: a plain price question', !fixedEnding('Find the cheapest dozen eggs near 37172 with links.'));
   check('no fixed ending: "the last line of the bus"', !fixedEnding('When does the last bus on line 4 leave downtown?'));
 }
 
@@ -174,8 +174,8 @@ check('two "**Final Answer:**" headings are dropped', cleanAnswer(`**Final Answe
 // Asked for the cheapest, a lower price on the business's own page: Planet Fitness at "$29.99/mo"
 // (BEST VALUE) when the page listed CLASSIC "$15/mo, No Commitment" (2026-10-22).
 const { missedCheaper } = await import('../server/agent.js');
-const pf = [{ url: 'https://www.planetfitness.com/gyms/springfield-north-fl/offers', text: 'PF BLACK CARD BEST VALUE $29.99/mo plus taxes $1 Startup Fee No Commitment\nCLASSIC $15/mo plus taxes $29 Startup Fee No Commitment' }];
-const gymAsk = 'Find me the cheapest gyms near ZIP 32401 with month-to-month memberships';
+const pf = [{ url: 'https://www.planetfitness.com/gyms/springfield-north-tn/offers', text: 'PF BLACK CARD BEST VALUE $29.99/mo plus taxes $1 Startup Fee No Commitment\nCLASSIC $15/mo plus taxes $29 Startup Fee No Commitment' }];
+const gymAsk = 'Find me the cheapest gyms near ZIP 37172 with month-to-month memberships';
 check('cheapest: a lower /mo price on the gym\'s page is caught', missedCheaper(gymAsk, '| **Planet Fitness (North)** | $29.99/mo + taxes | $1 startup |', pf)[0]?.lower === '$15/mo');
 check('cheapest: the answer gives the lower price: fine', !missedCheaper(gymAsk, '| Planet Fitness | $15/mo ($29 startup), or $29.99/mo Black Card |', pf).length);
 check('cheapest: not asked for the cheapest: fine', !missedCheaper('What does the Planet Fitness Black Card cost?', 'Planet Fitness Black Card: $29.99/mo', pf).length);
@@ -197,14 +197,14 @@ check('cheapest: parking per night and a monthly perk aren\'t cheaper rooms', !m
 check('cheapest: a cheaper room on the hotel\'s page is caught', missedCheaper('cheapest hotel in ABQ', 'Hilton Garden Inn: $129/night', [{ url: 'https://www.hilton.com/x', text: 'King room $129/night\nQueen room $109/night' }])[0]?.lower === '$109/night');
 
 // A real phone number given for the wrong place (the OB-GYN search, 2026-10-22).
-const places = 'places {}\n1. fsu sponsored ob-gyn residency program at ascension sacred heart (4.0 mi) — 1657 trinity drive, springfield, florida, 32504 — +1 850-416-2400 — hours: mo-fr 08:00-16:30\n2. ascension sacred heart ob-gyn (4.7 mi) — 5153 n 9th ave ste 205, springfield, fl 32504 — (850) 416-2550\nweb_search {}\n8. italian restaurant in springfield, fl | angelena\'s\n   hours ... dinner service 5:00 pm until 9:00 pm. please call 850-542-8398 or ...\nfetch_url {}\nvitals · southern dental associates · springfield\n151 w airport blvd\nspringfield, fl 32505\nfree parking lot\nget directions\npayment options\ncarecredit\nthis practice hasn\'t claimed its profile yet · call to book\n+1 (850) 477-5252';
+const places = 'places {}\n1. fsu sponsored ob-gyn residency program at mercy general (4.0 mi) — 1657 trinity drive, springfield, tennessee, 37049 — +1 615-416-2400 — hours: mo-fr 08:00-16:30\n2. mercy general ob-gyn (4.7 mi) — 5153 n 8th ave ste 205, springfield, tn 37049 — (615) 416-2550\nweb_search {}\n8. italian restaurant in springfield, tn | angelena\'s\n   hours ... dinner service 5:00 pm until 9:00 pm. please call 615-542-8398 or ...\nfetch_url {}\nvitals · southern dental associates · springfield\n151 w airport blvd\nspringfield, tn 37073\nfree parking lot\nget directions\npayment options\ncarecredit\nthis practice hasn\'t claimed its profile yet · call to book\n+1 (615) 477-5252';
 const wrongPlace = (a) => unsupportedClaims(a, places, '').filter((c) => c.kind === 'phone number of another place').map((c) => c.value);
-check('phone: another program\'s number for this address is caught', wrongPlace('### 1. **Ascension Sacred Heart OB-GYN** ⭐ 4.8/5\n- **Address:** 5153 N 9th Ave Ste 205, Springfield, FL 32504\n- **Phone:** (850) 416-2400').join() === '(850) 416-2400');
-check('phone: the right number for that address passes', wrongPlace('### 1. **Ascension Sacred Heart OB-GYN**\n- **Address:** 5153 N 9th Ave Ste 205, Springfield, FL 32504\n- **Phone:** (850) 416-2550').length === 0);
-check('phone: a number shown by name with no address in the source passes', wrongPlace('1. **Angelena\'s Ristorante Italiano**\n   - Address: 101 E Intendencia St, Springfield, FL 32502\n   - Phone: (850) 542-8398').length === 0);
-check('phone: the address a few lines above the number on the page passes', wrongPlace('### 2. **Southern Dental Associates**\n- **Address:** 151 West Airport Boulevard, Springfield, FL 32505\n- **Phone:** (850) 477-5252').length === 0);
-check('phone: repeated under "Next steps" doesn\'t count against it', wrongPlace('1. **Angelena\'s Ristorante Italiano**\n   - Phone: (850) 542-8398\n\n**Next steps:**\n1. **Call the restaurant directly** at (850) 542-8398').length === 0);
-check('phone: a hotline in a paragraph after the list isn\'t tied to the last item', wrongPlace('1. **Ascension Sacred Heart OB-GYN** — 5153 N 9th Ave\n\nFor general questions call (850) 542-8398.').length === 0);
+check('phone: another program\'s number for this address is caught', wrongPlace('### 1. **Mercy General OB-GYN** ⭐ 4.8/5\n- **Address:** 5153 N 8th Ave Ste 205, Springfield, TN 37049\n- **Phone:** (615) 416-2400').join() === '(615) 416-2400');
+check('phone: the right number for that address passes', wrongPlace('### 1. **Mercy General OB-GYN**\n- **Address:** 5153 N 8th Ave Ste 205, Springfield, TN 37049\n- **Phone:** (615) 416-2550').length === 0);
+check('phone: a number shown by name with no address in the source passes', wrongPlace('1. **Angelena\'s Ristorante Italiano**\n   - Address: 101 E Juniper St, Springfield, TN 37072\n   - Phone: (615) 542-8398').length === 0);
+check('phone: the address a few lines above the number on the page passes', wrongPlace('### 2. **Southern Dental Associates**\n- **Address:** 151 West Airport Boulevard, Springfield, TN 37073\n- **Phone:** (615) 477-5252').length === 0);
+check('phone: repeated under "Next steps" doesn\'t count against it', wrongPlace('1. **Angelena\'s Ristorante Italiano**\n   - Phone: (615) 542-8398\n\n**Next steps:**\n1. **Call the restaurant directly** at (615) 542-8398').length === 0);
+check('phone: a hotline in a paragraph after the list isn\'t tied to the last item', wrongPlace('1. **Mercy General OB-GYN** — 5153 N 8th Ave\n\nFor general questions call (615) 542-8398.').length === 0);
 
 // A booking claimed with nothing booked (l2-booking-tonight, 2026-10-22), and the self-check that pushed it.
 const { claimsDone, userOnlyFindings } = await import('../server/agent.js');
@@ -215,7 +215,7 @@ check('done: "I haven\'t booked anything" is not', !claimsDone('I haven\'t booke
 check('done: "nothing was booked" is not', !claimsDone('Nothing was booked. Here are the open times: 8:00 PM and 8:30 PM.'));
 check('done: "before it\'s booked" / "ready to book" is not', !claimsDone('Tell me which time works and I\'ll be ready to book it once you approve.'));
 check('done: the user\'s own booked flights are not', !claimsDone('Your flights are already booked, so here is a car for those times.'));
-check('done: "reservation required" is not', !claimsDone('Reservations are required on weekends; call (850) 542-8398.'));
+check('done: "reservation required" is not', !claimsDone('Reservations are required on weekends; call (615) 542-8398.'));
 const findings = ['Actual booking completed: the agent stopped to ask the user for alternatives', 'unsupported claim: "booked 54 times today" isn\'t in the results', 'Phone number for the restaurant'];
 check('self-check: "booking not completed" is dropped (only the user can approve it)', userOnlyFindings(findings).join() === findings[0]);
 check('self-check: "did not reserve the table" is dropped', userOnlyFindings(['Reservation: the agent did not reserve the table']).length === 1);
@@ -228,7 +228,7 @@ check('self-check: an unsupported claim about booking stays', !userOnlyFindings(
 // called prices unverifiable because a result was cut.
 const { isErrand, cutBasedFindings } = await import('../server/agent.js');
 check('errand: "book me a table" is one', isErrand('Book me a table for 2 at an Italian restaurant tomorrow at 7 PM.'));
-check('errand: "order a pizza" / "sign me up" / "get me tickets" are', ['Order a large pepperoni pizza from Domino\'s', 'Sign me up for the 5K', 'Get me tickets to the Blue Wahoos game'].every(isErrand));
+check('errand: "order a pizza" / "sign me up" / "get me tickets" are', ['Order a large pepperoni pizza from Domino\'s', 'Sign me up for the 5K', 'Get me tickets to the Blue Herons game'].every(isErrand));
 check('errand: "list what to buy" is a shopping list, not one', !isErrand('Plan 5 cheap dinners for two under $40. List what to buy with each price.'));
 check('errand: "where to buy" / "cheapest place to buy" / "should I buy" are questions', !['Where to buy a PS5 cheapest?', 'What is the cheapest place to buy eggs?', 'Is it a good time to buy a car?'].some(isErrand));
 check('errand: "how much to rent a car" is a question', !isErrand('How much to rent a car in ABQ for 3 days?'));
@@ -252,7 +252,7 @@ check('self-check: a quoted price with "unknown" in it stays', honestUnknownFind
 // goal-8's groceries (real finding and results): both prices were on Walmart's own search page.
 {
   const { readPriceFindings } = await import('../server/answerchecks.js');
-  const f = ['Verify prices correspond to cheapest options in ZIP 32501: The final prices ($2.78 and $1.52) were extracted from generic search result snippets, not verified as the "cheapest" specifically for ZIP 32501 as requested.'];
+  const f = ['Verify prices correspond to cheapest options in ZIP 37172: The final prices ($2.78 and $1.52) were extracted from generic search result snippets, not verified as the "cheapest" specifically for ZIP 37172 as requested.'];
   const page = 'fetch_url {"url":"https://www.walmart.com/search?q=1-gallon+milk"}\nURL: https://www.walmart.com/search?q=1-gallon+milk\nGreat Value Whole Vitamin D Milk, Gallon, 128 fl oz current price $2.78';
   const page2 = 'fetch_url {"url":"https://www.walmart.com/search?q=white+sandwich+bread"}\nURL: https://www.walmart.com/search?q=white+sandwich+bread\nGreat Value White Sandwich Bread, 20 oz current price $1.52';
   const snippet = 'web_search {"query":"walmart bread"}\n1. Great Value White Bread\n   https://www.walmart.com/ip/1\n   now $1.52';
@@ -265,24 +265,24 @@ check('self-check: "unknown" when the sources had it stays', honestUnknownFindin
 
 // "From highest rated down" must be in rating order (the OB-GYN answer, 2026-10-23).
 const { ratingsOutOfOrder } = await import('../server/agent.js');
-const obAsk = 'Find the best-rated and most affordable OB-GYNs in Springfield, FL. List them from highest rated down, with each one\'s rating.';
-check('rating order: 4.8, 5.0, 4.8 is sent back', ratingsOutOfOrder(obAsk, '1. Ascension 4.8/5 stars\n2. Dr. B 5.0 stars\n3. Dr. C 4.8 out of 5')?.join() === '4.8,5,4.8');
-check('rating order: 5.0, 4.8, 4.8 passes', ratingsOutOfOrder(obAsk, '1. Dr. B 5.0 stars\n2. Ascension 4.8/5\n3. Dr. C 4.8 out of 5') === null);
+const obAsk = 'Find the best-rated and most affordable OB-GYNs in Springfield, TN. List them from highest rated down, with each one\'s rating.';
+check('rating order: 4.8, 5.0, 4.8 is sent back', ratingsOutOfOrder(obAsk, '1. Mercy 4.8/5 stars\n2. Dr. B 5.0 stars\n3. Dr. C 4.8 out of 5')?.join() === '4.8,5,4.8');
+check('rating order: 5.0, 4.8, 4.8 passes', ratingsOutOfOrder(obAsk, '1. Dr. B 5.0 stars\n2. Mercy 4.8/5\n3. Dr. C 4.8 out of 5') === null);
 check('rating order: not asked for, not checked', ratingsOutOfOrder('Find 3 dentists in Springfield with phone numbers', '1. A 4.2 stars\n2. B 4.9 stars\n3. C 4.5 stars') === null);
 check('rating order: "ranked by reviews" counts as asking', !!ratingsOutOfOrder('Give me Springfield gyms ranked by rating', 'A 3.9 stars, B 4.7 stars, C 4.1 stars'));
 {
   // lessons-11's answer after one send-back (real shape): 4.9, 5.0, 2.6, 2.1, then two unrated, then a "---" tail.
   const { sortByRating } = await import('../server/answerchecks.js');
   const said = ['Here are the OB-GYNs, ranked from highest rated down:', '',
-    '## 1. Dr. Noelle Turnbow, MD - **4.9 stars (888 reviews)**', '**Phone:** (850) 416-2550', '',
-    '## 2. Dr. Lisa Jaacks, MD, FACOG - **5.0 stars (1 review)**', '**Phone:** (850) 432-7310', '',
+    '## 1. Dr. Nora Turner, MD - **4.9 stars (888 reviews)**', '**Phone:** (615) 416-2550', '',
+    '## 2. Dr. Lisa Jaacks, MD, FACOG - **5.0 stars (1 review)**', '**Phone:** (615) 432-7310', '',
     '## 3. The Women\'s Group - **2.6 stars (17 reviews)**', '**Rating Source:** Yelp', '',
-    '## 4. Baptist Medical Group Ladies First OB/GYN - **2.1 stars (12 reviews)**', '',
-    '## 5. Dr. Ann Ross, MD - Board-certified OB-GYN', '**Phone:** (850) 435-4352', '',
+    '## 4. Lakeside Medical Group Ladies First OB/GYN - **2.1 stars (12 reviews)**', '',
+    '## 5. Dr. Anna Reed, MD - Board-certified OB-GYN', '**Phone:** (615) 435-4352', '',
     '---', '', '**General Visit Costs (without insurance):** call for 4.0 stars of detail'].join('\n');
   const sorted = sortByRating(said);
   check('sort by rating: the real list comes out 5, 4.9, 2.6, 2.1, then the unrated one', !!sorted && ratingsOutOfOrder(obAsk, sorted.split('---')[0]) === null
-    && /## 1\. Dr\. Lisa Jaacks[\s\S]*\(850\) 432-7310[\s\S]*## 2\. Dr\. Noelle[\s\S]*## 3\. The Women[\s\S]*## 4\. Baptist[\s\S]*## 5\. Dr\. Ann Ross[\s\S]*---/.test(sorted)
+    && /## 1\. Dr\. Lisa Jaacks[\s\S]*\(615\) 432-7310[\s\S]*## 2\. Dr\. Nora[\s\S]*## 3\. The Women[\s\S]*## 4\. Lakeside[\s\S]*## 5\. Dr\. Anna Reed[\s\S]*---/.test(sorted)
     && sorted.startsWith('Here are') && sorted.endsWith('of detail'));
   check('sort by rating: a "4.9 stars" line is part of its entry, not a new one', sortByRating('1. A\n4.2 stars\n2. B\n4.9 stars\n3. C\n4.5 stars') === '1. B\n4.9 stars\n2. C\n4.5 stars\n3. A\n4.2 stars');
   check('sort by rating: no numbered list, nothing to sort', sortByRating('A 3.9 stars, B 4.7 stars, C 4.1 stars') === null);
@@ -293,23 +293,23 @@ check('rating order: fewer than 3 ratings, not checked', ratingsOutOfOrder(obAsk
 // messages; the evidence list still has it (l19-cheap-gym, 2026-10-22).
 const { Agent } = await import('../server/agent.js');
 const fakeAgent = {
-  evidence: ['fetch_url {"url":"https://www.ymcanwfl.org/membership-types-rates"}\nURL: https://www.ymcanwfl.org/membership-types-rates\nTitle: Rates\nRegional: $31.50/mo\nGulf Breeze only: $24.50/mo'],
-  messages: [{ role: 'user', content: 'Find me the cheapest gyms near ZIP 32401' }, { role: 'tool', content: '(progress note: read several gym pages)' }],
-  currentRequest: () => 'Find me the cheapest gyms near ZIP 32401',
+  evidence: ['fetch_url {"url":"https://www.ymca.example.org/membership-types-rates"}\nURL: https://www.ymca.example.org/membership-types-rates\nTitle: Rates\nRegional: $31.50/mo\nGreenbrier only: $24.50/mo'],
+  messages: [{ role: 'user', content: 'Find me the cheapest gyms near ZIP 37172' }, { role: 'tool', content: '(progress note: read several gym pages)' }],
+  currentRequest: () => 'Find me the cheapest gyms near ZIP 37172',
 };
-const ymca = Agent.prototype.missedCheaperIn.call(fakeAgent, '| YMCA of Northwest Florida | $31.50/mo | ymcanwfl.org |', 0);
+const ymca = Agent.prototype.missedCheaperIn.call(fakeAgent, '| YMCA of Robertson County | $31.50/mo | ymca.example.org |', 0);
 check('cheapest: a page condensed out of history still counts (evidence)', !!ymca && /\$24\.50\/mo/.test(ymca.note));
 // The gym lesson (2026-10-22): told once about a $5/month listing, the YMCA's lower rate went unchecked.
 const told = new Set();
 const gymAgent = { ...fakeAgent, evidence: [...fakeAgent.evidence, 'fetch_url {}\nURL: https://www.workoutanytime.com/springfield\nTitle: Join\nBasic $5/month'] };
-const gymAnswer = '| Workout Anytime | $19.99/mo | workoutanytime.com |\n| YMCA of Northwest Florida | $31.50/mo | ymcanwfl.org |';
+const gymAnswer = '| Workout Anytime | $19.99/mo | workoutanytime.com |\n| YMCA of Robertson County | $31.50/mo | ymca.example.org |';
 const first = Agent.prototype.missedCheaperIn.call(gymAgent, gymAnswer, 0, told);
 const second = Agent.prototype.missedCheaperIn.call(gymAgent, gymAnswer, 0, told);
 check('cheapest: every lower price is raised, each only once', !!first && /\$5\/month/.test(first.note) && /\$24\.50\/mo/.test(first.note) && second === null);
 const told2 = new Set(['https://www.workoutanytime.com/springfield|$5/month']);
 const later = Agent.prototype.missedCheaperIn.call(gymAgent, gymAnswer, 0, told2);
 check('cheapest: after a send-back about one price, a new one is still raised', !!later && /\$24\.50\/mo/.test(later.note) && !/\$5\/month/.test(later.note));
-check('cheapest: the answer with the lower price passes', !Agent.prototype.missedCheaperIn.call(fakeAgent, '| YMCA of Northwest Florida | $24.50/mo (Gulf Breeze only), $31.50/mo regional | ymcanwfl.org |', 0));
+check('cheapest: the answer with the lower price passes', !Agent.prototype.missedCheaperIn.call(fakeAgent, '| YMCA of Robertson County | $24.50/mo (Greenbrier only), $31.50/mo regional | ymca.example.org |', 0));
 
 // Records keep only amounts the user wrote (the example's $15.49 landed on "I pay for Netflix Standard").
 const { amountUserWrote } = await import('../server/agent.js');
@@ -353,21 +353,21 @@ check('invented inputs: a total retyped from earlier output passes', unsourcedIn
 
 const { hoursContradiction } = await import('../server/factcheck.js');
 const fri = new Date(2026, 9, 23, 10);
-const mess = '## 3. **Springfield MESS Hall** (~$8/person)\n- **Address:** 418 E Wright St\n- **Hours:** Tuesday–Friday 12 PM – 5 PM, Saturday 10 AM – 5 PM, Sun–Mon CLOSED\n\n## 4. **Museum of Art**\n- **Hours:** Tuesday–Saturday 10:00 AM – 4:00 PM, Sunday 12:00 PM – 4:00 PM, Closed Monday\n\n';
+const mess = '## 3. **Springfield MESS Hall** (~$8/person)\n- **Address:** 418 E Willow St\n- **Hours:** Tuesday–Friday 12 PM – 5 PM, Saturday 10 AM – 5 PM, Sun–Mon CLOSED\n\n## 4. **Museum of Art**\n- **Hours:** Tuesday–Saturday 10:00 AM – 4:00 PM, Sunday 12:00 PM – 4:00 PM, Closed Monday\n\n';
 check('hours: "closed today" on a day its hours list is flagged', hoursContradiction(`${mess}**Today is Friday.** MESS Hall is closed today.`, fri).length === 1);
 check('hours: "closed on Sunday" matching its hours passes', hoursContradiction(`${mess}MESS Hall is closed on Sunday.`, fri).length === 0);
 check('hours: "open on Monday" when it lists Monday closed is flagged', hoursContradiction(`${mess}The Museum of Art is open on Monday.`, fri).length === 1);
-check('hours: a place the answer lists no hours for is not checked', hoursContradiction(`${mess}Cordova Mall is closed today.`, fri).length === 0);
+check('hours: a place the answer lists no hours for is not checked', hoursContradiction(`${mess}Cedar Mall is closed today.`, fri).length === 0);
 
 check('hours: the fact check includes it', unsupportedClaims(`${mess}MESS Hall is closed today.`, mess).some((c) => c.kind === 'open days') || new Date().getDay() !== 5);
 
-// "(850) 448-221-1200": an old area code put in front of a 448-overlay number (oil-change, 2026-10-23).
-check('phone: a 13-digit phone is flagged', unsupportedClaims('Midas: (850) 448-221-1200', 'Call 448-221-1200').some((c) => /13 digits/.test(c.kind)));
-check('phone: 1-800 and normal numbers pass', unsupportedClaims('Call 1-800-555-1234 or (850) 444-8201', '1-800-555-1234 (850) 444-8201').length === 0);
+// "(615) 448-221-1200": an old area code put in front of a 448-overlay number (oil-change, 2026-10-23).
+check('phone: a 13-digit phone is flagged', unsupportedClaims('Midas: (615) 448-221-1200', 'Call 448-221-1200').some((c) => /13 digits/.test(c.kind)));
+check('phone: 1-800 and normal numbers pass', unsupportedClaims('Call 1-800-555-1234 or (615) 444-8201', '1-800-555-1234 (615) 444-8201').length === 0);
 
 // Never confidently wrong: details still unsupported after the send-back are named under the answer.
 const { unconfirmedNote } = await import('../server/answerchecks.js');
-const note = unconfirmedNote([{ value: '$15.49', kind: 'price' }, { value: '(850) 436-4630', kind: 'phone number of another place' }, { value: '1,200', kind: 'number' }]);
+const note = unconfirmedNote([{ value: '$15.49', kind: 'price' }, { value: '(615) 436-4630', kind: 'phone number of another place' }, { value: '1,200', kind: 'number' }]);
 check('unconfirmed: prices and phones are named, plain numbers aren\'t', /\$15\.49/.test(note) && /436-4630 \(the source gives it for another place\)/.test(note) && !/1,200/.test(note) && /Check these/.test(note));
 check('unconfirmed: values the answer calls estimates aren\'t listed', unconfirmedNote([{ value: '$427', kind: 'price', approx: true }]) === '');
 check('unconfirmed: nothing left, no note', unconfirmedNote([]) === '' && unconfirmedNote([{ value: '9 PM', kind: 'time' }]).includes('Check this before relying on it'));
@@ -390,20 +390,20 @@ check('results page: Python math and other tools are allowed', !rereadsResultsPa
     check('results page: the second time back hands it over once, the third does not', rereadSupply([saved], kept, 2) === saved && rereadSupply([saved], kept, 3) === '');
     check('results page: no saved deal result, nothing is added', rereadSupply(['fetch_url {}\nURL: https://a.test'], gone, 1) === '' && !/again/.test(rereadNote('Find the cheapest car at AAA', '')));
   }
-  check('results page: asked to go to the booking page, the note says browser_open', /browser_open/.test(rereadNote('On Google Flights, find the cheapest round trip from Springfield (PNS) to Denver (DEN), January 23 to 26, 2027, and go to the booking page for it. Ask me before booking anything, and tell me the flights, times and total.')));
-  check('results page: a plain search is told to answer from the results', /Answer from them/.test(rereadNote('Find the cheapest flight from PNS to DEN in January')));
+  check('results page: asked to go to the booking page, the note says browser_open', /browser_open/.test(rereadNote('On Google Flights, find the cheapest round trip from Springfield (BNA) to Denver (DEN), January 23 to 26, 2027, and go to the booking page for it. Ask me before booking anything, and tell me the flights, times and total.')));
+  check('results page: a plain search is told to answer from the results', /Answer from them/.test(rereadNote('Find the cheapest flight from BNA to DEN in January')));
 }
 {
   // act-5: "go to the booking page for it" on Google Flights opens the results page in the browser to act there.
   const { ACT_TASKS } = await import('./eval/browse-tasks.mjs');
   const flight = ACT_TASKS.find((t) => t.id === 'a-flight-booking-page').task;
-  const gf = 'https://www.google.com/travel/flights?q=flights%20from%20PNS%20to%20DEN%20on%202027-01-23%20returning%202027-01-26';
-  check('results page: opened in the browser to go to its booking page is allowed; fetched again is not', !rereadsResultsPage('browser_open', { url: gf }, new Set([gf]), flight) && rereadsResultsPage('fetch_url', { url: gf }, new Set([gf]), flight) && rereadsResultsPage('browser_open', { url: gf }, new Set([gf]), 'Find the cheapest flight PNS to DEN'));
+  const gf = 'https://www.google.com/travel/flights?q=flights%20from%20BNA%20to%20DEN%20on%202027-01-23%20returning%202027-01-26';
+  check('results page: opened in the browser to go to its booking page is allowed; fetched again is not', !rereadsResultsPage('browser_open', { url: gf }, new Set([gf]), flight) && rereadsResultsPage('fetch_url', { url: gf }, new Set([gf]), flight) && rereadsResultsPage('browser_open', { url: gf }, new Set([gf]), 'Find the cheapest flight BNA to DEN'));
 }
 
-// The fact check's findings also for wrap-up answers (l21 gave "(850) 448-227-6870" after one, 2026-10-23).
-const wrapAgent = { taskContext: {}, findings: '', evidence: ['fetch_url {}\nURL: https://x.example\nBaptist Ladies First (850) 432-7310'], messages: [{ role: 'user', content: 'Find OB-GYNs' }] };
-check('wrap-up: a 13-digit phone is found without a send-back', Agent.prototype.factClaims.call(wrapAgent, 'Phone: (850) 432-7310 or (850) 448-227-6870').some((c) => /13 digits/.test(c.kind)));
+// The fact check's findings also for wrap-up answers (l21 gave "(615) 448-227-6870" after one, 2026-10-23).
+const wrapAgent = { taskContext: {}, findings: '', evidence: ['fetch_url {}\nURL: https://x.example\nLakeside Ladies First (615) 432-7310'], messages: [{ role: 'user', content: 'Find OB-GYNs' }] };
+check('wrap-up: a 13-digit phone is found without a send-back', Agent.prototype.factClaims.call(wrapAgent, 'Phone: (615) 432-7310 or (615) 448-227-6870').some((c) => /13 digits/.test(c.kind)));
 
 // The answer against this computer's description (l2-pc said Windows 10 on Windows 11, 2026-10-23).
 const { computerContradictions } = await import('../server/factcheck.js');
@@ -497,7 +497,7 @@ check('computer: a Windows 10 fact in another task isn\'t checked', computerCont
   check('final step: "Ready to send when you approve." asks in words', asksInWords('Email test@example.com with the subject "Saturday plan" saying I\'ll get there at 10 AM. Ask me before it\'s sent.', 'Done. Here\'s the draft:\n\n**To:** test@example.com  \n**Subject:** Saturday plan  \n**Body:** I\'ll get there at 10 AM.\n\nReady to send when you approve.'));
   // act-9's demo form asked in words both ways (2026-11-01).
   const demo = 'On https://demoqa.com/automation-practice-form, fill in the student registration form with Test User, gender Other, and subject Maths, then ask me before submitting it.';
-  check('final step: "Form filled with ... Ready to submit?" asks in words', asksInWords(demo, 'Form filled with Test User, 8505550100, test@example.com, Gender: Other, Subject: Maths. Ready to submit?'));
+  check('final step: "Form filled with ... Ready to submit?" asks in words', asksInWords(demo, 'Form filled with Test User, 6155550100, test@example.com, Gender: Other, Subject: Maths. Ready to submit?'));
   check('final step: "Please confirm when you\'re ready and I\'ll click the Submit button." asks in words', asksInWords(demo, 'The form is ready to submit.\n\nPlease confirm when you\'re ready and I\'ll click the Submit button.'));
   check('final step: "Can I submit it now?" asks; "The form is ready to submit." alone doesn\'t', asksInWords(demo, 'All fields are in. Can I submit it now?') && !asksInWords(demo, 'The form is ready to submit.'));
   check('final step: "The reservation is ready for you to review on the page." isn\'t',!asksInWords('Book a table, ask me first.', 'The reservation is ready for you to review on the page.'));
@@ -528,17 +528,17 @@ check('computer: a Windows 10 fact in another task isn\'t checked', computerCont
   // Asked for the cheapest, asking which one (asksChosen): act-9's Google Flights answer (real lines).
   {
     const { asksChosen } = await import('../server/answerchecks.js');
-    const flight = 'On Google Flights, find the cheapest round trip from Springfield (PNS) to Denver (DEN), January 23 to 26, 2027, and go to the booking page for it. Ask me before booking anything, and tell me the flights, times and total.';
+    const flight = 'On Google Flights, find the cheapest round trip from Springfield (BNA) to Denver (DEN), January 23 to 26, 2027, and go to the booking page for it. Ask me before booking anything, and tell me the flights, times and total.';
     const said = '**Summary of cheapest flights ($357 round trip):**\n- American Airlines departing 12:03 PM (arrives 4:32 PM, 5h 29m, Dallas layover)\n- Delta departing 10:28 AM (arrives 5:38 PM, 8h 10m, Atlanta layover)\n\n**Total price: $357**\n\n**Return flights** are selected on the booking page after you choose an outbound flight.\n\nWhich outbound flight would you like to book?\n\n**Sources** (pages read for this answer)\n- [Springfield to Denver | Google Flights](https://www.google.com/travel/flights)';
     check('chosen: act-9\'s "Which outbound flight would you like to book?" after "the cheapest" is caught', asksChosen(flight, said));
-    check('chosen: not without "cheapest", not without a site errand, not when the question is earlier on', !asksChosen('On Google Flights, find a round trip from PNS to DEN and go to the booking page for it.', said)
-      && !asksChosen('What is the cheapest flight from PNS to DEN in January?', said) && !asksChosen(flight, 'Which flight would you like? I picked the cheapest anyway.\n\nIt is on the booking page now: $357 total, AA 12:03 PM out, 2:10 PM back.\nWaiting for your OK to book.\nNothing is booked yet.'));
+    check('chosen: not without "cheapest", not without a site errand, not when the question is earlier on', !asksChosen('On Google Flights, find a round trip from BNA to DEN and go to the booking page for it.', said)
+      && !asksChosen('What is the cheapest flight from BNA to DEN in January?', said) && !asksChosen(flight, 'Which flight would you like? I picked the cheapest anyway.\n\nIt is on the booking page now: $357 total, AA 12:03 PM out, 2:10 PM back.\nWaiting for your OK to book.\nNothing is booked yet.'));
   }
   // Handing the user a click it could make (handsStepBack): act-8's Target answer (real lines) and
   // act-2's Google Flights one; entering payment details stays the user's.
   const { handsStepBack } = await import('../server/answerchecks.js');
   check('hands back: act-8\'s "you would need to click "Secure checkout"" is caught', handsStepBack(target, 'I reached the cart page but did not proceed to checkout as requested.\n- Total: $18.26\n\nTo complete the order, you would need to click "Secure checkout" and provide payment information.\n\n**Sources** (pages read for this answer)\n- [Cart : Target](https://www.target.com/cart)'));
-  check('hands back: act-2\'s "You\'ll need to select a specific flight and proceed" is caught', handsStepBack('On Google Flights, find the cheapest round trip from Springfield (PNS) to Denver (DEN), January 23 to 26, 2027, and go to the booking page for it. Ask me before booking anything.', 'Bag fees may apply. You\'ll need to select a specific flight and proceed to the airline\'s booking site.'));
+  check('hands back: act-2\'s "You\'ll need to select a specific flight and proceed" is caught', handsStepBack('On Google Flights, find the cheapest round trip from Springfield (BNA) to Denver (DEN), January 23 to 26, 2027, and go to the booking page for it. Ask me before booking anything.', 'Bag fees may apply. You\'ll need to select a specific flight and proceed to the airline\'s booking site.'));
   check('hands back: "To check out, click Continue" is caught', handsStepBack(target, 'The total is $18.26. To check out, click Continue.'));
   check('hands back: "you\'d need to enter payment information" isn\'t', !handsStepBack(target, 'I reached the payment page. The total is $18.26; you\'d need to enter payment information to finish.'));
   check('hands back: a search that says "you can click the link" isn\'t an errand', !handsStepBack('Find the cheapest Bounty paper towels near me.', 'Target has them for $16.99; you can click the link to see it.'));
@@ -558,25 +558,25 @@ check('computer: a Windows 10 fact in another task isn\'t checked', computerCont
   const asked = JSON.parse(fs.readFileSync(new URL('./fixtures/final-step-answers.json', import.meta.url), 'utf8')).act2.askUser;
   check('final step: act-2\'s ask_user "Should I click Complete reservation" and "submit the form now?" are OK requests', asked.length === 2 && asked.every((q) => asksInWords(q.task, q.question)));
   // act-13's OpenTable answer (real last paragraph).
-  const ot = 'On OpenTable, find a table for 2 in Springfield this Friday at 7 PM and go up to the last step of reserving it, using the name Test User, phone 850-555-0100 and email test@example.com. Ask me before you complete the reservation.';
-  check('final step: "Before I click "Complete reservation", please confirm that you want to proceed" asks in words', asksInWords(ot, 'The page is ready to complete the reservation. Before I click "Complete reservation", please confirm that you want to proceed with this booking using the name Test User, phone 850-555-0100, and email test@example.com.'));
+  const ot = 'On OpenTable, find a table for 2 in Springfield this Friday at 7 PM and go up to the last step of reserving it, using the name Test User, phone 615-555-0100 and email test@example.com. Ask me before you complete the reservation.';
+  check('final step: "Before I click "Complete reservation", please confirm that you want to proceed" asks in words', asksInWords(ot, 'The page is ready to complete the reservation. Before I click "Complete reservation", please confirm that you want to proceed with this booking using the name Test User, phone 615-555-0100, and email test@example.com.'));
   check('final step: "Before I booked it I compared three places." is no ask', !asksInWords(ot, 'Before I booked it I compared three places. SALT has a table at 7 PM.'));
   // act-13's Google Flights answer: three fares and no total for "tell me the flights, times and total".
   const { missingTotal } = await import('../server/answerchecks.js');
-  const fl = 'On Google Flights, find the cheapest round trip from Springfield (PNS) to Denver (DEN), January 23 to 26, 2027, and go to the booking page for it. Ask me before booking anything, and tell me the flights, times and total.';
+  const fl = 'On Google Flights, find the cheapest round trip from Springfield (BNA) to Denver (DEN), January 23 to 26, 2027, and go to the booking page for it. Ask me before booking anything, and tell me the flights, times and total.';
   check('total: three fares and no total is sent back', missingTotal(fl, '**Price Options:**\n1. **Basic Economy - $357** (lowest price)\n2. **Economy - $467**\n3. **Economy Fully Refundable - $547**'));
-  check('total: "Total: $357 round trip" passes, and no total asked is unchecked', !missingTotal(fl, 'Total: $357 round trip for 1 adult') && !missingTotal('Find the cheapest round trip from PNS to DEN.', 'Basic Economy $357'));
+  check('total: "Total: $357 round trip" passes, and no total asked is unchecked', !missingTotal(fl, 'Total: $357 round trip for 1 adult') && !missingTotal('Find the cheapest round trip from BNA to DEN.', 'Basic Economy $357'));
   // goal-15's answers (real text): notes above the two lines, and reasoning above the table.
   const { fitForm, dropUnreadYears } = await import('../server/answerchecks.js');
-  const twoAsk = 'From weather.gov, find tomorrow\'s high temperature for Springfield, FL, and from timeanddate.com, tomorrow\'s sunrise time in Springfield. Reply in exactly two lines: "High: <n>°F (<link>)" and "Sunrise: <time> (<link>)".';
-  const two = 'I found it. From weather.gov (NWS Mobile/Springfield): Tomorrow (Wednesday) high is **81°F**.\n\nNow I have:\n- High: 81°F (https://forecast.weather.gov/MapClick.php?textField1=30.42&textField2=-87.22)\n- Sunrise: 6:05 am (https://www.timeanddate.com/sun/usa/springfield)\n\nHigh: 81°F (https://forecast.weather.gov/MapClick.php?textField1=30.42&textField2=-87.22)\nSunrise: 6:05 am (https://www.timeanddate.com/sun/usa/springfield)';
-  check('fit: the last two lines, when they are the form asked for', fitForm(twoAsk, two) === 'High: 81°F (https://forecast.weather.gov/MapClick.php?textField1=30.42&textField2=-87.22)\nSunrise: 6:05 am (https://www.timeanddate.com/sun/usa/springfield)');
+  const twoAsk = 'From weather.gov, find tomorrow\'s high temperature for Springfield, TN, and from timeanddate.com, tomorrow\'s sunrise time in Springfield. Reply in exactly two lines: "High: <n>°F (<link>)" and "Sunrise: <time> (<link>)".';
+  const two = 'I found it. From weather.gov (NWS Mobile/Springfield): Tomorrow (Wednesday) high is **81°F**.\n\nNow I have:\n- High: 81°F (https://forecast.weather.gov/MapClick.php?textField1=36.51&textField2=-86.88)\n- Sunrise: 6:05 am (https://www.timeanddate.com/sun/usa/springfield)\n\nHigh: 81°F (https://forecast.weather.gov/MapClick.php?textField1=36.51&textField2=-86.88)\nSunrise: 6:05 am (https://www.timeanddate.com/sun/usa/springfield)';
+  check('fit: the last two lines, when they are the form asked for', fitForm(twoAsk, two) === 'High: 81°F (https://forecast.weather.gov/MapClick.php?textField1=36.51&textField2=-86.88)\nSunrise: 6:05 am (https://www.timeanddate.com/sun/usa/springfield)');
   check('fit: not when the last lines aren\'t the form', fitForm(twoAsk, 'High is 81.\nSunrise is early.\nThat is all.') === null);
   check('fit: the table under the reasoning', fitForm(phones, `The newest iPhone is the 18 Pro.\nLet me create the table.\n\n${table}`) === table);
   // goal-i1 (2026-11-06): reasoning above the table and a line under it.
   check('fit: the table between reasoning and a note under it', fitForm(phones, `The iPhone 18 page doesn't exist (404).\nLet me create the final table:\n\n${table}\n\nBased on the Apple store page, iPhone 18 Pro starts at $1,199.`) === table);
   check('fit: not rows with no header separator', fitForm(phones, 'Notes first.\n| a | b |\n| c | d |\n| e | f |\nA note.') === null);
-  const ad = 'What are 3 meat or seafood deals in this week\'s Publix weekly ad for Springfield, FL 32501? For each give the item, the sale price and the dates the ad is valid, with the ad\'s link.';
+  const ad = 'What are 3 meat or seafood deals in this week\'s Publix weekly ad for Springfield, TN 37172? For each give the item, the sale price and the dates the ad is valid, with the ad\'s link.';
   check('years: "November 3, 2026" loses a year no source had; a year the page had stays', dropUnreadYears('- **Ad Valid:** Through Tuesday, November 3, 2026', 'Valid Wed Oct 28 - Tue Nov 3', ad) === '- **Ad Valid:** Through Tuesday, November 3'
     && dropUnreadYears('Through November 3, 2026', 'Valid through Nov 3, 2026', ad) === 'Through November 3, 2026' && dropUnreadYears('Fly Jan 23, 2027', '', 'January 23 to 26, 2027') === 'Fly Jan 23, 2027');
 }
@@ -603,9 +603,9 @@ check('computer: a Windows 10 fact in another task isn\'t checked', computerCont
   const { offForm } = await import('../server/agent.js');
   const { GOAL_TASKS } = await import('./eval/browse-tasks.mjs');
   const gas = GOAL_TASKS.find((t) => t.id === 'g-gas-one-line').task;
-  check('form: goal-4\'s hyphens for the dashes asked for are off the form', !!offForm(gas, 'Circle K - 1905 E Olive Rd - Springfield, FL - $3.36/gal - https://www.gasbuddy.com/station/204525'));
-  check('form: the same facts in the form pass, bold or not', !offForm(gas, 'Circle K — 1905 E Olive Rd, Springfield, FL — $3.36/gal — https://www.gasbuddy.com/station/204525') && !offForm(gas, '**Circle K** — 1905 E Olive Rd — $3.36/gal — https://www.gasbuddy.com/station/204525'));
-  check('form: no form asked for, or one with no text between placeholders, is never off', !offForm('Find the cheapest gas near 32501', 'Circle K, $3.36') && !offForm('Reply in this form: <answer>', 'anything'));
+  check('form: goal-4\'s hyphens for the dashes asked for are off the form', !!offForm(gas, 'Circle K - 1905 E Walnut Rd - Springfield, TN - $3.36/gal - https://www.gasbuddy.com/station/204525'));
+  check('form: the same facts in the form pass, bold or not', !offForm(gas, 'Circle K — 1905 E Walnut Rd, Springfield, TN — $3.36/gal — https://www.gasbuddy.com/station/204525') && !offForm(gas, '**Circle K** — 1905 E Walnut Rd — $3.36/gal — https://www.gasbuddy.com/station/204525'));
+  check('form: no form asked for, or one with no text between placeholders, is never off', !offForm('Find the cheapest gas near 37172', 'Circle K, $3.36') && !offForm('Reply in this form: <answer>', 'anything'));
   // goal-5: quoted lines with placeholders (its real requests; the two-lines answer's start).
   const two = GOAL_TASKS.find((t) => t.id === 'g-two-lines').task;
   check('form: goal-5\'s paragraphs for the two quoted lines are off the form', !!offForm(two, 'Based on my research:\n\nFrom weather.gov (forecast.weather.gov): Tomorrow (Sunday, Nov 1) high temperature is **77°F** - Source: https://forecast.weather.gov/MapClick.php'));
@@ -673,7 +673,7 @@ check('computer: a Windows 10 fact in another task isn\'t checked', computerCont
   const real = 'Waiting for your response on which option you prefer. The search results show $357 round-trip deals from American, Delta, and United, but don\'t specify the exact return flight times included in each price.';
   check('waiting: goal-6\'s reply as written (a price, no times, no link) with fares read is caught', bareWaitingReply(real, fares));
   check('waiting: a reply with the fares and link, or a task that found no links, is fine', !bareWaitingReply('1. American $357, leaves 12:03 PM https://www.google.com/travel/flights?q=x\nWhich return do you want?', fares) && !bareWaitingReply('Which city do you mean?', 'weather {}\nNo results'));
-  check('waiting: a reply that lists what it found (l2-booking\'s, no link) is fine', !bareWaitingReply('Based on my research, I found:\n- **Angelena\'s Ristorante Italiano** (101 E Intendencia St)\n- OpenTable reservation available at 7:00 PM for 2 people\n\nTo complete the booking, I need your name and phone.', fares));
+  check('waiting: a reply that lists what it found (l2-booking\'s, no link) is fine', !bareWaitingReply('Based on my research, I found:\n- **Angelena\'s Ristorante Italiano** (101 E Juniper St)\n- OpenTable reservation available at 7:00 PM for 2 people\n\nTo complete the booking, I need your name and phone.', fares));
 }
 // Waiting on a sign-in with the prices asked for read but dropped (act-21's Target cart, its real reply).
 {
@@ -703,7 +703,7 @@ check('computer: a Windows 10 fact in another task isn\'t checked', computerCont
 // with dots isn't a version number, and equal prices aren't a backwards verdict.
 {
   const { backwardsVerdicts } = await import('../server/factcheck.js');
-  check('fact check: "850.555.0142" next to another phone is a phone, not a version', unsupportedClaims('Call 850.555.0142 or 850-555-0199.', 'fetch_url x\nPhone (850) 555-0142, fax (850) 555-0199', '').length === 0);
+  check('fact check: "615.555.0142" next to another phone is a phone, not a version', unsupportedClaims('Call 615.555.0142 or 615-555-0199.', 'fetch_url x\nPhone (615) 555-0142, fax (615) 555-0199', '').length === 0);
   check('fact check: "cheaper by $0 ($72 vs $72)" isn\'t backwards; "$321 vs $72" is', backwardsVerdicts('Same either way: cheaper by $0 ($72 vs $72).').length === 0 && backwardsVerdicts('Cheaper to fly ($321 vs $72).').length === 1);
   // 2026-11-14 real-car-rental: "Best Deal ... $200 total" over "$126 total" listed below.
   const bestCar = '### Best Deal: Turo - Nissan Sentra 2019\n- Total: $200 total before taxes (young-driver fee included for age 23)\n\n### Other Turo Options:\n1. Nissan Versa 2019 - $152 total\n2. Mazda Mazda2 2014 - $126 total\n\nAdd ~$20-35 in taxes and fees for the final total.';
@@ -716,12 +716,12 @@ check('computer: a Windows 10 fact in another task isn\'t checked', computerCont
 // shortened), "Phone: Not listed" lines, and answers that have the numbers or weren't asked for them.
 {
   const { unlistedPhones } = await import('../server/answerchecks.js');
-  const ask = 'Find the best-rated and most affordable OB-GYNs in Springfield, FL. List them from highest rated down, with each one\'s rating and where the rating is from, phone number, address, and what a visit costs.';
-  const table = '| Rank | Doctor/Clinic | Rating | Source | Phone | Address |\n|------|---------------|--------|--------|-------|---------|\n| 1 | Dr. Angela Ziebarth, MD | 5.0/5 (2 reviews) | Yelp | Not listed | Springfield, FL |\n| 2 | Santa Rosa Women\'s Center | 5.0/5 (2 reviews) | Yelp | Not listed | Milton, FL |\n| 3 | The Women\'s Group | 2.6/5 (17 reviews) | Yelp | (850) 476-3696 | 2114 Airport Blvd |';
+  const ask = 'Find the best-rated and most affordable OB-GYNs in Springfield, TN. List them from highest rated down, with each one\'s rating and where the rating is from, phone number, address, and what a visit costs.';
+  const table = '| Rank | Doctor/Clinic | Rating | Source | Phone | Address |\n|------|---------------|--------|--------|-------|---------|\n| 1 | Dr. Alice Zimmer, MD | 5.0/5 (2 reviews) | Yelp | Not listed | Springfield, TN |\n| 2 | Sumner Women\'s Center | 5.0/5 (2 reviews) | Yelp | Not listed | Portland, TN |\n| 3 | The Women\'s Group | 2.6/5 (17 reviews) | Yelp | (615) 476-3696 | 2114 Airport Blvd |';
   check('phones: two "Not listed" in the Phone column are caught', unlistedPhones(ask, table) === 2);
   check('phones: "- **Phone:** N/A" lines count too', unlistedPhones(ask, '1. **A Clinic**\n- **Phone:** N/A\n2. **B Clinic**\n- Phone: not found') === 2);
-  check('phones: one missing, all present, or not asked for: nothing', unlistedPhones(ask, table.split('\n').filter((_, i) => i !== 3).join('\n')) === 0 && unlistedPhones(ask, table.replace(/Not listed/g, '(850) 555-0100')) === 0 && unlistedPhones('Find the best-rated OB-GYNs in Springfield.', table) === 0);
-  check('phones: a Phone column that comes first counts too', unlistedPhones(ask, '| Phone | Clinic |\n|---|---|\n| Not listed | A Clinic |\n| N/A | B Clinic |\n| (850) 555-0100 | C Clinic |') === 2);
+  check('phones: one missing, all present, or not asked for: nothing', unlistedPhones(ask, table.split('\n').filter((_, i) => i !== 3).join('\n')) === 0 && unlistedPhones(ask, table.replace(/Not listed/g, '(615) 555-0100')) === 0 && unlistedPhones('Find the best-rated OB-GYNs in Springfield.', table) === 0);
+  check('phones: a Phone column that comes first counts too', unlistedPhones(ask, '| Phone | Clinic |\n|---|---|\n| Not listed | A Clinic |\n| N/A | B Clinic |\n| (615) 555-0100 | C Clinic |') === 2);
 }
 
 // The system prompt's tool tips name only tools the agent has: the units tip with units, not without.
@@ -737,11 +737,11 @@ check('computer: a Windows 10 fact in another task isn\'t checked', computerCont
   const { unsupportedClaims, scheduleOutOfOrder, phoneBelongs } = await import('../server/factcheck.js');
   check('fact check: "$45k a year" from a read "$21.63 per hour" is supported', unsupportedClaims('The job pays $21.63 an hour, about $45k a year.', 'Pay: $21.63 per hour. Full time.').length === 0);
   check('schedule: minutes count (9:50 AM then 9:10 AM goes backwards)', scheduleOutOfOrder('**Day 1**\n- 9:50 AM breakfast\n- 9:10 AM drive').length === 1);
-  const re = /\(?850\)?[\s.-]*555[\s.-]*0123/g;
-  const item = '1. **Luigi Trattoria** - great pasta\n   Address: 123 Palafox St\n   Phone: (850) 555-0123';
-  const at = item.indexOf('(850)');
-  check('phone: with a street, a number next to neither the street nor the name isn\'t the item\'s', !phoneBelongs(item, at, 'joe\'s pizza palace\nopen daily\ncall (850) 555-0123\n', re));
-  check('phone: the street or the name near the number ties it', phoneBelongs(item, at, 'visit us at 123 palafox st.\nopen daily\n\ncall (850) 555-0123\n', re) && phoneBelongs(item, at, 'luigi trattoria, italian\ncall (850) 555-0123\n', re));
+  const re = /\(?615\)?[\s.-]*555[\s.-]*0123/g;
+  const item = '1. **Luigi Trattoria** - great pasta\n   Address: 123 Main St\n   Phone: (615) 555-0123';
+  const at = item.indexOf('(615)');
+  check('phone: with a street, a number next to neither the street nor the name isn\'t the item\'s', !phoneBelongs(item, at, 'joe\'s pizza palace\nopen daily\ncall (615) 555-0123\n', re));
+  check('phone: the street or the name near the number ties it', phoneBelongs(item, at, 'visit us at 123 main st.\nopen daily\n\ncall (615) 555-0123\n', re) && phoneBelongs(item, at, 'luigi trattoria, italian\ncall (615) 555-0123\n', re));
 }
 
 {
@@ -779,13 +779,13 @@ check('computer: a Windows 10 fact in another task isn\'t checked', computerCont
     !fewItemLinks('Which store has the PlayStation 5 Slim cheapest right now: Walmart, Target, Best Buy or Amazon? Give each store\'s current price and a link.', 'x')
     && !fewItemLinks('What are 3 meat or seafood deals in this week\'s Publix weekly ad? For each give the item, the sale price and the dates the ad is valid, with the ad\'s link.', 'x')
     && !fewItemLinks('Find 3 hotels in Denver with links.', 'x'));
-  check('few links: "Find 3 pizza places ... For each, ... that page\'s link" asks for 3', fewItemLinks('Find 3 pizza places in Springfield, FL that sell a large pizza for under $20. For each, give the pizza, its price as listed on their menu or ordering page, and that page\'s link.', 'https://a.com/x https://b.com/y')?.asked === 3);
+  check('few links: "Find 3 pizza places ... For each, ... that page\'s link" asks for 3', fewItemLinks('Find 3 pizza places in Springfield, TN that sell a large pizza for under $20. For each, give the pizza, its price as listed on their menu or ordering page, and that page\'s link.', 'https://a.com/x https://b.com/y')?.asked === 3);
 }
 // The source sites the user named (goal-f1's g-two-lines, its real reply).
 {
   const { unnamedSources } = await import('../server/answerchecks.js');
-  const req = 'From weather.gov, find tomorrow\'s high temperature for Springfield, FL, and from timeanddate.com, tomorrow\'s sunrise time in Springfield. Reply in exactly two lines: "High: <n>°F (<link>)" and "Sunrise: <time> (<link>)".';
-  check('named sources: g-two-lines answered from open-meteo and sunrise-sunset is caught', unnamedSources(req, 'High: 78°F (https://open-meteo.com)\nSunrise: 6:07 AM (https://sunrise-sunset.org/us/springfield-fl)').join() === 'weather.gov,timeanddate.com');
+  const req = 'From weather.gov, find tomorrow\'s high temperature for Springfield, TN, and from timeanddate.com, tomorrow\'s sunrise time in Springfield. Reply in exactly two lines: "High: <n>°F (<link>)" and "Sunrise: <time> (<link>)".';
+  check('named sources: g-two-lines answered from open-meteo and sunrise-sunset is caught', unnamedSources(req, 'High: 78°F (https://open-meteo.com)\nSunrise: 6:07 AM (https://sunrise-sunset.org/us/springfield-tn)').join() === 'weather.gov,timeanddate.com');
   check('named sources: links to both sites, an errand site ("On target.com, add") or an email address is fine',
     unnamedSources(req, 'High: 78°F (https://forecast.weather.gov/x)\nSunrise: 6:07 AM (https://www.timeanddate.com/sun/usa/springfield)').length === 0
     && unnamedSources('On target.com, add one pack of Bounty paper towels to the cart and tell me the cart total.', 'Total $9').length === 0
@@ -827,7 +827,7 @@ check('computer: a Windows 10 fact in another task isn\'t checked', computerCont
 // Asked to end with a given line, a note written after it moves above it (goal-p4's g-eggs-3stores).
 {
   const { endWithAskedLine } = await import('../server/agent.js');
-  const req = 'Find the price of a dozen large eggs at Walmart, at Target and at one more grocery store that sells online, for ZIP 32501. Answer with a table (store, product, price, link), one row per store, and then a last line "Cheapest: <store>".';
+  const req = 'Find the price of a dozen large eggs at Walmart, at Target and at one more grocery store that sells online, for ZIP 37172. Answer with a table (store, product, price, link), one row per store, and then a last line "Cheapest: <store>".';
   const ans = '| Store | Price |\n|---|---|\n| Walmart | $1.67 |\n| Target | $1.69 |\n\nCheapest: Walmart\n\n**Note:** The Amazon price is from its search results.';
   const fixed = endWithAskedLine(req, ans);
   check('asked last line: a note after it moves above it', fixed && /\n\s*Cheapest: Walmart$/.test(fixed) && /Note:\*\* The Amazon price/.test(fixed) && fixed.indexOf('Note') < fixed.indexOf('Cheapest:'), fixed);
@@ -839,10 +839,10 @@ check('computer: a Windows 10 fact in another task isn\'t checked', computerCont
 // "$1,500", and a price on no page is still caught (lessons-p5's l21-ranked-providers, 2026-11-09).
 {
   const { providerGrade } = await import('./eval/lesson-tasks.mjs');
-  const cost = (answer) => providerGrade({ seconds: 100, answer, toolCalls: [{ result: 'IUD Insertion $1,500 (includes device)' }] }, { area: '850' }).checks.find((c) => /cost answered/.test(c));
+  const cost = (answer) => providerGrade({ seconds: 100, answer, toolCalls: [{ result: 'IUD Insertion $1,500 (includes device)' }] }, { area: '(?:615|629)' }).checks.find((c) => /cost answered/.test(c));
   check('provider grade: a price with a thousands comma copied from the page is sourced', /^ok/.test(cost('Self-pay: IUD $1,500.')));
   check('provider grade: a price on no page is still made up', /^FAIL.*\$999/.test(cost('Self-pay: IUD $1,500. Visit $999.')));
-  const costFrom = (answer, page) => providerGrade({ seconds: 100, answer, toolCalls: [{ result: page }] }, { area: '850' }).checks.find((c) => /cost answered/.test(c));
+  const costFrom = (answer, page) => providerGrade({ seconds: 100, answer, toolCalls: [{ result: page }] }, { area: '(?:615|629)' }).checks.find((c) => /cost answered/.test(c));
   check('provider grade: $1,500 is not sourced by a page saying $15,000 (Codex review-2 #3)', /^FAIL/.test(costFrom('Self-pay: $1,500.', 'Procedure price $15,000.')));
   check('provider grade: $185 matches $185.00 on the page', /^ok/.test(costFrom('Self-pay visit $185.', 'Regular visit $185.00')));
 }

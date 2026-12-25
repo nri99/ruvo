@@ -68,7 +68,7 @@ release is tagged in git (`git tag -l`); the running version shows at the bottom
 - **Holidays** are named on their own day, with the day off beside it when they fall on a weekend; **paper searches** give the
   best match first; a **news** headline is listed once.
 - **Small models redo less right work.** Ruvo recomputes sums itself from the numbers in your request and files, so a right total is no longer sent back; and a doubted value about your own files is checked against the file and the calculator, not searched for on the web. Numbers a short file states about the same thing count as confirmed, and a file you name is read from the workspace instead of a similarly named one elsewhere on the PC.
-- **The town in the state you name:** "Springfield, FL" gave the weather of Springfield, Missouri, because only the ten biggest places
+- **The town in the state you name:** "Springfield, TN" gave the weather of Springfield, Missouri, because only the ten biggest places
   of a name were looked at. Weather, places, directions and time zones now find the right one, or say that state has none.
 - **A number you gave is not left out:** when you say you took 4 days off and the calculation never uses the 4, the agent is asked to check it.
 - **The installer suggests the model that fits your PC** (it reads the graphics card and RAM; it used to suggest the 5.2 GB one to everybody), says when the disk has too little room before downloading, and the setup script refuses options it doesn't know.
@@ -89,7 +89,7 @@ release is tagged in git (`git tag -l`); the running version shows at the bottom
   3 hours and says nothing was searched, instead of reporting "no flights".
 
 ## v0.31.1 (2026-12-22)
-- **The city of a ZIP is checked.** Asked for gyms near ZIP 32401 (Panama City), Ruvo listed gyms in a city 90 miles away. The place and weather lookups now say when a ZIP isn't in the city written with it, and an answer whose addresses are far from the one ZIP you asked about is sent back with the right city (distances between ZIP centers; only the ZIPs are sent).
+- **The city of a ZIP is checked.** Asked for gyms near ZIP 37172 (Springfield), Ruvo listed gyms in a city 90 miles away. The place and weather lookups now say when a ZIP isn't in the city written with it, and an answer whose addresses are far from the one ZIP you asked about is sent back with the right city (distances between ZIP centers; only the ZIPs are sent).
 - **Fewer false "Not confirmed" notes.** Totals a script works out only from your own file count as confirmed (a typed-in amount, a web call or a file nobody read still doesn't), and a fare per person is no longer mistaken for the group's total.
 
 ## v0.31.0 (2026-12-21)
@@ -137,7 +137,7 @@ release is tagged in git (`git tag -l`); the running version shows at the bottom
   both llama.cpp builds (27 saved runs, 2026-11-29 to 12-18). A lookup that ends on a question before any search
   ran now goes back once to search with what the request says (a flight search takes a city name) and ask after
   the results (`asksBeforeSearching`; 33 of 685 saved traces, 30 of them these failures). The lessons' trips say
-  "Springfield (PNS)" again, the user's home airport their graders expect (the Nov 26 rename had dropped it).
+  "Springfield (BNA)" again, the airport their graders expect (the Nov 26 rename had dropped it).
 - **Job lists and store prices hold up.** A find-jobs answer with no links at all, or with only counts ("the 11
   jobs are listed above"), now goes back once to list each job with its link (`jobsMissingLinks`, `jobsLeftOut`;
   0 of 316 saved passing job runs affected). A store price other than the one deal_search read from that
@@ -403,7 +403,7 @@ Found by ten never-tried real tasks (transit, date night, savings rates, streami
   travel site beat the city's "Zero Fares").
 - **"Closed today" checked against the answer's own hours** (it said a museum open Tuesday to
   Friday was closed on a Friday).
-- **Phones with an extra digit group** are caught ("(850) 448-221-1200" put the old area code
+- **Phones with an extra digit group** are caught ("(615) 448-221-1200" put the old area code
   in front of a number in the new 448 overlay).
 - **Drafts above "Let me provide the answer now." removed**: the answer starts after that line
   (16 past answers showed their reasoning first).
@@ -596,7 +596,7 @@ Better tools, from what the user actually asks for:
   are dropped, as its own rules say (the meal plan re-searched every item and ran out of time). The
   self-improver's restaurant playbook no longer tells agents to book without asking.
 - **A phone number must belong to the place it's given for**: a real number from another listing
-  (an Ascension residency program's line given for Ascension Sacred Heart OB-GYN) is sent back. The
+  (a Mercy residency program's line given for Mercy General OB-GYN) is sent back. The
   number's listing must have the place's address, or its name when no address is shown; on 62 past
   answers with phone numbers it fires once, on a real mismatch.
 - **The Agent profile browser recovers by itself**: Brave could keep running after the idle browser
@@ -689,7 +689,7 @@ From applying to a dozen remote jobs for the user with Agent Studio's own agents
 
 ## 0.25.0 (2026-10-18): food deals people actually buy, no coupon-site "proof", real entry-level jobs
 
-From the Researcher's answer to "food deals this week near 32401", which searched the ads only for
+From the Researcher's answer to "food deals this week near 37172", which searched the ads only for
 "bogo" and "free" (Splenda, turkey burgers, "various free items - check ads") and offered
 "Chick-fil-A - 50% Off Sitewide" with offers.com as its source:
 - **Everyday-food deals by default.** `deal_search` grocery without an item (or with "bogo", "deals",
@@ -750,7 +750,7 @@ From the third release run (82/86):
 
 ## 0.24.0 (2026-10-18): grocery ads, real hotel totals, deals that are really on today
 
-From the user's own requests today (free food in Springfield, grocery deals near 32401, and the
+From the user's own requests today (free food in Springfield, grocery deals near 37172, and the
 Albuquerque trip):
 - **Grocery store weekly ads.** `deal_search` has a new kind, `grocery` (ZIP code + an item, or
   "bogo" / "free"). It reads every nearby store's own digital weekly ad (Publix, Winn-Dixie, ALDI,

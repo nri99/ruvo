@@ -11,7 +11,7 @@ check('"not on sale" in a numbered item', hit(steam, '1. Hades - $6.24 (was $24.
 check('the same words for a request that is not about sales are fine', hit('Best PC games under $10?', '1. Terraria - $9.99, not on sale right now').length === 0);
 check('a notes line under the table is not part of the last row', hit(steam, '| 1 | Hades | $6.24 | $24.99 |\n\n- Terraria: no active discount').length === 0);
 
-const food = 'Find the best food deals tonight near Springfield, FL 32401';
+const food = 'Find the best food deals tonight near Springfield, TN 37172';
 check('a deal for another area', hit(food, '### 5. Chick-fil-A free entree\n- Where: Participating Tampa Bay-area restaurants').map((x) => x.phrase).join() === 'Tampa Bay-area restaurants');
 check('the user\'s own area is fine', hit(food, '### 1. Pizza Hut\n- Where: Springfield-area locations only').length === 0);
 check('"buy a dozen at regular price, get one for 13 cents" is a deal condition', hit(food, '### 1. Krispy Kreme 13c dozen\n- Price: Buy any dozen at regular price, get a dozen for 13 cents\n- What you get: a dozen for 13 cents (plus your choice of dozen at regular price)').length === 0);

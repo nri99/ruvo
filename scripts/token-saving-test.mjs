@@ -75,11 +75,11 @@ check('a fare and time read earlier in the chat aren\'t called unsourced', !/\$7
 // Oversized latest-turn parallel tool results (e.g., 4x 10K deal_search results) must still fit the context window.
 const ag3 = new Agent(hub, { name: 'Parallel overflow test', model: 'x', workspace: fs.mkdtempSync(path.join(tmp, 'ws-')) });
 ag3.charsPerToken = 3.5;
-const bigDeal = (idx) => `Searched 8 combinations, cheapest shown $${300 + idx}\n1. PNS -> CITY${idx}, 2027-01-05 to 2027-01-07: cheapest shown $${300 + idx}\n`
+const bigDeal = (idx) => `Searched 8 combinations, cheapest shown $${300 + idx}\n1. BNA -> CITY${idx}, 2027-01-05 to 2027-01-07: cheapest shown $${300 + idx}\n`
   + Array.from({ length: 120 }, (_, k) => `Option ${k}: Airline ${idx} $${400 + k} https://flights.example.test/${idx}/${k} extra itinerary filler text`).join('\n');
 const fullDeals = [0, 1, 2, 3].map((i) => bigDeal(i).slice(0, 10000));
 ag3.messages = [
-  { role: 'user', content: 'Find the cheapest travel deals for 2027 from PNS.' },
+  { role: 'user', content: 'Find the cheapest travel deals for 2027 from BNA.' },
   {
     role: 'assistant',
     content: '',

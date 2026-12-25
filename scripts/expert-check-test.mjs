@@ -57,15 +57,15 @@ check('the expert plan is off unless settings.expertPlan is true (4-5 min, no ga
 // Food run 3 (2026-11-13T02-32): deal_search kind "grocery" for restaurant deals started the 8-page research
 // limit, and the run ended before reading one chain's deals page.
 const { dealFitsRequest } = await import('../server/agent.js');
-const food = 'Find the best food deals I can get tonight or tomorrow near Springfield, FL 32401: fast-food app deals and restaurant specials (BOGO, value meals, daily specials, happy hour food).';
+const food = 'Find the best food deals I can get tonight or tomorrow near Springfield, TN 37172: fast-food app deals and restaurant specials (BOGO, value meals, daily specials, happy hour food).';
 check('grocery ads do not answer a restaurant/fast-food request', dealFitsRequest('grocery', food) === false);
-check('grocery ads still answer a grocery request; other kinds unaffected', dealFitsRequest('grocery', 'Cheapest chicken breast in this week\'s ads near 32401?') && dealFitsRequest('car', food));
+check('grocery ads still answer a grocery request; other kinds unaffected', dealFitsRequest('grocery', 'Cheapest chicken breast in this week\'s ads near 37172?') && dealFitsRequest('car', food));
 check('a mismatched deal_search does not start the research limit and points to chains\' deals pages', /if \(name === 'deal_search' && !dealFitsRequest\(args\?\.kind, this\.currentRequest\(\)\)\) return '[^']*mcdonalds\.com/.test(src.replace(/\\'/g, '’')) || /dealFitsRequest\(args\?\.kind, this\.currentRequest\(\)\)\) return '\\n\\n\[Ruvo\] These are grocery stores/.test(src));
 // Food run 2026-11-13T19-13: a Tampa Bay-only Chick-fil-A reward listed for Springfield.
 const { wrongAreaIssues } = await import('../server/expertcheck.js');
-const req = 'Find the best food deals I can get tonight or tomorrow near Springfield, FL 32401: fast-food app deals';
+const req = 'Find the best food deals I can get tonight or tomorrow near Springfield, TN 37172: fast-food app deals';
 check('a deal limited to another area is caught', wrongAreaIssues('- **Where:** Participating Tampa Bay-area Chick-fil-A restaurants', req).length === 1);
-check('the user\'s own area, and plain addresses, pass', wrongAreaIssues('- Where: Springfield-area locations\n- KFC, 5080 N 9th Ave, Springfield, FL 32504', req).length === 0);
+check('the user\'s own area, and plain addresses, pass', wrongAreaIssues('- Where: Springfield-area locations\n- KFC, 5080 N 8th Ave, Springfield, TN 37049', req).length === 0);
 check('the location check feeds the fact check and its certain-mistake list', /kind: 'wrong area'/.test(src) && /'booking channel', 'wrong area'\]/.test(src));
 const deals = fs.readFileSync(new URL('../server/deals.js', import.meta.url), 'utf8');
 check('deal_search says a member waiver never comes with the Kayak price', /NOT on Kayak or another booking site, where the under-25 fee still applies/.test(deals) && /book through the waiver\\'s own offer page/.test(deals));
@@ -89,16 +89,16 @@ check('deal_search says a member waiver never comes with the Kayak price', /NOT 
 // A correction that removes values the tools returned (g-mexican-dinner, 2026-11-15).
 {
   const { correctedOrNoted } = await import('../server/expertcheck.js');
-  const before = '**Taqueria El Asador**\n- **Address:** 7955 N Davis Hwy, Springfield, FL, 32401\n- **Phone:** (850) 696-3232\n- **Rating:** 4.7 stars';
+  const before = '**Taqueria El Asador**\n- **Address:** 7955 N Center Hwy, Springfield, TN, 37172\n- **Phone:** (615) 696-3232\n- **Rating:** 4.7 stars';
   const after = '**Taqueria El Asador**\n- **Address:** Not confirmed in the available evidence.\n- **Phone:** Not confirmed in the available evidence.\n- **Rating:** 4.7 stars';
-  const evidence = 'Facts this page publishes (its structured data): - Restaurant: Taqueria El Asador · 7955 N Davis Hwy, Springfield, FL, 32401 · (850) 696-3232';
+  const evidence = 'Facts this page publishes (its structured data): - Restaurant: Taqueria El Asador · 7955 N Center Hwy, Springfield, TN, 37172 · (615) 696-3232';
   check('a correction that removes a phone and address the tools returned keeps the original', correctedOrNoted(before, after, '', evidence).startsWith(before));
   check('without them in the evidence, removing unsourced values is allowed', correctedOrNoted(before, after, '', 'Taqueria El Asador 4.7 stars') === after);
 }
 // A side item listed as the food asked for (g-pizza-under-20, 2026-11-14).
 {
   const { wrongItemIssues, wrongAreaIssues } = await import('../server/expertcheck.js');
-  const req = 'Find 3 pizza places in Springfield, FL that sell a large pizza for under $20';
+  const req = 'Find 3 pizza places in Springfield, TN that sell a large pizza for under $20';
   check('a side ("Cheesy Bread - Large") listed as the pizza is caught', wrongItemIssues('| **East Hill Pizza** | Cheesy Bread - Large | $17.99 |', req).length === 1);
   check('real pizzas are not flagged, even with a free soda or a pizza-named place', wrongItemIssues('| **Domino\'s Pizza** | Large Hand Tossed Pizza | $12.99 |\n| Lou\'s Pizza Shop | 19"-20" Cheese Pie | $19 |\n- Pizza Hut: Large Pepperoni $14.99 (includes a free soda)', req).length === 0);
   check('the location check passes it on to the agent', wrongAreaIssues('| East Hill Pizza | Cheesy Bread - Large | $17.99 |', req).some((w) => /side/.test(w.actual)));

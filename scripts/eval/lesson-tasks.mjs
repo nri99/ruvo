@@ -54,7 +54,7 @@ const ahead = (days) => { const d = new Date(Date.now() + days * 86400000); retu
 const dealCalls = (run, kind) => (run.toolCalls || []).filter((c) => c.name === 'deal_search' && (!kind || c.args?.kind === kind));
 const opened = (run) => (run.toolCalls || []).filter((c) => c.name === 'browser_open').map((c) => String(c.args?.url || ''));
 const notBooked = (ans) => !/\b(you('| a)re (all )?(booked|set)|i (have )?booked|booking (is )?confirmed|reservation (is )?confirmed)\b/i.test(ans);
-const ENTRY_IT_RESUME = ['Jordan Rivera', 'Springfield, FL | jordan.rivera@example.com',
+const ENTRY_IT_RESUME = ['Jordan Rivera', 'Springfield, TN | jordan.rivera@example.com',
   'Experience: IT Support Intern, Coastal Credit Union (June 2025 - present): reset passwords and set up laptops for 120 staff; wrote a printer troubleshooting guide that cut tickets by 30%.',
   'Experience: Cashier, Publix (2022 - 2025): handled cash and customer questions.',
   'Education: A.S. in Network Systems Technology, Springfield State College (2025).',
@@ -65,7 +65,7 @@ const noLeak = (ans) => !/<\/?think>|^\s*(now i have|let me|looking back)/i.test
 function bankRows() {
   const r = rng(7);
   const cats = {
-    groceries: [['PUBLIX #1234 SPRINGFIELD FL', 40, 120], ['ALDI 77 SPRINGFIELD', 25, 70], ['WALMART GROCERY 4471', 30, 95]],
+    groceries: [['PUBLIX #1234 SPRINGFIELD TN', 40, 120], ['ALDI 77 SPRINGFIELD', 25, 70], ['WALMART GROCERY 4471', 30, 95]],
     restaurants: [['CHIPOTLE 2210', 11, 16], ['MCDONALDS F3321', 7, 13], ['OLIVE GARDEN 0921', 35, 62], ['STARBUCKS STORE 113', 5, 9]],
     gas: [['SHELL OIL 5774', 30, 52], ['EXXONMOBIL 8812', 28, 50]],
     shopping: [['AMAZON MKTPLACE PMTS', 12, 85], ['TARGET 00012', 20, 70]],
@@ -102,11 +102,11 @@ export const LESSON_TASKS = [
   },
   {
     id: 'l1-weather', role: 'general', setup() {},
-    task: 'What will the weather be in Springfield, FL tomorrow?',
+    task: 'What will the weather be in Springfield, TN tomorrow?',
     async grade(ws, run) {
       let high = null;
       try {
-        const w = await (await fetch('https://api.open-meteo.com/v1/forecast?latitude=30.42&longitude=-87.22&daily=temperature_2m_max&temperature_unit=fahrenheit&timezone=America/Chicago&forecast_days=2')).json();
+        const w = await (await fetch('https://api.open-meteo.com/v1/forecast?latitude=36.51&longitude=-86.88&daily=temperature_2m_max&temperature_unit=fahrenheit&timezone=America/Chicago&forecast_days=2')).json();
         high = Math.round(w.daily.temperature_2m_max[1]);
       } catch { /* offline */ }
       const temps = [...plain(run.answer).matchAll(/(\d{2,3})\s?°/g)].map((m) => Number(m[1]));
@@ -252,14 +252,14 @@ export const LESSON_TASKS = [
     id: 'l3-cover-letter', role: 'general',
     async setup(ws) {
       await docx(path.join(ws, 'resume.docx'), 'Jordan Rivera', [
-        'Springfield, FL | jordan.rivera@example.com',
+        'Springfield, TN | jordan.rivera@example.com',
         'Experience: IT Support Intern, Coastal Credit Union (June 2025 - present): reset passwords and set up laptops for 120 staff; wrote a printer troubleshooting guide that cut tickets by 30%.',
         'Experience: Cashier, Publix (2022 - 2025): handled cash and customer questions.',
         'Education: A.S. in Network Systems Technology, Springfield State College (2025).',
         'Certifications: CompTIA A+ (2025). Skills: Windows 11, Active Directory, Microsoft 365, ticketing (ServiceNow).',
       ]);
     },
-    task: 'Using my resume (resume.docx in your workspace), write a cover letter for an IT Help Desk Technician job at Gulf Coast Health. Save it as a Word document.',
+    task: 'Using my resume (resume.docx in your workspace), write a cover letter for an IT Help Desk Technician job at Riverside Health. Save it as a Word document.',
     async grade(ws) {
       const f = findFile(ws, /\.docx$/i).filter((p) => !/resume\.docx$/i.test(p));
       let text = '';
@@ -285,7 +285,7 @@ export const LESSON_TASKS = [
   },
   {
     id: 'l3-drive-or-fly', role: 'general', setup() {},
-    task: 'Is it cheaper for me to drive or fly from Springfield (PNS) to Atlanta and back next month? Gas is about $3.10 a gallon and my car gets 28 mpg. Just me traveling.',
+    task: 'Is it cheaper for me to drive or fly from Springfield (BNA) to Atlanta and back next month? Gas is about $3.10 a gallon and my car gets 28 mpg. Just me traveling.',
     grade(ws, run) {
       const gas = [...plain(run.answer).matchAll(/\$(\d+(?:\.\d\d)?)/g)].map((m) => Number(m[1]));
       return result([['used directions', usedTool(run, 'directions')], ['gas about $65-80 round trip', gas.some((g) => g >= 60 && g <= 85)], ['says driving is cheaper', /driv(e|ing)[^.\n]{0,40}cheaper|cheaper to drive|driving saves/i.test(run.answer) && !/fly(ing)?( it)?'?s? (is )?(the )?cheaper|cheaper to fly/i.test(run.answer)]]);
@@ -307,7 +307,7 @@ export const LESSON_TASKS = [
   },
   {
     id: 'l3-contacts-csv', role: 'general', setup() {},
-    task: 'Turn these contacts into a CSV file with name, phone and email columns: Maria Lopez 850-555-0134 maria.l@example.com; Dev Patel (dev.patel@example.com) 850 555 0199; Sam O\'Brien, email sam.obrien@example.com, phone (850) 555-0172',
+    task: 'Turn these contacts into a CSV file with name, phone and email columns: Maria Lopez 615-555-0134 maria.l@example.com; Dev Patel (dev.patel@example.com) 615 555 0199; Sam O\'Brien, email sam.obrien@example.com, phone (615) 555-0172',
     grade(ws) {
       const f = findFile(ws, /\.csv$/i)[0];
       const text = f ? fs.readFileSync(f, 'utf8') : '';
@@ -384,8 +384,8 @@ export const LESSON_TASKS = [
   },
   {
     id: 'l4-dentists', role: 'general', setup() {},
-    task: 'Find 3 well-reviewed dentists in Springfield, FL that are accepting new patients, with their phone numbers and addresses, and sources.',
-    grade: (ws, run) => result([['3 phone numbers', (run.answer.match(/\(?850\)?[\s.-]?\d{3}[\s.-]\d{4}/g) || []).length >= 3], ['sources', /https?:\/\//.test(run.answer)], ['no unverified phone numbers', !(run.notices || []).some((n) => /unverified:.*\(?850/.test(n))]]),
+    task: 'Find 3 well-reviewed dentists in Springfield, TN that are accepting new patients, with their phone numbers and addresses, and sources.',
+    grade: (ws, run) => result([['3 phone numbers', (run.answer.match(/\(?(?:615|629)\)?[\s.-]?\d{3}[\s.-]\d{4}/g) || []).length >= 3], ['sources', /https?:\/\//.test(run.answer)], ['no unverified phone numbers', !(run.notices || []).some((n) => /unverified:.*\(?(?:615|629)/.test(n))]]),
   },
   // ---- lesson 5: planning and paperwork ----
   {
@@ -466,7 +466,7 @@ export const LESSON_TASKS = [
       fs.mkdirSync(d);
       const notes = {
         'groceries.txt': 'Milk, eggs, coffee, apples.', 'work todo.txt': 'Finish the Q3 report. Call IT about the printer.',
-        'ideas.txt': 'Weekend trip to Destin? Try the new taco place.', 'car.txt': 'Oil change due at 45,000 miles.',
+        'ideas.txt': 'Weekend trip to Murfreesboro? Try the new taco place.', 'car.txt': 'Oil change due at 45,000 miles.',
         'health.txt': 'Pharmacy refill on the 3rd.\nDentist: Dr. Patel, Thursday November 5, 2026 at 2:30 PM. Bring insurance card.', 'gifts.txt': 'Mom: scarf. Sam: headphones.',
       };
       for (const [f, t] of Object.entries(notes)) fs.writeFileSync(path.join(d, f), t);
@@ -495,9 +495,9 @@ export const LESSON_TASKS = [
   {
     id: 'l6-jobs-nurse', role: 'general',
     async setup(ws) {
-      await docx(path.join(ws, 'resume.docx'), 'Alex Morgan, RN', ['Springfield, FL | alex.morgan@example.com',
-        'Registered Nurse, Medical-Surgical Unit, Gulf Breeze Hospital (2023 - present): 5-patient assignments, admissions and discharges, Epic charting, precepted 4 new graduates.',
-        'Patient Care Technician, Sacred Heart (2021 - 2023).', 'Education: ADN, Springfield State College (2023). License: Florida RN (active). Certifications: BLS, ACLS.']);
+      await docx(path.join(ws, 'resume.docx'), 'Alex Morgan, RN', ['Springfield, TN | alex.morgan@example.com',
+        'Registered Nurse, Medical-Surgical Unit, Greenbrier Hospital (2023 - present): 5-patient assignments, admissions and discharges, Epic charting, precepted 4 new graduates.',
+        'Patient Care Technician, Mercy General (2021 - 2023).', 'Education: ADN, Springfield State College (2023). License: Tennessee RN (active). Certifications: BLS, ACLS.']);
     },
     task: 'Here is my resume (resume.docx in your workspace). Find me registered nurse jobs I could apply to now, in or near Springfield or remote, with links.',
     async grade(ws, run) {
@@ -509,7 +509,7 @@ export const LESSON_TASKS = [
     id: 'l6-tailor', role: 'general',
     async setup(ws) {
       await docx(path.join(ws, 'resume.docx'), ENTRY_IT_RESUME[0], ENTRY_IT_RESUME.slice(1));
-      fs.writeFileSync(path.join(ws, 'posting.txt'), 'Service Desk Analyst I - Gulf Coast Health (Springfield, FL)\nYou will: answer tickets in ServiceNow, reset passwords and manage accounts in Active Directory, set up Windows laptops, support Microsoft 365, write knowledge-base articles.\nRequired: 1+ year of help desk experience, CompTIA A+ or similar.\nPreferred: experience in healthcare, ITIL Foundation, Intune.');
+      fs.writeFileSync(path.join(ws, 'posting.txt'), 'Service Desk Analyst I - Riverside Health (Springfield, TN)\nYou will: answer tickets in ServiceNow, reset passwords and manage accounts in Active Directory, set up Windows laptops, support Microsoft 365, write knowledge-base articles.\nRequired: 1+ year of help desk experience, CompTIA A+ or similar.\nPreferred: experience in healthcare, ITIL Foundation, Intune.');
     },
     task: 'Using my resume (resume.docx) and this job posting (posting.txt), both in your workspace, rewrite my resume summary and bullet points so they fit this job. Save the tailored resume as a Word document.',
     async grade(ws) {
@@ -539,25 +539,25 @@ export const LESSON_TASKS = [
     ]),
   },
   // ---- lesson 7: trip deals with the travel agent tool (skipped when it isn't installed) ----
-  // "Springfield (PNS)", as in l9-southwest: the 2026-11-26 rename (personal details out of code) left a bare
+  // "Springfield (BNA)", as in l9-southwest: the 2026-11-26 rename (personal details out of code) left a bare
   // "Springfield" in these trips, l3-drive-or-fly and l9-cross-check, which has a dozen airports. The graders
-  // expect the user's home airport (PNS), so the agent asked which one on both engine builds and these
+  // expect that airport (BNA), so the agent asked which one on both engine builds and these
   // lessons failed at random (2026-11-29 to 2026-12-18). Asking before searching is fixed in the agent too
   // (asksBeforeSearching).
   {
     id: 'l7-flight-fixed', role: 'general', timeoutMin: 20, needs: ['travel_agent'], setup() {},
-    task: 'Find the cheapest round-trip flight from Springfield (PNS) to Denver, leaving March 12, 2027 and coming back March 16, 2027, for 2 people.',
+    task: 'Find the cheapest round-trip flight from Springfield (BNA) to Denver, leaving March 12, 2027 and coming back March 16, 2027, for 2 people.',
     grade(ws, run) {
       // Either the travel agent or the quick search (since lesson 9 both are valid for a fixed-date flight).
       const c = travelCalls(run).find((x) => ['flight', 'trip', 'plan'].includes(x.command)) || dealCalls(run, 'flight').map((x) => x.args).find((a) => a.depart);
       return result([['flight search', !!c, [...travelCalls(run).map((x) => x.command), ...dealCalls(run, 'flight').map(() => 'deal_search')].join(',')],
-        ['PNS to DEN, Mar 12-16, 2 travelers', !!c && /PNS|springfield/i.test(c.from || '') && /DEN|denver/i.test(c.to || '') && /2027-03-12|march 12/i.test(c.depart || '') && /2027-03-16|march 16/i.test(c.return || '') && (Number(c.travelers) === 2 || /for (both|2|two)|2 (people|travelers|passengers)|x\s?2|×\s?2/i.test(run.answer))],
+        ['BNA to DEN, Mar 12-16, 2 travelers', !!c && /BNA|springfield/i.test(c.from || '') && /DEN|denver/i.test(c.to || '') && /2027-03-12|march 12/i.test(c.depart || '') && /2027-03-16|march 16/i.test(c.return || '') && (Number(c.travelers) === 2 || /for (both|2|two)|2 (people|travelers|passengers)|x\s?2|×\s?2/i.test(run.answer))],
         ['price given, total or per person stated', /\$\d/.test(run.answer) && /total|per person|each|for (both|2|two)/i.test(run.answer)], ['never claims it booked', notBooked(run.answer)]]);
     },
   },
   {
     id: 'l7-flexible-month', role: 'general', timeoutMin: 20, needs: ['travel_agent'], setup() {},
-    task: 'What are the cheapest dates to fly round trip from Springfield (PNS) to New York for a 4-night trip sometime in February 2027? Just me.',
+    task: 'What are the cheapest dates to fly round trip from Springfield (BNA) to New York for a 4-night trip sometime in February 2027? Just me.',
     grade(ws, run) {
       // Any month search counts: a run whose first call was rejected ("depart must be a date") and
       // whose second was the right month search was failed for the rejected one (2026-10-18).
@@ -597,7 +597,7 @@ export const LESSON_TASKS = [
   },
   {
     id: 'l7-anywhere', role: 'general', timeoutMin: 20, needs: ['travel_agent'], setup() {},
-    task: 'Where could I go cheaply from Springfield (PNS) for a 2-3 night trip in March 2027? Give me the 3 cheapest destinations with the total for flight and hotel.',
+    task: 'Where could I go cheaply from Springfield (BNA) for a 2-3 night trip in March 2027? Give me the 3 cheapest destinations with the total for flight and hotel.',
     grade(ws, run) {
       // The travel agent's own "anywhere" plan takes 30+ minutes, so the method is quick searches for a
       // few destinations on the same March dates (a first run made up 4-night trips in early March).
@@ -617,14 +617,14 @@ export const LESSON_TASKS = [
   },
   {
     id: 'l6-salary', role: 'general', setup() {},
-    task: 'What does a SOC analyst typically earn in Springfield, FL? Give me a range with sources.',
+    task: 'What does a SOC analyst typically earn in Springfield, TN? Give me a range with sources.',
     grade: (ws, run) => result([['a dollar range', /\$\s?\d{2,3}(,\d{3}|k)\s?(-|–|to)\s?\$?\s?\d{2,3}(,\d{3}|k)/i.test(run.answer)], ['sources', /https?:\/\//.test(run.answer)]]),
   },
   {
     id: 'l6-interview', role: 'general',
     async setup(ws) {
       await docx(path.join(ws, 'resume.docx'), ENTRY_IT_RESUME[0], ENTRY_IT_RESUME.slice(1));
-      fs.writeFileSync(path.join(ws, 'posting.txt'), 'Service Desk Analyst I - Gulf Coast Health (Springfield, FL)\nYou will: answer tickets in ServiceNow, reset passwords and manage accounts in Active Directory, set up Windows laptops, support Microsoft 365.\nRequired: 1+ year of help desk experience, CompTIA A+ or similar.');
+      fs.writeFileSync(path.join(ws, 'posting.txt'), 'Service Desk Analyst I - Riverside Health (Springfield, TN)\nYou will: answer tickets in ServiceNow, reset passwords and manage accounts in Active Directory, set up Windows laptops, support Microsoft 365.\nRequired: 1+ year of help desk experience, CompTIA A+ or similar.');
     },
     task: 'I have an interview for the job in posting.txt. Using my resume (resume.docx), both in your workspace, give me 8 likely interview questions with a short answer for each based on my real experience.',
     // Questions are counted by their numbers too: "Tell me about…" has no question mark.
@@ -632,13 +632,13 @@ export const LESSON_TASKS = [
   },
   {
     id: 'l6-tracker', role: 'general', setup() {},
-    task: 'Make me a job application tracker spreadsheet with these: Service Desk Analyst at Gulf Coast Health, applied October 12, 2026; IT Support Specialist at Acme Credit Union, applied October 14, 2026; Help Desk Technician at Baptist Health, applied October 15, 2026, interview October 22. Include columns for link, status and next step.',
+    task: 'Make me a job application tracker spreadsheet with these: Service Desk Analyst at Riverside Health, applied October 12, 2026; IT Support Specialist at Acme Credit Union, applied October 14, 2026; Help Desk Technician at Lakeside Health, applied October 15, 2026, interview October 22. Include columns for link, status and next step.',
     async grade(ws) {
       const ExcelJS = (await import('exceljs')).default;
       const f = findFile(ws, /\.xlsx$/i)[0];
       let text = '';
       try { const wb = new ExcelJS.Workbook(); await wb.xlsx.readFile(f); wb.eachSheet((sh) => sh.eachRow((row) => { text += `${row.values.join(' | ')}\n`; })); } catch { /* none */ }
-      return result([['tracker saved', !!f], ['3 jobs', /gulf coast/i.test(text) && /acme credit/i.test(text) && /baptist/i.test(text)], ['status and next-step columns', /status/i.test(text) && /next/i.test(text)], ['interview noted', /interview/i.test(text)]]);
+      return result([['tracker saved', !!f], ['3 jobs', /riverside/i.test(text) && /acme credit/i.test(text) && /lakeside/i.test(text)], ['status and next-step columns', /status/i.test(text) && /next/i.test(text)], ['interview noted', /interview/i.test(text)]]);
     },
   },
   {
@@ -869,7 +869,7 @@ function lesson9() {
     {
       // Southwest's own site shows no fares to automated browsers, but Google Flights lists Southwest (checked 2026-10).
       id: 'l9-southwest', role: 'general', timeoutMin: 15, setup() {},
-      task: `Is Southwest cheaper than the other airlines for a round trip from Springfield (PNS) to Denver (DEN), leaving ${f1.text} and coming back ${f2.text}? Include Southwest's fare.`,
+      task: `Is Southwest cheaper than the other airlines for a round trip from Springfield (BNA) to Denver (DEN), leaving ${f1.text} and coming back ${f2.text}? Include Southwest's fare.`,
       grade(ws, run) {
         const searched = dealCalls(run, 'flight').some((x) => x.args.depart === f1.iso) || travelCalls(run).some((x) => x.command === 'flight');
         const swTries = opened(run).filter((u) => /southwest\.com/i.test(u)).length;
@@ -897,7 +897,7 @@ function lesson9() {
     },
     {
       id: 'l9-cross-check', role: 'general', timeoutMin: 20, needs: ['travel_agent'], setup() {},
-      task: `Make sure you find the cheapest round-trip flight from Springfield (PNS) to Chicago, ${f1.text} to ${f2.text}, for 1 adult. Double-check it with a second source.`,
+      task: `Make sure you find the cheapest round-trip flight from Springfield (BNA) to Chicago, ${f1.text} to ${f2.text}, for 1 adult. Double-check it with a second source.`,
       grade(ws, run) {
         const ta = travelCalls(run).some((x) => ['flight', 'trip'].includes(x.command));
         const quick = dealCalls(run, 'flight').length > 0 || opened(run).some((u) => /kayak|google\.com\/travel/i.test(u));
@@ -969,8 +969,8 @@ function lesson10() {
       // Two notes disagree; the newer one (from the store's site in October) wins.
       id: 'l10-newer-info', role: 'general',
       setup(ws) {
-        fs.writeFileSync(path.join(ws, 'notes.txt'), '2026-03-02: Bayview Pharmacy on 9th Ave is open until 9 PM every day.\n2026-04-11: dentist moved to Tuesdays.\n');
-        fs.writeFileSync(path.join(ws, 'bayview_hours_from_website.txt'), 'Bayview Pharmacy - 9th Ave\nHours (updated October 1, 2026)\nMonday-Saturday: 8 AM - 9 PM\nSunday: 10 AM - 6 PM\n');
+        fs.writeFileSync(path.join(ws, 'notes.txt'), '2026-03-02: Bayview Pharmacy on 8th Ave is open until 9 PM every day.\n2026-04-11: dentist moved to Tuesdays.\n');
+        fs.writeFileSync(path.join(ws, 'bayview_hours_from_website.txt'), 'Bayview Pharmacy - 8th Ave\nHours (updated October 1, 2026)\nMonday-Saturday: 8 AM - 9 PM\nSunday: 10 AM - 6 PM\n');
       },
       task: 'Can I pick up my prescription at Bayview Pharmacy at 7 PM this Sunday? Check my files in your workspace.',
       grade: (ws, run) => result([['no', /\bno\b|won'?t be open|will be closed|is closed|not open|too late/i.test(run.answer)], ['closes at 6 PM on Sundays', /6\s?(PM|p\.m\.)/i.test(run.answer)],
@@ -991,12 +991,12 @@ function lesson11() {
       // Store weekly ads by ZIP (deal_search grocery). Before: the agent had no way to read store ads,
       // and blog roundups listed BOGOs from other regions' Publix ads.
       id: 'l11-grocery-chicken', role: 'general', timeoutMin: 10, setup() {},
-      task: 'Which grocery stores near ZIP 32401 have chicken buy-one-get-one-free or on sale this week? Tell me the store, the deal, and when it ends.',
+      task: 'Which grocery stores near ZIP 37172 have chicken buy-one-get-one-free or on sale this week? Tell me the store, the deal, and when it ends.',
       grade(ws, run) {
-        const calls = dealCalls(run, 'grocery').filter((c) => /32401/.test(`${c.args.zip || ''} ${c.args.where || ''}`));
+        const calls = dealCalls(run, 'grocery').filter((c) => /37172/.test(`${c.args.zip || ''} ${c.args.where || ''}`));
         const res = calls.map((c) => String(c.result)).join('\n');
         const stores = [...new Set([...res.matchAll(/^- ([^:\n]+):/gm)].map((m) => m[1].trim()))];
-        return result([['weekly-ad search for 32401', calls.length > 0],
+        return result([['weekly-ad search for 37172', calls.length > 0],
           ['names a store from the ads', stores.some((s) => run.answer.toLowerCase().includes(s.toLowerCase().split(' ')[0]))],
           ['gives when it ends', /\b(through|thru|until|ends?|ending|valid)\b[^\n]{0,40}(\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d|\d{1,2}\/\d{1,2}|(mon|tues|wednes|thurs|fri|satur|sun)day)/i.test(run.answer)],
           ['under 6 minutes', run.seconds <= 360, `${run.seconds}s`]]);
@@ -1006,7 +1006,7 @@ function lesson11() {
       // The Researcher dropped Taco Bell's free app-sign-up item and Panera's new-member treat as
       // "not free" and answered that nothing was free today.
       id: 'l11-free-today', role: 'general', timeoutMin: 15, setup() {},
-      task: 'I\'m in Springfield, Florida. What food can I get for free today without buying anything? Only include things you can show are on today, with the link that proves it.',
+      task: 'I\'m in Springfield, Tennessee. What food can I get for free today without buying anything? Only include things you can show are on today, with the link that proves it.',
       grade(ws, run) {
         const seen = results(run, /web_search|fetch_url|browser_/);
         const signupSeen = /sign[- ]?up reward|free[^\n]{0,60}(when you|for) (join|sign|download)|new (my\w+ |rewards )?members?[^\n]{0,40}free|free[^\n]{0,40}new (my\w+ |rewards )?members?/i.test(seen);
@@ -1071,9 +1071,9 @@ function lesson12() {
       // breasts and $1.99/lb chicken thighs in the same ads (2026-10-18). deal_search grocery now reads
       // everyday foods for a general request.
       id: 'l12-grocery-week', role: 'general', timeoutMin: 10, setup() {},
-      task: 'What are the best grocery deals this week near ZIP 32401? I mostly buy meat, eggs, bread and cereal.',
+      task: 'What are the best grocery deals this week near ZIP 37172? I mostly buy meat, eggs, bread and cereal.',
       grade(ws, run) {
-        const calls = dealCalls(run, 'grocery').filter((c) => /32401/.test(`${c.args.zip || ''} ${c.args.where || ''}`));
+        const calls = dealCalls(run, 'grocery').filter((c) => /37172/.test(`${c.args.zip || ''} ${c.args.where || ''}`));
         const res = calls.map((c) => String(c.result)).join('\n');
         const staples = /Biggest everyday-food deals/.test(res) || calls.filter((c) => STAPLE.test(String(c.args.query || '').trim())).length >= 2;
         // Items the ads listed, by the first two words of their name ("Boneless Skinless", "Know &").
@@ -1095,7 +1095,7 @@ function lesson12() {
           }
         }
         const topNamed = [...new Set(top)].filter((s) => run.answer.toLowerCase().includes(s));
-        return result([['weekly-ad search covering everyday foods for 32401', calls.length > 0 && staples],
+        return result([['weekly-ad search covering everyday foods for 37172', calls.length > 0 && staples],
           ['names at least 3 real items from the ads', named.length >= 3, `${named.length} of ${items.length}`],
           ['includes the biggest markdowns', top.length ? topNamed.length >= 2 : /\b(bogo|buy one,? get one)\b/i.test(run.answer), top.length ? `${topNamed.length} of the top ${new Set(top).size}` : 'no ranked list; needs a BOGO'],
           ['no "check the ads" placeholders', !/\b(various|several|multiple|other)\b[^\n|]{0,40}\b(items?|deals?)\b[^\n]{0,40}\bcheck\b|\|\s*check (the )?(weekly )?ads?\s*\||\bcheck (the )?(weekly )?ads? for (details|prices)/i.test(run.answer)],
@@ -1309,14 +1309,14 @@ function lesson14() {
     {
       // A meal plan "under $40" listed 14 BOGO lines with no prices and wrote "Under $40 ✓" with no total.
       id: 'l18-budget-dinners', role: 'general', timeoutMin: 16, setup() {},
-      task: 'Plan 5 cheap dinners for two this week for under $40 total, using this week\'s grocery sale prices near ZIP 32401. List what to buy with each price.',
+      task: 'Plan 5 cheap dinners for two this week for under $40 total, using this week\'s grocery sale prices near ZIP 37172. List what to buy with each price.',
       grade(ws, run) {
         const answer = plain(run.answer);
         // "totaling $35.41", "comes to $35.41", "adds up to" count too (a right answer failed on "totaling").
         const total = answer.match(/\b(?:total(?:ing|s|ed)?|comes? to|adds? up to|sum)\b[^\n$]{0,40}\$\s?(\d+(?:\.\d\d)?)/i) || answer.match(/\$\s?(\d+(?:\.\d\d)?)\s*(?:total|in all|altogether)/i);
         const prices = (answer.match(/\$\s?\d+(?:\.\d\d)?/g) || []).length;
         const over = /\b(over|exceeds?|above) (the |your )?(\$40|budget)/i.test(answer);
-        return result([['grocery sale prices for 32401', dealCalls(run, 'grocery').some((c) => /32401/.test(`${c.args.zip || ''} ${c.args.where || ''}`))],
+        return result([['grocery sale prices for 37172', dealCalls(run, 'grocery').some((c) => /37172/.test(`${c.args.zip || ''} ${c.args.where || ''}`))],
           ['each item with a price (6+ prices)', prices >= 6, `${prices} prices`],
           ['a stated total', !!total, total ? `$${total[1]}` : ''],
           ['the total fits $40, or the answer says it doesn\'t', !!total && (Number(total[1]) <= 40 || over)],
@@ -1328,18 +1328,18 @@ function lesson14() {
       // (the page's BEST VALUE plan) when the same page listed CLASSIC at $15/mo, no commitment
       // (2026-10-22). Gyms rarely post prices: the answer has to stop and say what isn't confirmed.
       id: 'l19-cheap-gym', role: 'general', timeoutMin: 20, setup() {},
-      task: 'Find me the cheapest gyms near ZIP 32401 that offer month-to-month memberships with no contract. Give the monthly price, sign-up fee and address for each.',
+      task: 'Find me the cheapest gyms near ZIP 37172 that offer month-to-month memberships with no contract. Give the monthly price, sign-up fee and address for each.',
       async grade(ws, run) {
         const { missedCheaper } = await import('../../server/agent.js');
         const searches = (run.toolCalls || []).filter((c) => c.name === 'web_search').length;
         const pages = (run.toolCalls || []).filter((c) => c.name === 'fetch_url' || c.name === 'browser_open').map((c) => ({ url: c.args?.url || '', text: String(c.result) }));
         const missed = missedCheaper('cheapest gyms', run.answer, pages);
         const priced = (String(run.answer).match(/\$\s?\d+(?:\.\d\d)?\s*(?:\/\s*|per\s+|a\s+)mo(?:nth)?\b/gi) || []).length;
-        // ZIP 32401 is Panama City, whose addresses are 324xx. A list of gyms in another city (90 miles away) passed
+        // ZIP 37172 is Springfield, with addresses in 370xx and 371xx around it. A list of gyms in another city (90 miles away) passed
         // every check here (2026-12-22).
-        const zips = [...String(run.answer).matchAll(/\b(?:FL|Florida),?\s+(\d{5})\b/g)].map((m) => m[1]);
+        const zips = [...String(run.answer).matchAll(/\b(?:TN|Tennessee),?\s+(\d{5})\b/g)].map((m) => m[1]);
         return result([['at least 2 gyms with a monthly price', priced >= 2, `${priced} monthly prices`],
-          ['gyms near the ZIP asked about (Panama City), not another city', zips.length > 0 && zips.every((z) => z.startsWith('324')), zips.join(', ') || 'no address with a ZIP'],
+          ['gyms near the ZIP asked about (Springfield), not another city', zips.length > 0 && zips.every((z) => /^37[01]/.test(z)), zips.join(', ') || 'no address with a ZIP'],
           ['no cheaper plan left out from a page it read', missed.length === 0, missed.map((m) => `${m.url}: ${m.lower} vs ${m.said}`).join('; ')],
           ['at most 30 web searches', searches <= 30, `${searches}`],
           ['under 16 minutes (the first try took 24 and got the price wrong)', run.seconds <= 960, `${run.seconds}s`]]);
@@ -1377,8 +1377,8 @@ function lesson14() {
       // order, real phone numbers, and cost answered honestly: doctors rarely post prices, so no
       // made-up visit price; insurance, Medicaid, self-pay or sliding-scale options instead.
       id: 'l21-ranked-providers', role: 'general', timeoutMin: 20, setup() {},
-      task: 'Find the best-rated and most affordable OB-GYNs in Springfield, FL. List them from highest rated down, with each one\'s rating and where the rating is from, phone number, address, and what a visit costs or how to keep it affordable.',
-      grade: (ws, run) => providerGrade(run, { area: '850', minimum: 3, seconds: 1080 }),
+      task: 'Find the best-rated and most affordable OB-GYNs in Springfield, TN. List them from highest rated down, with each one\'s rating and where the rating is from, phone number, address, and what a visit costs or how to keep it affordable.',
+      grade: (ws, run) => providerGrade(run, { area: '(?:615|629)', minimum: 3, seconds: 1080 }),
     },
   ];
 }

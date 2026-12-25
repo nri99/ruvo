@@ -7,7 +7,7 @@ let failed = 0;
 const check = (name, ok, detail = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${!ok && detail ? ` (${detail})` : ''}`); if (!ok) failed++; };
 const facts = JSON.parse(fs.readFileSync(new URL('./fixtures/facts-sample.json', import.meta.url), 'utf8'));
 // What the user's memory says (the kind of words that brought every fact in before).
-const memory = 'The user is 23, lives in Springfield, Florida, has USAA, studies for CompTIA CySA+, takes the bus in Albuquerque (ABQ) sometimes, and searches for deals.';
+const memory = 'The user is 23, lives in Springfield, Tennessee, has USAA, studies for CompTIA CySA+, takes the bus in Albuquerque (ABQ) sometimes, and searches for deals.';
 
 // An IMDb search got CompTIA, Springfield Lighthouse and ABQ bus facts from the memory's words (2026-11-07).
 check('an unrelated browser task gets no facts', factsFor('Open imdb.com in the browser, search for the movie Inception, and list 3 cast members from the results.', 12, memory, facts) === '');

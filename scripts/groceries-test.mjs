@@ -83,12 +83,12 @@ check('"1/" before a price is just the price', formatItem({ merchant_name: 'Publ
   check('ads: a sale that starts this very moment is running, not "starts"', /Gala/.test(atStart) && !/starts/.test(atStart));
   // The ad's link (goal-7, 2026-11-01): each listed chain with a known weekly-ad page gets it; others don't.
   const { adLinks } = await import('../server/groceries.js');
-  const pub = await groceryDeals({ zip: '32501', query: 'meat' }, { now, adSource: async (_z, w) => (w === 'chicken' ? [
+  const pub = await groceryDeals({ zip: '37172', query: 'meat' }, { now, adSource: async (_z, w) => (w === 'chicken' ? [
     { name: 'Just Bare Chicken Thighs', merchant_name: 'Publix', sale_story: 'BOGO SAVE UP TO $5.69', valid_from: new Date(now - 864e5).toISOString(), valid_to: new Date(now + 3 * 864e5).toISOString() },
     { name: 'Chicken Wings', merchant_name: 'Rouses Supermarkets', current_price: 3.99, original_price: 9.99, valid_from: new Date(now - 864e5).toISOString(), valid_to: new Date(now + 864e5).toISOString() },
   ] : []) });
   check('ads: a listed Publix deal comes with Publix\'s own weekly-ad link', pub.includes('Publix: https://www.publix.com/savings/weekly-ad') && !/Rouses Supermarkets: https/.test(pub));
-  check('ads: one item\'s search links the ad too', (await groceryDeals({ zip: '32501', query: 'eggs' }, { now, adSource: async () => [{ name: 'Eggs', merchant_name: 'Winn-Dixie', current_price: 2.99, valid_from: new Date(now - 864e5).toISOString(), valid_to: new Date(now + 864e5).toISOString() }] })).includes('Winn-Dixie: https://www.winndixie.com/weeklyad'));
+  check('ads: one item\'s search links the ad too', (await groceryDeals({ zip: '37172', query: 'eggs' }, { now, adSource: async () => [{ name: 'Eggs', merchant_name: 'Winn-Dixie', current_price: 2.99, valid_from: new Date(now - 864e5).toISOString(), valid_to: new Date(now + 864e5).toISOString() }] })).includes('Winn-Dixie: https://www.winndixie.com/weeklyad'));
   check('ads: no known ad page, no link line', adLinks(['Store A', 'Rouses Supermarkets']) === '');
   const { percentOff } = await import('../server/groceries.js');
   check('ads: "Save $4" on a $6 price is 40% off', Math.round(percentOff({ name: 'x', current_price: 6, sale_story: 'Save $4' })) === 40);

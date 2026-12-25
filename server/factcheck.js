@@ -112,7 +112,7 @@ export function unsupportedClaims(answer, evidence, context = '', now = new Date
     (placed[key] ||= { value: m[0].trim(), ok: false }).ok ||= phoneBelongs(prose, m.index, ev, re);
   }
   for (const p of Object.values(placed)) if (!p.ok) flag(p.value, 'phone number of another place');
-  // A phone with an extra group: "(850) 448-221-1200" put the old area code in front of a number
+  // A phone with an extra group: "(615) 448-221-1200" put the old area code in front of a number
   // already in the new 448 overlay (2026-10-23). The ten digits inside it matched, so check the shape.
   for (const m of prose.matchAll(/(?<![\d-])\(?\d{3}\)?[\s.-]?\d{3}[\s.-]\d{3}[\s.-]\d{4}(?![\d-])/g)) {
     flag(m[0].trim(), `phone number with ${m[0].replace(/\D/g, '').length} digits`);
@@ -670,7 +670,7 @@ export function scheduleOutOfOrder(answer) {
 }
 
 // Whether a phone number found in the sources belongs to the place the answer gives it for. An
-// OB-GYN search gave Ascension Sacred Heart OB-GYN (5153 N 9th Ave) the number of an Ascension
+// OB-GYN search gave Mercy General OB-GYN (5153 N 8th Ave) the number of a Mercy
 // residency program on Trinity Drive (2026-10-22): real digits, wrong place. The answer's item is its
 // heading, numbered or bold line, down to the next one or the first plain paragraph after the list.
 // Within 800 characters of the number in the sources (its listing) there must be the

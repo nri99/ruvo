@@ -44,7 +44,7 @@ export async function findPlaces({ what, location, radius_miles: radiusMiles = 5
   // When every Overpass mirror is busy (all four were, in a test run), the name index still finds
   // most kinds of place by their word ("pharmacy", "dentist").
   // Urgent care is a clinic whose name or tags say so: amenity=clinic alone listed a dialysis center, an ENT practice and
-  // an OB-GYN program for "urgent care near 32401" (2026-11-19 tool tour). Few exist, so the search widens to 15 miles.
+  // an OB-GYN program for "urgent care near 37172" (2026-11-19 tool tour). Few exist, so the search widens to 15 miles.
   const urgent = URGENT.test(q);
   let found, reach = radius;
   if (urgent) {
@@ -64,7 +64,7 @@ export async function findPlaces({ what, location, radius_miles: radiusMiles = 5
 
 const URGENT = /urgent care|walk-?in|immediate care/;
 const URGENT_NAMES = 'urgent|walk.?in|immediate care|express care|convenient care|minute ?clinic|quick ?care|after.?hours|prompt care|carespot|patient first|fast ?track';
-// A map entry whose "name" is only its house number or its street ("8105", "Creighton Road" with no number) is an
+// A map entry whose "name" is only its house number or its street ("8105", "Chestnut Road" with no number) is an
 // unnamed building, not a business someone can look up.
 export const addressName = (r) => /^\d+[a-z]?$/i.test(String(r.name).trim()) || (!!r.street && String(r.name).trim().toLowerCase() === r.street.trim().toLowerCase());
 async function urgentCare(place, radius) {

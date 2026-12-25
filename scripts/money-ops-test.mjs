@@ -168,7 +168,7 @@ try {
     JSON.stringify({ stale: stale.length, netProfit: sold?.netProfit, sum }));
 
   // 7. Weekly Staples Digest + Early-Bird Job Scout (zero-GPU)
-  const staples = await moneyops.runWeeklyStaplesDigest(null, { weeklyStaples: { zip: '32401', items: ['chicken breast', 'eggs'] } }, {
+  const staples = await moneyops.runWeeklyStaplesDigest(null, { weeklyStaples: { zip: '37172', items: ['chicken breast', 'eggs'] } }, {
     now: fakeNow,
     runGrocery: async (q) => `Weekly ads for ${q}:\n- Publix: ${q} BOGO $2.99`,
     runGas: async () => 'Cheapest: Circle K, 100 Main St at $2.79/gal.',

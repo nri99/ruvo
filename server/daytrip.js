@@ -124,7 +124,7 @@ const miles = (a, b) => {
 // Across town: straight-line miles x 1.4 at about 20 mph in a city, plus 5 minutes to park; 5-minute steps.
 export const hop = (a, b) => Math.max(5, Math.ceil(((miles(a, b) * 1.4) / 20) * 60 / 5) * 5 + 5);
 // Real driving minutes between the candidate stops (one OSRM table request), as a hop function; null if the router
-// didn't answer. Straight lines planned Fort Pickens -> Fort Barrancas as 10 minutes across the bay channel; by road
+// didn't answer. Straight lines planned Fort Negley -> Fort Granger as 10 minutes across the bay channel; by road
 // it's most of an hour (2026-11-19 tool tour). Pairs the router can't connect count as 999 minutes (unreachable).
 export async function driveMatrix(points, fetchImpl = fetch) {
   if (points.length < 2 || points.length > 90) return null;
@@ -282,8 +282,8 @@ export async function dayTrip({ from, to, date, stops = 3, lunch = true, start =
   const els = (await ask(SIGHTS(5000, center.lat, center.lon))) ?? await (deps.nominatim || nominatim)(['museum', 'tourist attraction', 'park', 'zoo'], center, 3);
   if (els === null) throw new Error(`The OpenStreetMap map servers are busy. Use web_search for "things to do in ${to}" and places for a restaurant instead.`);
   const seen = new Set();
-  // The place asked for, when it is itself a sight ("Fort Pickens, FL"), is the first stop: the plan for Fort Pickens
-  // went to Fort Barrancas and a lighthouse and never to Fort Pickens (2026-11-19 tool tour). Of two map entries with
+  // The place asked for, when it is itself a sight ("Fort Negley, TN"), is the first stop: the plan for Fort Negley
+  // went to Fort Granger and a lighthouse and never to Fort Negley (2026-11-19 tool tour). Of two map entries with
   // the same name the better one is kept (sorted before de-duplicating; the first one seen was kept, a weak copy).
   const target = String(to).split(',')[0].trim().toLowerCase();
   const holiday = holidayOn(d, place.us);

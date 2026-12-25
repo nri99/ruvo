@@ -1,7 +1,7 @@
 // Grocery, pharmacy and dollar-store weekly-ad prices near a ZIP code, from Flipp: it hosts most US
 // stores' own digital circulars (Publix, Winn-Dixie, ALDI, Walmart, Target, Rouses, CVS, Dollar
 // General...) with each item's sale dates. Plain JSON, no browser and no model. Measured 2026-10-18
-// for 32401 (Springfield): 13 stores' current ads. In-app digital coupons are not in the ads.
+// for 37172 (Springfield): 13 stores' current ads. In-app digital coupons are not in the ads.
 const API = 'https://backflipp.wishabi.com/flipp/items/search';
 
 const day = (ms) => new Date(ms).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });

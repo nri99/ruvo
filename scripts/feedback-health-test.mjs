@@ -56,13 +56,13 @@ check('traceFor finds the task an answer belongs to (the second answer -> the se
 check('...and the first answer -> the first task, with the model step\'s time kept', traceFor('abc123', agent.events[1].ts, { dir })?.events.find((s) => s.type === 'assistant')?.secs === 4.2);
 
 // --- memory used, and forgetting a wrong line
-mem.writeNote('About me', '# About me\n\n- The user lives in Springfield, Florida (ZIP 32401) and usually flies out of Springfield (PNS) (2026-10-22)\n- The user flies from or near Albuquerque (2026-11-10)\n- The user is 23 (2026-10-01; you said: "I\'m 23")\n');
+mem.writeNote('About me', '# About me\n\n- The user lives in Springfield, Tennessee (ZIP 37172) and usually flies out of Springfield (BNA) (2026-10-22)\n- The user flies from or near Albuquerque (2026-11-10)\n- The user is 23 (2026-10-01; you said: "I\'m 23")\n');
 const prompt = mem.memoryForPrompt('find travel deals');
 const facts = mem.memoryFacts(prompt);
 check('memoryFacts lists the lines the task\'s instructions carried, without dates or quotes', facts.length === 3 && facts[1].text === 'The user flies from or near Albuquerque' && facts[2].text === 'The user is 23' && facts[0].note === 'About me', JSON.stringify(facts));
 const r = mem.forgetFact('The user flies from or near Albuquerque');
 const after = mem.readNote('About me');
-check('forgetting removes exactly that line', r.removed === 1 && !/Albuquerque/.test(after) && /Springfield \(PNS\)/.test(after) && /is 23/.test(after), after);
+check('forgetting removes exactly that line', r.removed === 1 && !/Albuquerque/.test(after) && /Springfield \(BNA\)/.test(after) && /is 23/.test(after), after);
 check('forgetting something not there removes nothing', mem.forgetFact('The user owns a boat').removed === 0);
 
 // --- Health

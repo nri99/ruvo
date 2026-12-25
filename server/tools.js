@@ -308,7 +308,7 @@ export function skipsSiteSearch(url, request, typedHosts = new Set()) {
   const site = (h) => h.split('.').slice(-2).join('.');
   if ([...typedHosts].some((h) => site(h) === site(host))) return '';
   const phrase = (req.match(/\bsearch (?:for|it for)\s+["“]([^"”\n]{2,80})["”]/i) || req.match(/\bsearch (?:for|it for)\s+([^,.;:!?\n]{2,60})/i) || [])[1]?.trim();
-  // Asked to enter something into the site's own box ("enter ZIP 32501 in its local forecast box"), any
+  // Asked to enter something into the site's own box ("enter ZIP 37172 in its local forecast box"), any
   // address with a query on that site comes from memory: browse-r6 opened weather.gov's MapClick.php
   // with coordinates and never used the box (2026-11-02).
   const entry = (req.match(/\b(?:enter|type|put|input)\s+["“]?([^"”\n]{2,40}?)["”]?\s+(?:in|into)\s+(?:its|the|their)\b[^.\n]{0,40}?\b(?:box|field|bar|form)\b/i) || [])[1]?.trim();

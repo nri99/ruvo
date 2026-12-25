@@ -17,7 +17,7 @@ Results on this page, in its order (10; names, prices and links as the page show
 Interactive elements (use the [number] as ref):
 [1] button "Open sparky, your AI shopping assistant"
 [2] a "Walmart Homepage" -> https://www.walmart.com/
-[3] button "How do you want your items? Springfield, 32503 • Springfield Cre"
+[3] button "How do you want your items? Springfield, 37080 • Springfield Cre"
 [4] input[search] "Search" placeholder="Search everything at Walmart online and " value="1 gallon milk"
 [5] button "Clear search field text"
 [6] button "Search"

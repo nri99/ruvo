@@ -218,7 +218,7 @@ const CATEGORY_RULES = [
   ['Dining', /restaurant|mcdonald|chick.?fil|starbucks|dunkin|taco|pizza|burger|wendy|subway|chipotle|doordash|uber ?eats|grubhub|cafe|coffee|grill|sonic|whataburger|panera|kitchen|bbq|olive garden|applebee|chili'?s|outback|red lobster|longhorn|texas roadhouse|cracker barrel|ihop|denny|waffle house|popeyes|\bkfc\b|arby|domino|papa john|little caesar|five guys|buffalo wild|wingstop|zaxby|raising cane|culver|jersey mike|jimmy john|firehouse sub|dairy queen|krispy kreme|steak|diner|sushi|bistro|tavern|\bpub\b|brewery|cantina|wings|dunkin|tropical smoothie|smoothie king|jack in the box|carl'?s jr|hardee|bojangles|cook ?out|panda express|qdoba|moe'?s|el chico|chuy|olive ?tree|pollo|(?<![a-z])(?:tst\*|toast ?tab|sq \*.{0,20}(?:coffee|cafe|bakery|donut|bbq|grill)|ihop|denny|waffle|wingstop|zaxby|popeyes|kfc\b|arby|five guys|jersey mike|jimmy john|domino|papa john|little caesar|bakery|bistro|diner\b|steakhouse|sushi|oyster)/i],
   ['Gas and auto', /(?<![a-z])(?:shell|exxon|chevron|\bbp\b|marathon|speedway|wawa|circle k|racetrac|murphy|valero|sunoco|gas\b|fuel|autozone|o'?reilly|jiffy|car wash|tires?\b)|(?<![a-z])(?:7-?eleven|buc-?ee|valvoline|quiktrip|sheetz|love'?s travel|pilot #|flying j|phillips 66|conoco|citgo|texaco|mobil\b|casey'?s|kwik trip|pep boys|advance auto|napa auto|firestone|discount tire|good ?year)/i],
   ['Subscriptions', /netflix|spotify|hulu|disney|youtube|apple\.com\/bill|itunes|amazon prime|prime video|hbo|max\.com|paramount|peacock|audible|patreon|chatgpt|openai|anthropic|claude|microsoft|xbox|playstation|nintendo|adobe|dropbox|google (one|storage)|icloud|onlyfans|siriusxm|planet fitness|la fitness|anytime fitness|crunch fitness|gold'?s gym|\bymca\b|peloton|\bgym\b|(?<![a-z])(?:planet fit|crunch fit|la fitness|anytime fit|club fees|gym (?:fee|member))/i],
-  ['Utilities and phone', /(?<![a-z])(?:electric|power|energy|water|sewer|utility|gulf power|fpl\b|verizon|at&t|t-?mobile|sprint|cox\b|comcast|xfinity|spectrum|internet|mint mobile|visible|frontier comm)|(?<![a-z])(?:att\*|util\b|utilities|electric)/i],
+  ['Utilities and phone', /(?<![a-z])(?:electric|power|energy|water|sewer|utility|fpl\b|verizon|at&t|t-?mobile|sprint|cox\b|comcast|xfinity|spectrum|internet|mint mobile|visible|frontier comm)|(?<![a-z])(?:att\*|util\b|utilities|electric)/i],
   ['Insurance', /(?<![a-z])(?:insurance|state farm|geico|progressive|allstate|usaa (p&c|ins)|life ins)/i],
   ['Housing', /(?<![a-z])(?:rent\b|mortgage|apartment|property mgmt|hoa\b|leasing)/i],
   ['Shopping', /(?<![a-z])(?:amazon|amzn|target|best buy|ebay|etsy|home depot|lowe'?s|ikea|temu|shein|walgreens|cvs|dollar (general|tree)|tj ?maxx|ross\b)|(?<![a-z])(?:best ?buy|kohl'?s|marshalls|ace (?:hardware|hdwe)|macy|nordstrom|old navy|sephora|ulta\b|michaels|hobby lobby|petsmart|petco|five below|big lots|staples|office depot|wayfair)/i],
@@ -271,7 +271,7 @@ export function merchantKey(desc) {
     .trim()
     .split(' ')
     // A descriptor ends "CITY ST": the state goes (any state, not the six from the owner's statements),
-    // and the city with it when the merchant has words of its own ("PUBLIX #1234 SPRINGFIELD FL" and
+    // and the city with it when the merchant has words of its own ("PUBLIX #1234 SPRINGFIELD TN" and
     // "PUBLIX #1234" were two merchants, 2026-10-25).
     .filter(Boolean)
     .reduce((w, x, i, all) => (i === all.length - 1 && STATE_CODES.has(x) ? (w.length >= 2 ? w.slice(0, -1) : w) : [...w, x]), [])

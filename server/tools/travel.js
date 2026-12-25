@@ -29,7 +29,7 @@ export default function travelTools(ctx) {
     day_trip: {
       schema: fn('day_trip', 'A one-day trip planned in code: the drive there, sights and a lunch spot that are open at their planned times that day, each with its hours and its own link, in time order, and the drive home. Use it FIRST for any day trip, "a day in <city>" or "things to do on <day>" plan, then answer from it (copy its times, hours and links).', {
         to: { type: 'string', description: 'The city or town to visit, e.g. "New Orleans, LA"' },
-        from: { type: 'string', description: 'Where the user starts (home city from memory if they don\'t say), e.g. "Springfield, FL"; leave out for a day in the city they are in' },
+        from: { type: 'string', description: 'Where the user starts (home city from memory if they don\'t say), e.g. "Springfield, TN"; leave out for a day in the city they are in' },
         date: { type: 'string', description: '"YYYY-MM-DD", or a weekday like "Saturday" (the next one)' },
         stops: { type: 'number', description: 'How many places to visit, not counting lunch (default 3)' },
         lunch: { type: 'boolean', description: 'Add a lunch spot (default true)' },
@@ -46,7 +46,7 @@ export default function travelTools(ctx) {
     travel_agent: {
       schema: fn('travel_agent', 'The user\'s own travel deal tool: checks many booking sites with true totals. Slower than deal_search (1-7 minutes) but thorough; use it to plan a trip or find the cheapest option for sure. command: plan (whole trip: dates, flight, hotel, car), flight, car (rental car), stay (hotel, plus car if car=true, when the flight is booked), deals (where to stay), trip (cheapest flight + hotel).', {
         command: { type: 'string', enum: TRAVEL_COMMANDS },
-        from: { type: 'string', description: 'Home/departure airport code, e.g. CMH (plan, flight, trip); for flight/trip several, comma-separated (PNS,MOB), are scanned together and ranked' },
+        from: { type: 'string', description: 'Home/departure airport code, e.g. CMH (plan, flight, trip); for flight/trip several, comma-separated (BNA,MEM), are scanned together and ranked' },
         to: { type: 'string', description: 'Destination: city or "anywhere" (plan), airport code (flight, trip; several comma-separated, e.g. SFO,OAK,SJC, are scanned together, 2 at a time, and ranked: one call instead of one per airport), rental car pick-up airport (car), or city (stay, deals)' },
         depart: { type: 'string', description: 'Departure, pick-up or check-in date' },
         return: { type: 'string', description: 'Return, drop-off or check-out date' },
@@ -169,7 +169,7 @@ export default function travelTools(ctx) {
         pickup: { type: 'string', description: 'Car: pick-up as "YYYY-MM-DD HH:MM", 24-hour (5 PM = 17:00)' },
         dropoff: { type: 'string', description: 'Car: drop-off as "YYYY-MM-DD HH:MM", 24-hour (6 AM = 06:00)' },
         driver_age: { type: 'number', description: 'Car: the driver\'s age, if known (from the request or memory)' },
-        from: { type: 'string', description: 'Flight: origin airport code or city; several, comma-separated ("PNS,MOB,MSY"), to compare them in one call. Anywhere or trip: up to 3, home first' },
+        from: { type: 'string', description: 'Flight: origin airport code or city; several, comma-separated ("BNA,MEM,MSY"), to compare them in one call. Anywhere or trip: up to 3, home first' },
         to: { type: 'string', description: 'Flight: destination airport code or city; several, comma-separated ("SFO,OAK,SJC")' },
         depart: { type: 'string', description: 'Flight: departure date YYYY-MM-DD, or a range "YYYY-MM-DD..YYYY-MM-DD" with nights to find the cheapest dates (every day in the range compared at once, up to about 6 months)' },
         return: { type: 'string', description: 'Flight: return date YYYY-MM-DD (leave out for one way)' },

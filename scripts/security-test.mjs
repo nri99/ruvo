@@ -178,7 +178,7 @@ check('an unknown action is refused', await security({ action: 'scan' }).then(()
   check('routing: sec-1\'s WHOIS question becomes whois lookups for 8.8.8.8 and wikipedia.org', JSON.stringify(asked) === JSON.stringify([{ action: 'whois', target: '8.8.8.8' }, { action: 'whois', target: 'wikipedia.org' }]), JSON.stringify(asked));
   check('routing: research\'s own query wording too', securityLookups('wikipedia.org domain registrar whois').length === 1 && securityLookups('8.8.8.8 IP address owner organization')[0]?.target === '8.8.8.8');
   check('routing: a CVE id becomes a cve lookup', securityLookups('CVE-2017-0144 EternalBlue details')[0]?.id === 'CVE-2017-0144');
-  check('routing: everyday questions about sites and numbers don\'t', ['When does the Costco membership expire?', 'Who owns the Springfield Blue Wahoos?', 'wikipedia.org article on Springfield', 'What is 8.8 times 8?', 'demoqa.com automation-practice-form student registration subject dropdown'].every((q) => securityLookups(q).length === 0));
+  check('routing: everyday questions about sites and numbers don\'t', ['When does the Costco membership expire?', 'Who owns the Springfield Blue Herons?', 'wikipedia.org article on Springfield', 'What is 8.8 times 8?', 'demoqa.com automation-practice-form student registration subject dropdown'].every((q) => securityLookups(q).length === 0));
   check('routing: nmap and Test-NetConnection -Port are port scans', isPortScan('nmap -sT -p 1-1000 127.0.0.1 -oA nmap-localhost-full') && isPortScan('Test-NetConnection 192.168.1.1 -Port 445'));
   check('routing: other commands aren\'t', !isPortScan('Get-NetTCPConnection -State Listen') && !isPortScan('npm test') && !isPortScan('Test-NetConnection google.com'));
 }

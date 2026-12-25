@@ -18,7 +18,7 @@ const secrets = [
   ['a password field', 'login failed password=hunter2hunter2', ['hunter2hunter2']],
 ];
 for (const [what, text, hidden] of secrets) { const r = redact(text); check(`redact: ${what} is masked`, hidden.every((h) => !r.includes(h)), r); }
-check('redact keeps ordinary words and numbers', redact('Flights PNS to MCO $436 for 2 travelers, 12 steps') === 'Flights PNS to MCO $436 for 2 travelers, 12 steps');
+check('redact keeps ordinary words and numbers', redact('Flights BNA to MCO $436 for 2 travelers, 12 steps') === 'Flights BNA to MCO $436 for 2 travelers, 12 steps');
 let clock = new Date('2026-11-20T13:00:00Z');
 const file = path.join(tmp, 'logs', 'events.jsonl');
 const log = createLog({ file, maxBytes: 600, now: () => clock, echo: false });
@@ -58,8 +58,8 @@ agent.events.push({ id: 'e1', ts: t - 60000, type: 'assistant', content: 'an ear
 tracer.observe(sum('running'));
 const add = (e) => { agent.events.push(e); return e; };
 add({ id: 'e2', ts: t + 100, type: 'user', content: 'Find the best travel deals from springfield' });
-const tool = add({ id: 'e3', ts: t + 2000, type: 'tool', name: 'deal_search', args: { kind: 'flight', from: 'PNS', to: 'MCO', travelers: 2 }, status: 'pending' });
-t += 14500; tool.status = 'done'; tool.result = 'Flights PNS to MCO ... $218 round trip — for 2 travelers: $436 total';
+const tool = add({ id: 'e3', ts: t + 2000, type: 'tool', name: 'deal_search', args: { kind: 'flight', from: 'BNA', to: 'MCO', travelers: 2 }, status: 'pending' });
+t += 14500; tool.status = 'done'; tool.result = 'Flights BNA to MCO ... $218 round trip — for 2 travelers: $436 total';
 tracer.observe({ type: 'event_update', agentId: 'a1', event: tool });
 const bad = add({ id: 'e4', ts: t, type: 'tool', name: 'browser_open', args: { url: 'https://example.test' }, status: 'pending' });
 t += 3000; bad.status = 'error'; bad.result = 'net::ERR_NAME_NOT_RESOLVED';

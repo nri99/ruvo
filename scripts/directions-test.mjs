@@ -50,7 +50,7 @@ check('a time it can\'t read is an error', threw);
   const asked = [];
   const json = (body) => ({ ok: true, status: 200, json: async () => body });
   const city = (name, admin1, latitude, longitude) => ({ name, admin1, country: 'United States', country_code: 'US', latitude, longitude, population: 100000 });
-  const CITIES = { Springfield: [city('Springfield', 'Florida', 30.42, -87.22)], Atlanta: [city('Atlanta', 'Georgia', 33.749, -84.388)], Denver: [city('Denver', 'Colorado', 39.739, -104.985)], 'Red Rocks': [city('Red Rock', 'Arizona', 32.57, -111.35)] };
+  const CITIES = { Springfield: [city('Springfield', 'Tennessee', 36.51, -86.88)], Atlanta: [city('Atlanta', 'Georgia', 33.749, -84.388)], Denver: [city('Denver', 'Colorado', 39.739, -104.985)], 'Red Rocks': [city('Red Rock', 'Arizona', 32.57, -111.35)] };
   globalThis.fetch = async (url) => {
     const u = String(url);
     asked.push(u);
@@ -58,22 +58,22 @@ check('a time it can\'t read is an error', threw);
     if (/nominatim\.openstreetmap\.org/.test(u) && /Red%20Rocks/.test(u)) return json([{ lat: '39.6654', lon: '-105.2057', name: 'Red Rocks Amphitheatre', display_name: 'Red Rocks Amphitheatre, Morrison, Jefferson County, Colorado, United States', address: { amenity: 'Red Rocks Amphitheatre', town: 'Morrison', county: 'Jefferson County', state: 'Colorado', country_code: 'us' } }]);
     if (/nominatim/.test(u)) return json([]);
     if (/router\.project-osrm\.org/.test(u)) {
-      if (u.includes('-87.22,30.42;-84.388,33.749')) return json({ code: 'Ok', routes: [{ distance: 1030000, duration: 33840 }] });
+      if (u.includes('-86.88,36.51;-84.388,33.749')) return json({ code: 'Ok', routes: [{ distance: 1030000, duration: 33840 }] });
       if (u.includes('-105.2057,39.6654;-104.985,39.739')) return json({ code: 'Ok', routes: [{ distance: 25800, duration: 1680 }] });
       return json({ code: 'NoRoute', routes: [] });
     }
     throw new TypeError('fetch failed (offline test)');
   };
   try {
-    const cities = await drive({ from: 'Springfield, FL', to: 'Atlanta, GA', round_trip: true });
-    check('drive: city to city, miles and km, hours and minutes', /^Driving Springfield, Florida to Atlanta, Georgia \(city centers, fastest route, no traffic\): 640 miles \(1030 km\), about 9 h 24 min\./.test(cities), cities);
+    const cities = await drive({ from: 'Springfield, TN', to: 'Atlanta, GA', round_trip: true });
+    check('drive: city to city, miles and km, hours and minutes', /^Driving Springfield, Tennessee to Atlanta, Georgia \(city centers, fastest route, no traffic\): 640 miles \(1030 km\), about 9 h 24 min\./.test(cities), cities);
     check('drive: the round trip doubles both', /Round trip: 1280 miles, about 18 h 48 min of driving\./.test(cities), cities);
     asked.length = 0;
     const spot = await drive({ from: 'Red Rocks', to: 'Denver, CO' });
     check('drive: a landmark the town geocoder misses ("Red Rock", Arizona) is found by the map\'s name index, with its town and state', /^Driving Red Rocks Amphitheatre, Morrison, Colorado to Denver, Colorado \(from the places named, fastest route, no traffic\): 16 miles \(26 km\), about 0 h 28 min\./.test(spot), spot);
     check('drive: a bare name is looked up in the other end\'s state ("Red Rocks, CO")', asked.some((u) => /nominatim.*q=Red%20Rocks%2C%20CO/.test(u)), asked.join('\n'));
-    const none = await drive({ from: 'Springfield, FL', to: 'Denver, CO' }).then(() => '', (e) => e.message);
-    check('drive: no route is an error naming both places', /^No driving route found from Springfield, Florida to Denver, Colorado/.test(none), none);
+    const none = await drive({ from: 'Springfield, TN', to: 'Denver, CO' }).then(() => '', (e) => e.message);
+    check('drive: no route is an error naming both places', /^No driving route found from Springfield, Tennessee to Denver, Colorado/.test(none), none);
   } finally {
     globalThis.fetch = realFetch;
   }

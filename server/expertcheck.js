@@ -41,7 +41,7 @@ export function bookingChannelIssue(answer) {
 }
 
 // A deal limited to another area, offered as one near the user (food run 2026-11-13T19-13: "Free entrée reward ...
-// at participating Tampa Bay-area Chick-fil-A restaurants" in an answer for Springfield, FL 32401). Looks for
+// at participating Tampa Bay-area Chick-fil-A restaurants" in an answer for Springfield, TN 37172). Looks for
 // "<Place>-area" / "<Place> area" / "only in <Place>" in each line and flags the place when the request names a
 // different city. Returns [{ claim, actual }].
 // A side item listed as the thing the user asked for (2026-11-14 g-pizza-under-20: "East Hill Pizza | Cheesy
@@ -85,7 +85,7 @@ export function wrongAreaIssues(answer, request = '') {
   return out;
 }
 
-// Addresses far from the ZIP the user asked about. 2026-12-22 l19-cheap-gym: "gyms near ZIP 32401" (Panama City) was
+// Addresses far from the ZIP the user asked about. 2026-12-22 l19-cheap-gym: "gyms near ZIP 37172" (Springfield) was
 // answered with four gyms in a city 90 miles away, and every check passed it. The distance is measured between the two
 // ZIPs' centers, never guessed from their digits: a ZIP whose center isn't known is not judged.
 const NEAR_ZIP = /\b(?:near|nearby|around|in|within|close to|closest to|nearest(?: to)?|by|serving)\b[^.?!\n]{0,60}?\b(\d{5})\b(?!\d|-\d{3}-)/gi;
@@ -102,7 +102,7 @@ export function farZipCandidates(answer, request) {
   const city = String(request).match(/\b([A-Z][a-zA-Z]+(?:\s[A-Z][a-zA-Z]+)?),?\s+[A-Z]{2}\s+\d{5}\b/)?.[1]?.toLowerCase();
   const out = new Map();
   for (const line of String(answer).split('\n')) {
-    // A distance on the line ("Destin, 48 miles away") tells the user it is far; a city the user named is their choice.
+    // A distance on the line ("Murfreesboro, 48 miles away") tells the user it is far; a city the user named is their choice.
     if (/\b\d+(?:\.\d+)?\s*(?:mi|miles?|km|min(?:utes?)?|hours?|hrs?)\b/i.test(line) || (city && line.toLowerCase().includes(city))) continue;
     for (const m of line.matchAll(STATE_ZIP)) if (m[1].slice(0, 3) !== home.slice(0, 3) && !out.has(m[1])) out.set(m[1], line);
   }
@@ -246,7 +246,7 @@ export function lossyCorrection(original, corrected, reply = '') {
 // The answer to show after the final check: the correction, unless it drops 2+ prices or links it never called
 // wrong; then the original answer stays, with the expert's named problems as a note.
 // Values a correction removed although the tools returned them (2026-11-15 g-mexican-dinner: the final check
-// replaced Yelp's "7955 N Davis Hwy" and "(850) 696-3232" with "Not confirmed (the page snippet was truncated)":
+// replaced Yelp's "7955 N Center Hwy" and "(615) 696-3232" with "Not confirmed (the page snippet was truncated)":
 // its review packet was cut, the agent's evidence was not). Phones, street addresses, prices and links.
 export function sourcedRemovals(original, corrected, evidence = '') {
   const digits = (s) => String(s).replace(/\D/g, '');

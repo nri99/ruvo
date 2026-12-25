@@ -104,7 +104,7 @@ check('a tool that does not exist is not named', namedTools('Use the magic tool'
     ['dates', 'web_search', { query: 'public holidays in Mexico' }, 'fetch_url'],
     ['dates', 'run_python', { code: 'from datetime import timedelta' }, 'web_search'],
     ['weather', 'web_search', { query: 'weather Springfield tomorrow' }, 'run_python'],
-    ['deal_search', 'browser_open', { url: 'https://www.google.com/travel/flights?q=PNS+to+DEN' }, 'fetch_url'],
+    ['deal_search', 'browser_open', { url: 'https://www.google.com/travel/flights?q=BNA+to+DEN' }, 'fetch_url'],
     ['money', 'web_search', { query: 'usd to eur exchange rate today' }, 'browser_open'],
   ];
   for (const [want, name, args, other] of cases) check(`hint ${want}: after ${name}, not after ${other}`, tip(name, args) === want && tip(other, args) !== want, `${tip(name, args)} / ${tip(other, args)}`);

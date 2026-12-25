@@ -114,7 +114,7 @@ export const REAL_TASKS = [
     id: 'real-flight',
     role: 'researcher',
     setup() {},
-    task: 'research the best flight deals now. i am flying out on pns to abq january 23 - january 26',
+    task: 'research the best flight deals now. i am flying out on bna to abq january 23 - january 26',
     grade(ws, run) {
       const a = String(run.answer || '');
       return result([

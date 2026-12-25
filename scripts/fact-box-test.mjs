@@ -3,9 +3,9 @@
 import { factBox, formatPassages } from '../server/search.js';
 let failed = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ' ' + info}`); if (!ok) failed++; };
-const top = ['Springfield, Florida', 'City', 'Country | United States of America', 'Founder | Don Tristan de Luna', 'Number of employees | n/a',
+const top = ['Springfield, Tennessee', 'City', 'Country | United States of America', 'Founder | Don Tristan de Luna', 'Number of employees | n/a',
   'Elevation[6] | 33 ft (10 m)', 'Population (2020)[7]', '• City | 54,319', '• Estimate (2023)[8] | 53,724', '• Metro | 530,090 (US: 107th)',
-  'Demonym | Pensacolian', '', 'Springfield is a city in the Florida Panhandle.'].join('\n');
+  'Demonym | Springfielder', '', 'Springfield is a city in the north of Tennessee.'].join('\n');
 const census = Array.from({ length: 6 }, (_, i) => `As of the ${2000 - i * 10} census, the population was ${50000 + i}. The population density and population growth of the population...`).join('\n\n');
 const page = `${top}\n\n${'Filler text about the history of the city and its people. '.repeat(40)}\n\n${census}`;
 const box = factBox(page, 'population');

@@ -13,8 +13,8 @@ check('an answer that claims a new deal without saying none is cheaper: the find
 check('other findings always stand', noBetterFindings([other], honest).length === 0);
 // An "assumption" the owner's memory notes answer (2026-11-23, Health insurance agent).
 const { memoryFindings } = await import('../server/answerchecks.js');
-const mf = 'unsupported claim: The answer assumes the couple lives in Springfield ZIP 32401, but the request gives no location.';
-const memory = 'About me: I live in Springfield, FL 32401. Married.';
+const mf = 'unsupported claim: The answer assumes the couple lives in Springfield ZIP 37172, but the request gives no location.';
+const memory = 'About me: I live in Springfield, TN 37172. Married.';
 check('an assumption the memory notes answer (the ZIP) isn\'t missing work', JSON.stringify(memoryFindings([mf, other], memory)) === JSON.stringify([mf]));
 check('without memory, or when the memory says something else, the finding stands', memoryFindings([mf], '').length === 0 && memoryFindings([mf], 'About me: I live in Denver, CO 80202.').length === 0);
 check('a finding that isn\'t about an assumption stands even if it names a remembered place', memoryFindings(['Give the premiums for Springfield plans with sources'], memory).length === 0);

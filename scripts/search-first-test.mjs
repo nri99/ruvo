@@ -25,7 +25,7 @@ check('not when the reply already has prices', !asksBeforeSearching(FLIGHT, 'Fro
 check('not when the reply has a link', !asksBeforeSearching(FLIGHT, 'Here is the search: https://www.google.com/travel/flights?q=SPI+DEN. Which Springfield did you mean?', []));
 check('not a reply that answers without asking', !asksBeforeSearching(FLIGHT, 'There are no flights on those dates.', []));
 check('not a request with nothing to look up (l5-ask-when-unclear)', !asksBeforeSearching('Send my landlord the email we talked about.', 'Which email do you mean? Could you tell me what it should say?', []));
-check('not an errand on a site (it asks before the final step)', !asksBeforeSearching('On Google Flights, find the cheapest round trip from Springfield (PNS) to Denver (DEN), January 23 to 26, 2027, and go to the booking page for it. Ask me before booking anything.', 'Which outbound flight would you like?', []));
+check('not an errand on a site (it asks before the final step)', !asksBeforeSearching('On Google Flights, find the cheapest round trip from Springfield (BNA) to Denver (DEN), January 23 to 26, 2027, and go to the booking page for it. Ask me before booking anything.', 'Which outbound flight would you like?', []));
 check('not a question in the middle of a longer reply that ends on a statement', !asksBeforeSearching(FLIGHT, 'Which Springfield? I will assume Springfield, Missouri.\n\nI could not reach the flight search.', []));
 
 if (failed) { console.log(`${failed} check(s) failed`); process.exit(1); }

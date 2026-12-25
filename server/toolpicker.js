@@ -73,7 +73,7 @@ export const GROUPS = [
   ['batch files', /\b(exif|date taken|organize (my |the )?(photos|pictures|files)|sort (my |the )?(photos|pictures)|rename.*photos|batch plan)\b/i, ['search_files']],
   ['documents', /\b(docx?|word document|excel|xlsx|spreadsheet|pdf|powerpoint|pptx|slides?|report|document|invoice|lease|contract|handbook|policy|letter|meal plan|tracker)\b/i, ['read_document', 'create_document', 'search_my_files']],
   ['my files', /\b(my (files|documents|folder|notes|records|resume|lease|contract|downloads|desktop|pictures|photos)|on my (pc|computer)|in my (folder|workspace))\b/i, ['search_my_files', 'read_document', 'search_files', 'run_command']],
-  // An email address given as a detail ("phone 850-555-0100 and email test@example.com", "my email
+  // An email address given as a detail ("phone 615-555-0100 and email test@example.com", "my email
   // address") isn't a task about mail: a booking got the email tool for that (2026-10-31).
   ['email', /\b(inbox|gmail|outlook|mail from|reply to|draft)\b|(?<!\b(and|or|phone|name)[\s,]+)\be-?mails?\b(?!\s+address)/i, ['email']],
   ['security', /\b(cves?|cve-\d{4}|vulnerab\w*|exploit(ed|s|ation)?|kev|epss|cvss|patch(es|ed)?|whois|rdap|dns|spf|dmarc|dkim|subdomains?|ssl|tls|certificates?|security headers?|hsts|phishing|spoof\w*|open ports?|ports? (scan|check)|ports? (are |is )?(open|listening|exposed)|registrars?|registrants?|domain (registration|expir\w*)|ip address(es)?|\d{1,3}(\.\d{1,3}){3}|firewall|osint|threat intel\w*|ioc|attack surface|harden\w*)\b|\b(check|audit|assess|scan|secure|protect)\b[^.?!\n]{0,40}\b(domain|website|site|server|network|router)\b/i, ['security']], // not "cybersecurity jobs"

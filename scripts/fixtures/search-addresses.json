@@ -1,12 +1,12 @@
 [
  {
   "task": "b-wiki",
-  "typed": "Naval Air Station Springfield",
+  "typed": "Nellis Air Force Base",
   "url": "https://en.wikipedia.org/wiki/Naval_Air_Station_Springfield"
  },
  {
   "task": "b-weather",
-  "typed": "32501",
+  "typed": "37172",
   "url": "https://www.weather.gov/"
  },
  {
@@ -61,13 +61,13 @@
  },
  {
   "task": "b-census",
-  "typed": "Escambia County, Florida",
+  "typed": "Robertson County, Tennessee",
   "url": "https://www.census.gov/quickfacts/"
  },
  {
   "task": "b-census",
   "typed": "",
-  "url": "https://www.census.gov/quickfacts/fact/table/escambiacountyflorida,US/PST045225"
+  "url": "https://www.census.gov/quickfacts/fact/table/robertsoncountytennessee,US/PST045225"
  },
  {
   "task": "b-homedepot",
@@ -82,12 +82,12 @@
  {
   "task": "b-cars",
   "typed": "Honda Civic",
-  "url": "https://www.cars.com/shopping/results/?zip=32505&maximum_distance=30&makes%5B%5D=honda&models%5B%5D=honda-civic&models%5B%5D=honda-civic_hybrid&models%5B%5D=honda-civic_si&models%5B%5D=honda-civic_type_r&sort=best_match_desc&sid=0053b8bb-e67f-4aca-a1e5-6ff42016cb62"
+  "url": "https://www.cars.com/shopping/results/?zip=37073&maximum_distance=30&makes%5B%5D=honda&models%5B%5D=honda-civic&models%5B%5D=honda-civic_hybrid&models%5B%5D=honda-civic_si&models%5B%5D=honda-civic_type_r&sort=best_match_desc&sid=0053b8bb-e67f-4aca-a1e5-6ff42016cb62"
  },
  {
   "task": "b-timeanddate",
-  "typed": "Springfield, Florida sunrise sunset",
-  "url": "https://www.timeanddate.com/worldclock/?query=Springfield%2C+Florida+sunrise+sunset"
+  "typed": "Springfield, Tennessee sunrise sunset",
+  "url": "https://www.timeanddate.com/worldclock/?query=Springfield%2C+Tennessee+sunrise+sunset"
  },
  {
   "task": "b-goodreads",
@@ -131,7 +131,7 @@
  },
  {
   "task": "b-census",
-  "typed": "Escambia County, Florida",
+  "typed": "Robertson County, Tennessee",
   "url": "https://www.census.gov/quickfacts/?"
  },
  {
@@ -146,13 +146,13 @@
  },
  {
   "task": "b-cars",
-  "typed": "used Honda Civic 32501",
-  "url": "https://www.cars.com/shopping/results/?models%5B%5D=honda-civic&models%5B%5D=honda-civic_hybrid&models%5B%5D=honda-civic_si&models%5B%5D=honda-civic_type_r&stock_type=used&makes%5B%5D=honda&zip=32501&maximum_distance=30&sort=best_match_desc&sid=e5ea4eb1-1b0f-4669-87a3-dff833069186"
+  "typed": "used Honda Civic 37172",
+  "url": "https://www.cars.com/shopping/results/?models%5B%5D=honda-civic&models%5B%5D=honda-civic_hybrid&models%5B%5D=honda-civic_si&models%5B%5D=honda-civic_type_r&stock_type=used&makes%5B%5D=honda&zip=37172&maximum_distance=30&sort=best_match_desc&sid=e5ea4eb1-1b0f-4669-87a3-dff833069186"
  },
  {
   "task": "b-timeanddate",
-  "typed": "Springfield, Florida",
-  "url": "https://www.timeanddate.com/worldclock/?query=Springfield%2C+Florida"
+  "typed": "Springfield, Tennessee",
+  "url": "https://www.timeanddate.com/worldclock/?query=Springfield%2C+Tennessee"
  },
  {
   "task": "b-irs",

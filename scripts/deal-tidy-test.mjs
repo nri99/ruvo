@@ -12,10 +12,10 @@ const hotels = otherHotels([
 check('a job board result is not a hotel', !hotels.some((h) => /hiring|careers|indeed/i.test(`${h.name} ${h.url}`)), JSON.stringify(hotels));
 check('a real inn is still listed', hotels.some((h) => /elverdeinn/.test(h.url)), JSON.stringify(hotels));
 check('report ages read as minutes', ageMinutes('14 minutes ago') === 14 && ageMinutes('2 hours ago') === 120 && ageMinutes('1 day ago') === 1440 && ageMinutes('an hour ago') === 60 && ageMinutes('') === Infinity);
-const page = ['GasBuddy', 'Search', 'Results', 'near 32401',
-  'Shell', '12', '1900 E 9 Mile Rd', 'Springfield, FL', '$2.95', 'driver1', '1 day ago',
-  'Circle K', '40', '1905 E Olive Rd', 'Springfield, FL', '$2.95', 'driver2', '14 minutes ago',
-  'Walmart', '7', '1505 E Nine Mile Rd', 'Springfield, FL', '$3.02', 'driver3', '1 hour ago'].join('\n');
+const page = ['GasBuddy', 'Search', 'Results', 'near 37172',
+  'Shell', '12', '1900 E 9 Mile Rd', 'Springfield, TN', '$2.95', 'driver1', '1 day ago',
+  'Circle K', '40', '1905 E Walnut Rd', 'Springfield, TN', '$2.95', 'driver2', '14 minutes ago',
+  'Walmart', '7', '1505 E Ten Mile Rd', 'Springfield, TN', '$3.02', 'driver3', '1 hour ago'].join('\n');
 const st = parseStations(page);
 check('at the same price the fresher report comes first', st[0]?.name === 'Circle K' && st[1]?.name === 'Shell', st.map((s) => `${s.name} ${s.age}`).join(' | '));
 check('price still decides first', st[2]?.name === 'Walmart');

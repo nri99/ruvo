@@ -84,15 +84,15 @@ node scripts/tool.mjs security ('{"action":"email_headers","raw":' + (Get-Conten
 ### Travel and prices: `deal_search`, `travel_agent`, `watch_price`, `itinerary`
 
 ```powershell
-node scripts/tool.mjs deal_search '{"kind":"flight","from":"PNS","to":"DEN","depart":"2027-01-23","return":"2027-01-26"}'
+node scripts/tool.mjs deal_search '{"kind":"flight","from":"BNA","to":"DEN","depart":"2027-01-23","return":"2027-01-26"}'
 node scripts/tool.mjs deal_search '{"kind":"hotel","where":"Rio Rancho, NM","checkin":"2027-01-23","checkout":"2027-01-26","adults":1}'
 node scripts/tool.mjs deal_search '{"kind":"car","where":"ABQ","pickup":"2027-01-23 15:00","dropoff":"2027-01-26 08:00","driver_age":23}'
 node scripts/tool.mjs deal_search '{"kind":"stay","where":"Rio Rancho, NM","checkin":"2027-01-23","checkout":"2027-01-26"}'   # hotels vs Airbnb
 node scripts/tool.mjs deal_search '{"kind":"product","query":"PS5 Slim disc"}'                # one item at the big stores
-node scripts/tool.mjs deal_search '{"kind":"grocery","zip":"32501","query":"chicken"}'          # weekly ads
-node scripts/tool.mjs deal_search '{"kind":"gas","zip":"32501"}'                            # gas nearby, cheapest first (query: diesel, premium...)
+node scripts/tool.mjs deal_search '{"kind":"grocery","zip":"37172","query":"chicken"}'          # weekly ads
+node scripts/tool.mjs deal_search '{"kind":"gas","zip":"37172"}'                            # gas nearby, cheapest first (query: diesel, premium...)
 node scripts/tool.mjs deal_search '{"kind":"size","query":"hoka clifton 9","gender":"men","sizes":"10","width":"wide"}'
-node scripts/tool.mjs travel_agent '{"command":"trip","from":"PNS","to":"ABQ","depart":"2027-01-23","return":"2027-01-26"}'  # slower, thorough
+node scripts/tool.mjs travel_agent '{"command":"trip","from":"BNA","to":"ABQ","depart":"2027-01-23","return":"2027-01-26"}'  # slower, thorough
 ```
 
 `watch_price` (alerts when a price drops) saves a watch, so set it up from the app.
@@ -108,9 +108,9 @@ node scripts/tool.mjs dates '{"action":"holidays","year":2027,"country":"US"}'
 node scripts/tool.mjs units '{"value":5,"from":"miles","to":"km"}'
 node scripts/tool.mjs lookup '{"kind":"recalls","year":2019,"make":"Honda","model":"Civic"}'
 node scripts/tool.mjs lookup '{"kind":"drug","query":"ibuprofen"}'
-node scripts/tool.mjs weather '{"location":"Springfield, FL","days":3}'
-node scripts/tool.mjs places '{"what":"urgent care","location":"Springfield, FL"}'
-node scripts/tool.mjs directions '{"from":"Springfield, FL","to":"New Orleans, LA"}'
+node scripts/tool.mjs weather '{"location":"Springfield, TN","days":3}'
+node scripts/tool.mjs places '{"what":"urgent care","location":"Springfield, TN"}'
+node scripts/tool.mjs directions '{"from":"Springfield, TN","to":"New Orleans, LA"}'
 ```
 
 ### Research and the web: `research`, `web_search`, `fetch_url`

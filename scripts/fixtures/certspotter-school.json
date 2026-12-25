@@ -1,7 +1,7 @@
 [
  {
   "dns_names": [
-   "fmc.argo.school.edu"
+   "fmc.campus.school.edu"
   ],
   "issuer": {
    "friendly_name": "Sectigo",
@@ -12,7 +12,7 @@
  },
  {
   "dns_names": [
-   "aiqum.argo.school.edu"
+   "aiqum.campus.school.edu"
   ],
   "issuer": {
    "friendly_name": "Sectigo",
@@ -56,7 +56,7 @@
  },
  {
   "dns_names": [
-   "schoolpd-nas.argo.school.edu"
+   "schoolpd-nas.campus.school.edu"
   ],
   "issuer": {
    "friendly_name": "Sectigo",
@@ -67,7 +67,7 @@
  },
  {
   "dns_names": [
-   "*.argo.school.edu"
+   "*.campus.school.edu"
   ],
   "issuer": {
    "friendly_name": "Sectigo",
@@ -89,7 +89,7 @@
  },
  {
   "dns_names": [
-   "zabbix.argo.school.edu"
+   "zabbix.campus.school.edu"
   ],
   "issuer": {
    "friendly_name": "Sectigo",
@@ -111,8 +111,8 @@
  },
  {
   "dns_names": [
-   "sccm.argo.school.edu",
-   "sccm2.argo.school.edu"
+   "sccm.campus.school.edu",
+   "sccm2.campus.school.edu"
   ],
   "issuer": {
    "friendly_name": "Sectigo",
@@ -134,7 +134,7 @@
  },
  {
   "dns_names": [
-   "erpdevdb1.argo.school.edu"
+   "erpdevdb1.campus.school.edu"
   ],
   "issuer": {
    "friendly_name": "Sectigo",
@@ -191,7 +191,7 @@
  },
  {
   "dns_names": [
-   "aff-a30.argo.school.edu"
+   "aff-a30.campus.school.edu"
   ],
   "issuer": {
    "friendly_name": "Sectigo",
@@ -213,7 +213,7 @@
  },
  {
   "dns_names": [
-   "insightvm.argo.school.edu"
+   "insightvm.campus.school.edu"
   ],
   "issuer": {
    "friendly_name": "Sectigo",
@@ -224,11 +224,11 @@
  },
  {
   "dns_names": [
-   "windowsupdate.argo.school.edu",
+   "windowsupdate.campus.school.edu",
    "windowsupdate.school.edu",
-   "wsus.argo.school.edu",
+   "wsus.campus.school.edu",
    "wsus.school.edu",
-   "wsus2.argo.school.edu"
+   "wsus2.campus.school.edu"
   ],
   "issuer": {
    "friendly_name": "Sectigo",
@@ -239,9 +239,9 @@
  },
  {
   "dns_names": [
-   "mainthelp.argo.school.edu",
-   "webtma.argo.school.edu",
-   "webtmaprod1.argo.school.edu"
+   "mainthelp.campus.school.edu",
+   "webtma.campus.school.edu",
+   "webtmaprod1.campus.school.edu"
   ],
   "issuer": {
    "friendly_name": "Sectigo",
@@ -252,7 +252,7 @@
  },
  {
   "dns_names": [
-   "rgsqlmon.argo.school.edu"
+   "rgsqlmon.campus.school.edu"
   ],
   "issuer": {
    "friendly_name": "Sectigo",
@@ -277,9 +277,9 @@
  {
   "dns_names": [
    "rdp.school.edu",
-   "rdsgw2.argo.school.edu",
-   "rdsgw3.argo.school.edu",
-   "rdsgw4.argo.school.edu"
+   "rdsgw2.campus.school.edu",
+   "rdsgw3.campus.school.edu",
+   "rdsgw4.campus.school.edu"
   ],
   "issuer": {
    "friendly_name": "Sectigo",

@@ -9,9 +9,9 @@ const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rc-')), 'review-lo
 const now = new Date().toISOString();
 const old = new Date(Date.now() - 30 * 86400000).toISOString();
 fs.writeFileSync(file, [
-  { at: now, step: 'review', request: 'Find 3 pizza places in Springfield, FL with a large pizza under $15', answer: 'East Hill Pizza $19.99', found: [{ claim: 'East Hill $19.99', actual: 'not in any source' }] },
+  { at: now, step: 'review', request: 'Find 3 pizza places in Springfield, TN with a large pizza under $15', answer: 'East Hill Pizza $19.99', found: [{ claim: 'East Hill $19.99', actual: 'not in any source' }] },
   { at: now, step: 'final', request: 'From weather.gov, find tomorrow\'s high', answer: 'High: 61°F', found: [] },
-  { at: old, step: 'review', request: 'Old flight search PNS to ABQ', answer: 'x', found: ['wrong price'] },
+  { at: old, step: 'review', request: 'Old flight search BNA to ABQ', answer: 'x', found: ['wrong price'] },
   { at: now, step: 'review', request: 'Check my bank balance at USAA', answer: 'x', found: ['made up'] },
 ].map((e) => JSON.stringify(e)).join('\n') + '\nnot json\n');
 const c = reviewCases(new Set(), '9B', file);

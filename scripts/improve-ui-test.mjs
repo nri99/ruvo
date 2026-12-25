@@ -26,7 +26,7 @@ await ctx.addInitScript(() => {
   const now = Date.now();
   const agent = { id: 'a1', name: 'Travel agent', model: 'cloud:chatgpt/gpt-6.2-sol', role: 'general', status: 'idle', workspace: 'C:\\ws', createdAt: now, updatedAt: now, plan: [], files: [], events: [
     { id: 'e1', ts: now - 9000, type: 'user', content: 'Find me travel deals in northern california' },
-    { id: 'e2', ts: now - 5000, type: 'assistant', content: 'From ABQ to SFO: $354 round trip.', memoryUsed: [{ text: 'The user lives in Springfield, Florida', note: 'About me' }, { text: 'The user flies from or near Albuquerque', note: 'About me' }] },
+    { id: 'e2', ts: now - 5000, type: 'assistant', content: 'From ABQ to SFO: $354 round trip.', memoryUsed: [{ text: 'The user lives in Springfield, Tennessee', note: 'About me' }, { text: 'The user flies from or near Albuquerque', note: 'About me' }] },
     { id: 'e3', ts: now - 1000, type: 'error', content: 'Gemini 4 Argon (Google AI Studio) couldn\'t run: your Google AI Studio plan or key has hit its usage limit or quota.' },
   ] };
   class FakeWS {

@@ -12,7 +12,7 @@ const many = 'Remote (Anguilla, Antigua and Barbuda, Aruba, Bahamas, Canada, Mex
 const s = shortLocation(many);
 check('a long country list is shortened with the US first', s === 'Remote (United States, Anguilla, Antigua and Barbuda and 6 more places)', s);
 check('a short list is unchanged', shortLocation('Remote (United States, Canada)') === 'Remote (United States, Canada)');
-check('no parentheses is unchanged', shortLocation('Springfield, FL') === 'Springfield, FL');
+check('no parentheses is unchanged', shortLocation('Springfield, TN') === 'Springfield, TN');
 const job = (title, url) => ({ title, company: 'Arctiq', location: many, posted: '2026-11-19', url, needs: {}, pay: '' });
 const out = formatJobs({ jobs: [job('SOC Analyst', 'https://arctiq.bamboohr.com/careers/245'), job('SOC Analyst (CAN)', 'https://arctiq.bamboohr.com/careers/245'), job('NOC Analyst', 'http://x.example/1')], total: 3, counts: ['himalayas 20'] }, {});
 check('the same link under two titles is listed once', (out.match(/careers\/245/g) || []).length === 1, out);

@@ -65,13 +65,13 @@ await browser.close();
     const sum = summary({ list: [['PUBLIX #1', -40], ['AMAZON MKTPL', -100], ['AMAZON MKTPL REFUND', 25.5], ['CHASE CREDIT CRD AUTOPAY', -300, 'Other'], ['ACME PAYROLL', 900], ['UBER PAYOUT', 80]].map(([description, amount, category = '']) => ({ date: '2026-12-10', description, amount, category })) });
     check('a card payment is not spent twice, a refund lowers spending, pay and payouts are income', /2026-12: spent \$114\.50, income \$980\.00/.test(sum) && /Shopping: \$74\.50/.test(sum) && !/Other/.test(sum), sum);
   }
-  check('merchants: a store number and city don\'t make another merchant', merchantKey('PUBLIX #1234 SPRINGFIELD FL') === merchantKey('PUBLIX #1234') && merchantKey('PUBLIX #0817 COLUMBUS OH') === 'publix');
+  check('merchants: a store number and city don\'t make another merchant', merchantKey('PUBLIX #1234 SPRINGFIELD TN') === merchantKey('PUBLIX #1234') && merchantKey('PUBLIX #0817 COLUMBUS OH') === 'publix');
   check('merchants: phone numbers, .com and card prefixes go', merchantKey('NETFLIX.COM 866-579-7172 CA') === 'netflix' && merchantKey('SQ *BLUE BOTTLE COFFEE') === 'blue bottle coffee');
   check('merchants: a one-word merchant keeps its name', merchantKey('TARGET TX') === 'target');
   const T = (date, desc, amount) => ({ date, desc, description: desc, amount, account: 'test' });
   check('categories: groceries, gas, income, subscriptions', categorize(T('2026-09-05', 'PUBLIX #1234', -82.1)) === 'Groceries' && categorize(T('2026-09-20', 'SHELL OIL 57444', -41)) === 'Gas and auto' && categorize(T('2026-09-15', 'PAYROLL DEPOSIT ACME CO', 2400)) === 'Income' && categorize(T('2026-09-03', 'NETFLIX.COM', -15.49)) === 'Subscriptions');
   const list = [T('2026-07-03', 'NETFLIX.COM 866-579-7172 CA', -15.49), T('2026-08-03', 'NETFLIX.COM 866-579-7172 CA', -15.49), T('2026-09-03', 'NETFLIX.COM 866-579-7172 CA', -15.49),
-    T('2026-09-05', 'PUBLIX #1234 SPRINGFIELD FL', -82.1), T('2026-09-12', 'PUBLIX #1234', -64.2), T('2026-09-15', 'PAYROLL DEPOSIT ACME CO', 2400), T('2026-09-20', 'SHELL OIL 57444', -41),
+    T('2026-09-05', 'PUBLIX #1234 SPRINGFIELD TN', -82.1), T('2026-09-12', 'PUBLIX #1234', -64.2), T('2026-09-15', 'PAYROLL DEPOSIT ACME CO', 2400), T('2026-09-20', 'SHELL OIL 57444', -41),
     T('2026-07-21', 'PLANET FITNESS', -24.99), T('2026-08-21', 'PLANET FITNESS', -24.99), T('2026-09-21', 'PLANET FITNESS', -24.99),
     T('2026-09-01', 'STARBUCKS 123', -5.25), T('2026-09-08', 'STARBUCKS 123', -5.25), T('2026-09-15', 'STARBUCKS 123', -5.25), T('2026-09-22', 'STARBUCKS 123', -5.25),
     T('2026-07-11', 'BEST BUY 00123', -199.99), T('2026-09-29', 'BEST BUY 00123', -24.99)];

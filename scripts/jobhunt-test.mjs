@@ -428,24 +428,24 @@ fs.rmSync(path.dirname(file), { recursive: true, force: true });
   process.env.AGENT_STUDIO_DATA = healthDir;
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
-    if (/baptisthealth\.wd1\.myworkdayjobs\.com|jobs\.lever\.co\/acmecu/.test(String(url))) return { ok: true, status: 200, text: async () => '<h1>Apply for this job</h1>' };
+    if (/lakesidehealth\.wd1\.myworkdayjobs\.com|jobs\.lever\.co\/acmecu/.test(String(url))) return { ok: true, status: 200, text: async () => '<h1>Apply for this job</h1>' };
     throw new TypeError('fetch failed (offline test)');
   };
   const queries = [];
   const search = async (q) => {
     queries.push(q);
-    if (/site:myworkdayjobs\.com/.test(q)) return '1. Service Desk Analyst I - Myworkdayjobs.com\n   https://baptisthealth.wd1.myworkdayjobs.com/en-US/Careers/job/Springfield-FL/Service-Desk-Analyst-I_R-25811\n   Baptist Health Care is hiring a Service Desk Analyst I in Springfield, FL.';
-    if (/site:jobs\.lever\.co/.test(q)) return '1. Acme Credit Union - IT Help Desk Technician\n   https://jobs.lever.co/acmecu/3f2a9c1e-7b44-4d0e-9a51-2c8e6f0d1b77\n   Help desk technician supporting branch staff in Springfield, FL.';
+    if (/site:myworkdayjobs\.com/.test(q)) return '1. Service Desk Analyst I - Myworkdayjobs.com\n   https://lakesidehealth.wd1.myworkdayjobs.com/en-US/Careers/job/Springfield-TN/Service-Desk-Analyst-I_R-25811\n   Lakeside Health Care is hiring a Service Desk Analyst I in Springfield, TN.';
+    if (/site:jobs\.lever\.co/.test(q)) return '1. Acme Credit Union - IT Help Desk Technician\n   https://jobs.lever.co/acmecu/3f2a9c1e-7b44-4d0e-9a51-2c8e6f0d1b77\n   Help desk technician supporting branch staff in Springfield, TN.';
     return 'No results.';
   };
   try {
-    const found = await JOB_SOURCES.hiring({ titles: [['service', 'desk'], ['help', 'desk']], place: 'Springfield, FL', search });
+    const found = await JOB_SOURCES.hiring({ titles: [['service', 'desk'], ['help', 'desk']], place: 'Springfield, TN', search });
     const by = (re) => found.find((j) => re.test(j.url));
-    check('hiring sites: the company is read from a Workday link and a Lever link', by(/myworkdayjobs/)?.company === 'baptisthealth' && by(/lever\.co/)?.company === 'acmecu', JSON.stringify(found.map((j) => [j.company, j.title])));
-    check('hiring sites: the town is searched on each hiring system', queries.some((q) => q === 'service desk Springfield, FL site:myworkdayjobs.com') && queries.some((q) => q === 'help desk Springfield, FL site:jobs.lever.co'), queries.slice(0, 3).join(' | '));
+    check('hiring sites: the company is read from a Workday link and a Lever link', by(/myworkdayjobs/)?.company === 'lakesidehealth' && by(/lever\.co/)?.company === 'acmecu', JSON.stringify(found.map((j) => [j.company, j.title])));
+    check('hiring sites: the town is searched on each hiring system', queries.some((q) => q === 'service desk Springfield, TN site:myworkdayjobs.com') && queries.some((q) => q === 'help desk Springfield, TN site:jobs.lever.co'), queries.slice(0, 3).join(' | '));
     queries.length = 0;
-    await searchJobs({ query: 'help desk', level: 'entry', location: 'Springfield, FL', search });
-    check('job search: the town given is what the hiring-site searches ask for', queries.length > 0 && queries.every((q) => /^help desk Springfield, FL site:/.test(q)), queries.slice(0, 2).join(' | '));
+    await searchJobs({ query: 'help desk', level: 'entry', location: 'Springfield, TN', search });
+    check('job search: the town given is what the hiring-site searches ask for', queries.length > 0 && queries.every((q) => /^help desk Springfield, TN site:/.test(q)), queries.slice(0, 2).join(' | '));
   } finally {
     globalThis.fetch = realFetch;
     if (realData === undefined) delete process.env.AGENT_STUDIO_DATA; else process.env.AGENT_STUDIO_DATA = realData;

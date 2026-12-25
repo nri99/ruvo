@@ -19,11 +19,11 @@ check('every answerchecks.js export is replayed', !missA.length, missA.join(', '
 check('every factcheck.js export is replayed', !missF.length, missF.join(', '));
 
 const task = { id: 'l1-tip', role: 'general', task: 'Find 3 dentists in Springfield with phone numbers and links.' };
-const calls = [{ name: 'fetch_url', args: { url: 'https://a.example/dentist' }, result: 'URL: https://a.example/dentist\nTitle: Bright Smiles\nBright Smiles Dental, 12 Main St, (850) 555-0101' }];
-const good = { request: task.task, toolCalls: calls, drafts: [{ at: 1, text: '1. **Bright Smiles Dental**, 12 Main St: (850) 555-0101 https://a.example/dentist' }] };
+const calls = [{ name: 'fetch_url', args: { url: 'https://a.example/dentist' }, result: 'URL: https://a.example/dentist\nTitle: Bright Smiles\nBright Smiles Dental, 12 Main St, (615) 555-0101' }];
+const good = { request: task.task, toolCalls: calls, drafts: [{ at: 1, text: '1. **Bright Smiles Dental**, 12 Main St: (615) 555-0101 https://a.example/dentist' }] };
 const sig = checkSignature(good);
 check('the same run gives the same signature', sig === checkSignature(JSON.parse(JSON.stringify(good))));
-check('a draft the checks judge differently changes it (an invented phone)', sig !== checkSignature({ ...good, drafts: [{ at: 1, text: '1. **Bright Smiles Dental**, 12 Main St: (850) 555-0199 https://a.example/dentist' }] }));
+check('a draft the checks judge differently changes it (an invented phone)', sig !== checkSignature({ ...good, drafts: [{ at: 1, text: '1. **Bright Smiles Dental**, 12 Main St: (615) 555-0199 https://a.example/dentist' }] }));
 const lostList = (n) => checkSignature({ request: `Give me ${n} names for my cat.`, toolCalls: [], drafts: [{ at: 0, text: '1. Miso\n2. Pepper\n3. Clover' }, { at: 0, text: 'Done.' }] });
 // Only the first is a finished list lost: 4 and 5 were never all there, so those two are judged the same.
 check('a full list replaced by "Done" is judged differently', lostList(3) !== lostList(4) && lostList(4) === lostList(5));
@@ -46,8 +46,8 @@ check('glue changed, run never sent back: still counts', stillCounts(task, { ...
 check('glue changed, run was sent back: rerun', !stillCounts(task, { ...result, notices: ['Self-check found 1 unmet requirement; sent the agent back to fix: x'] }, { ...now, glue: 'older-glue' }));
 // h-homedepot-brand (2026-11-06): never sent back, but its answer had a link nothing read, which today's
 // fact check acts on. Passed or failed, such a run reruns when the final-answer handling changes.
-check('glue changed, run today\'s checks would send back (an unread link): rerun', !stillCounts(task, { ...result, answer: '1. **Bright Smiles Dental**: (850) 555-0101 https://a.example/dentist/made-up-77', notices: [] }, { ...now, glue: 'older-glue' }));
-check('glue unchanged, the same run: still counts', stillCounts(task, { ...result, answer: '1. **Bright Smiles Dental**: (850) 555-0101 https://a.example/dentist/made-up-77', notices: [] }, now));
+check('glue changed, run today\'s checks would send back (an unread link): rerun', !stillCounts(task, { ...result, answer: '1. **Bright Smiles Dental**: (615) 555-0101 https://a.example/dentist/made-up-77', notices: [] }, { ...now, glue: 'older-glue' }));
+check('glue unchanged, the same run: still counts', stillCounts(task, { ...result, answer: '1. **Bright Smiles Dental**: (615) 555-0101 https://a.example/dentist/made-up-77', notices: [] }, now));
 check('glue unknown (an old fingerprint): rerun', !stillCounts(task, result, { ...now, glue: undefined }));
 {
   // How agent.js splits: the final-answer block, and a check's import and "asked once" flag, are glue;

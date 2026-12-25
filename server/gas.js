@@ -42,9 +42,9 @@ export function stationLink(results, station) {
 // render(url): the page's whole text after it has loaded in the browser, for when the quick read came back
 // before GasBuddy filled in its list: on 2026-11-08 the read held only the page's frame ("Florida Gas Price
 // Stats"), every gas search said "no prices", and agents read the city page, where the review count runs
-// into the address ("48" + "1905 E Olive Rd" became "481905 E Olive Rd" in goal-p2 and a real task).
+// into the address ("48" + "1905 E Walnut Rd" became "481905 E Walnut Rd" in goal-p2 and a real task).
 export async function gasPrices({ where, fuel = 'regular' }, { read, search, render }) {
-  if (!String(where || '').trim()) throw new Error('gas needs zip (5 digits) or where (a city, "Springfield, FL").');
+  if (!String(where || '').trim()) throw new Error('gas needs zip (5 digits) or where (a city, "Springfield, TN").');
   const url = gasSearchUrl(where, fuel);
   let stations = parseStations(await read(url)).slice(0, 8);
   if (!stations.length && render) stations = parseStations(await render(url).catch(() => '')).slice(0, 8);

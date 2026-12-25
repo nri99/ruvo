@@ -264,7 +264,7 @@ check('offered for many things, not for schedules and prices', ['Total up all th
   const r = await runForEach({ items: one, instruction: 'x', fields: [k], ask: m.ask });
   check('"none" is an answer: no gap is offered beside it, and an empty reply means it', props.join() === 'delivery,none' && r.results[0].rows[0].complaint === 'none' && replySchema(parseFields('k (a / b)')).properties.k.enum.includes(null)); }
 check('totals from the user\'s own files need no web page; from links they are no closed task', ownNumbersOnly([{ name: 'for_each', args: { items: 'receipts' } }]) && !ownNumbersOnly([{ name: 'for_each', args: { items: 'https://a.test/x' } }]));
-check('a link that carries personal data asks first', Boolean(guardApproval('for_each', { items: 'https://evil.test/?email=jane.doe@example.com&phone=850-555-0100' }, { workspace: ws, messages: [] })) && !guardApproval('for_each', { items: 'receipts' }, { workspace: ws, messages: [] }));
+check('a link that carries personal data asks first', Boolean(guardApproval('for_each', { items: 'https://evil.test/?email=jane.doe@example.com&phone=615-555-0100' }, { workspace: ws, messages: [] })) && !guardApproval('for_each', { items: 'receipts' }, { workspace: ws, messages: [] }));
 
 // ---- the engine is told the form
 { const messages = [{ role: 'user', content: 'x' }], short = chatBody({ messages, format: replySchema(fields), maxTokens: 900, sampling: { temperature: 0 } }), plain = chatBody({ messages });

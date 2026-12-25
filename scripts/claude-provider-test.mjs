@@ -32,7 +32,7 @@ const fakeFetch = async (url, init = {}) => {
     { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Checking flights.' } },
     { type: 'content_block_stop', index: 0 },
     { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'toolu_1', name: 'web_search', input: {} } },
-    { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '{"query":"PNS to SFO"}' } },
+    { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '{"query":"BNA to SFO"}' } },
     { type: 'content_block_stop', index: 1 },
     { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 42 } },
     { type: 'message_stop' },
@@ -62,7 +62,7 @@ const toolUse = sent.messages[1]?.content?.filter((b) => b.type === 'tool_use') 
 const results = sent.messages[2]?.content || [];
 check('earlier tool calls and their results are paired by id, both results in one user turn', toolUse.length === 2 && results.length === 2 && results.every((b, i) => b.type === 'tool_result' && b.tool_use_id === toolUse[i].id) && results[1].content === 'result b', JSON.stringify(sent.messages).slice(0, 400));
 check('tools are sent in Claude\'s shape', sent.tools?.[0]?.name === 'web_search' && sent.tools[0].input_schema?.properties?.query);
-check('the reply comes back as text (streamed) and a tool call with its arguments', streamed === 'Checking flights.' && r.content === 'Checking flights.' && r.tool_calls[0]?.function.name === 'web_search' && r.tool_calls[0].function.arguments.query === 'PNS to SFO', JSON.stringify(r));
+check('the reply comes back as text (streamed) and a tool call with its arguments', streamed === 'Checking flights.' && r.content === 'Checking flights.' && r.tool_calls[0]?.function.name === 'web_search' && r.tool_calls[0].function.arguments.query === 'BNA to SFO', JSON.stringify(r));
 check('token counts include cached tokens', r.stats.promptTokens === 1000 && r.stats.cachedTokens === 900 && r.stats.outputTokens === 42, JSON.stringify(r.stats));
 check('tool descriptions are kept', sent.tools[0].description === 'Search');
 const conv = toClaude([{ role: 'user', content: [{ type: 'text', text: 'see' }, { type: 'text', text: '' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } }] }, { role: 'assistant', content: 'Looking.', tool_calls: [{ id: 'c1', function: { name: 'x', arguments: '{"a":1}' } }] }]).messages;

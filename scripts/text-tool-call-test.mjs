@@ -17,6 +17,6 @@ check('an argument no tool has stays text', parseTextToolCalls('Done.{"kind":"ho
 check('JSON shown inside a normal answer (not at its end) stays text', parseTextToolCalls('Example config {"kind":"hotel","where":"Sacramento, CA"} and that is all.', names, schemas).length === 0);
 check('a long answer ending in JSON stays text', parseTextToolCalls(`${'Here is the full report. '.repeat(40)}{"kind":"hotel","where":"Sacramento, CA"}`, names, schemas).length === 0);
 check('without the tool list\'s parameters nothing is guessed', parseTextToolCalls(real, names).length === 0);
-check('the named forms still work', parseTextToolCalls('<tool_call>{"name":"deal_search","arguments":{"kind":"gas","zip":"32501"}}</tool_call>', names, schemas)[0]?.function.name === 'deal_search');
+check('the named forms still work', parseTextToolCalls('<tool_call>{"name":"deal_search","arguments":{"kind":"gas","zip":"37172"}}</tool_call>', names, schemas)[0]?.function.name === 'deal_search');
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exitCode = failed ? 1 : 0;

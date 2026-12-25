@@ -36,16 +36,16 @@ try {
   {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     await page.setContent(`<style>body{margin:0} select,button{position:absolute;left:100px;width:200px;height:30px}</style>
-      <select id="loc" style="top:100px"><option>Choose a location</option><option>Springfield, FL</option><option disabled>Mobile, AL (full)</option></select>
+      <select id="loc" style="top:100px"><option>Choose a location</option><option>Springfield, TN</option><option disabled>Mobile, AL (full)</option></select>
       <select id="off" style="top:300px" disabled><option>Remote only</option></select>
       <button id="btn" style="top:500px" onclick="this.textContent='clicked'">Next</button>`);
     const picks = [];
     const ctx = { page, live: { page }, onPicker: (p) => picks.push(p), saveState() {}, screenshot: async () => {}, startLive: async () => {} };
     const click = (cx, cy) => AgentBrowser.prototype.applyInput.call(ctx, { action: 'click', x: cx / 1280, y: cy / 800 });
     await click(200, 115);
-    check('live view: a click on a dropdown sends its choices to the panel', picks.length === 1 && picks[0].options.map((o) => o.text).join('|') === 'Choose a location|Springfield, FL|Mobile, AL (full)' && picks[0].options[2].disabled && picks[0].selected === 0, JSON.stringify(picks));
+    check('live view: a click on a dropdown sends its choices to the panel', picks.length === 1 && picks[0].options.map((o) => o.text).join('|') === 'Choose a location|Springfield, TN|Mobile, AL (full)' && picks[0].options[2].disabled && picks[0].selected === 0, JSON.stringify(picks));
     await AgentBrowser.prototype.applyInput.call(ctx, { action: 'pick', index: 1 });
-    check('live view: the user\'s pick is selected on the page', (await page.inputValue('#loc')) === 'Springfield, FL');
+    check('live view: the user\'s pick is selected on the page', (await page.inputValue('#loc')) === 'Springfield, TN');
     await click(200, 315);
     check('live view: a disabled dropdown opens no choices', picks.length === 1);
     await click(200, 515);

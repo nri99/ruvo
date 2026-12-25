@@ -1372,7 +1372,7 @@ export function pageFacts(blocks) {
     const amount = v.minValue != null ? `${cur}${v.minValue}${v.maxValue != null && v.maxValue !== v.minValue ? `-${cur}${v.maxValue}` : ''}` : v.value != null ? `${cur}${v.value}` : '';
     return amount ? `pay ${amount}${v.unitText ? `/${str(v.unitText).toLowerCase()}` : ''}` : '';
   };
-  // A recurring event publishes its series' first date: Palafox Market's page said Jan 3, 2026 in
+  // A recurring event publishes its series' first date: Main Market's page said Jan 3, 2026 in
   // October. Dates already past are left out; the page's own text has the next one.
   const future = (d) => { const t = Date.parse(str(d)); return Number.isFinite(t) && t > Date.now() - 864e5 ? str(d).replace('T', ' ').slice(0, 16) : ''; };
   const lines = [];
@@ -4183,7 +4183,7 @@ export class AgentBrowser {
       if (set) return `${moved}${set}\n${await this.snapshot()}`;
     }
     // A box that holds fewer characters than the text (maxlength): a phone number goes in as its digits alone,
-    // which is what such a box wants. demoqa's Mobile box (10 characters) kept "850-555-01" of "850-555-0100",
+    // which is what such a box wants. demoqa's Mobile box (10 characters) kept "615-555-01" of "615-555-0100",
     // and the agent asked the user about it instead of going on (act-p3's a-demo-form, 2026-11-08).
     const max = isSelect ? 0 : await loc.evaluate((el) => (el.maxLength > 0 ? el.maxLength : 0)).catch(() => 0);
     if (max && String(text).length > max) {
@@ -4273,7 +4273,7 @@ export class AgentBrowser {
     const visible = async () => (await page.locator(OPTIONS).evaluateAll((els) => els.filter((e) => e.offsetParent && e.getBoundingClientRect().height > 0).map((e) => e.innerText.trim()).filter(Boolean).slice(0, 12)).catch(() => []));
     // A box that says it suggests (ARIA, or a class like jQuery UI's "ui-autocomplete-input" on census.gov)
     // gets up to 3 seconds for its list: on a busy machine QuickFacts' list came after the 0.8 used for
-    // other boxes, Enter searched the box's own words, and Santa Rosa County was never added (browse-hard-8).
+    // other boxes, Enter searched the box's own words, and Sumner County was never added (browse-hard-8).
     const suggests = await loc.evaluate((el) => !!(el.getAttribute('aria-autocomplete') || el.getAttribute('role') === 'combobox' || el.getAttribute('list') || el.getAttribute('aria-controls') || el.getAttribute('aria-owns'))
       || /autocomplete|typeahead|suggest/i.test(String(el.className || ''))).catch(() => false);
     const waitFor = async (ms) => {

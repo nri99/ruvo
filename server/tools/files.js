@@ -388,7 +388,7 @@ export default function filesTools(ctx) {
         };
         const { items, kind, columns, skipped, from, notes } = await listItems(input, { resolve, forbidden: inData, ownTable, readPage, signal: call.signal });
         if (items.length > 3000) throw new Error(`${items.length} items are too many for one call (3,000 at most). Narrow them first, e.g. filter the sheet with run_python.`);
-        const settled = settleFields(fields, agent.currentRequest?.(), columns), kind0 = settled.added;
+        const settled = settleFields(fields, agent.currentRequest?.(), columns, { files: kind === 'files' && items.length > 1 }), kind0 = settled.added;
         fields = settled.fields;
         // A row of a sheet is one item with one answer, whatever the call says (six reviews fell out of the count otherwise).
         const many = kind !== 'rows' && (typeof several === 'boolean' ? several : /^\s*(true|yes)\s*$/i.test(String(several ?? '')) || (several === undefined && kind === 'document'));

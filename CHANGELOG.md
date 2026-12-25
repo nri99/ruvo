@@ -35,6 +35,9 @@ release is tagged in git (`git tag -l`); the running version shows at the bottom
   - **The ad of the store you name:** asked for ALDI's weekly ad, Ruvo showed the other stores' deals and said ALDI had none. Now only that
     store's ad is read, with the store's own link, or it is said that there is none nearby. Ad dates were a day early west of the East Coast.
     The store is read from the question, since small models leave it out: right 3 of 3 times in 22 to 48 seconds, 63 to 78 before.
+  - **Receipts by category:** without a column for the shop, a pet shop could be "groceries" once and "other" twice unnoticed; now the name is
+    always read. An "amount" is checked against the receipt's own total line (found on all 40 benchmark receipts, $2,262.79 to the cent)
+    and asked again when it is one line's price or missing. A sum says when some rows give no amount.
   - **"Today" was London's today** for price watches (stopped an evening early) and the weekly shopping list (ran twice).
   - **`for_each`:** a table it saved in the same folder counted as an item the next time; results were lost when the table was open in
     Excel; sheets without headings lost their first row; other sheets of a workbook were left out without a word.

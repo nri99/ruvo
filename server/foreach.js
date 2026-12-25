@@ -104,8 +104,26 @@ export function replySchema(fields, { several = false, quote = false, ids = 0 } 
 
 const REST = /\b(other|others|none|misc|miscellaneous|else|neither)\b/i;
 const HOW = { money: 'the amount as written, with its currency sign', number: 'the number as written', date: 'the date as written', yes_no: 'yes or no', text: 'as written' };
+// "Amount" of a receipt is what was paid, not the first line's price: $228 instead of $764 for the groceries, and every one of the wrong
+// amounts stood on its receipt, so no check could doubt it (2026-12-24).
+const WHOLE_AMOUNT = /^(?:the )?(?:(?:total|full|final|whole|grand) )?(?:amounts?|costs?|price|total|sum|spent|paid|money|expenses?|spending)(?: (?:paid|spent|charged|due|total|amount))?$/i;
+const wholeAmount = (f, several, ids) => (f.type === 'money' && !several && !ids && !f.about && WHOLE_AMOUNT.test(f.name) ? ', the whole amount paid or due, tax included; not the price of a single line, not a subtotal or a sum before tax' : '');
+/** What a receipt or bill says was paid in all: { value, line }, or null when no line says so or two say different amounts. */
+export function ownTotal(text) {
+  const found = new Map();
+  for (const raw of String(text).split('\n')) {
+    const line = raw.replace(/\s+/g, ' ').trim(), word = line.match(/\b(?:total|amount (?:charged|due|paid)|balance due|charged to|paid|to pay)\b/i);
+    if (line.length > 120 || !word) continue;
+    // "To pay: $55.96 (includes $3.13 tax and $8.06 tip)": the first amount behind the word, not the tip.
+    const rest = line.slice(word.index + word[0].length), money = /(?:[$€£]\s?)?\d[\d.,]*[.,]\d\d\b(?:\s?[€£])?|[$€£]\s?\d[\d,]*\b/;
+    if (/\bsub ?-?total\b|\bbefore\b|\bpre-?tax\b|\bexcluding\b|\b(?:saved|savings|discount|change|tendered|points|items?|quantity|ytd|to date|last|previous|minimum|unpaid)\b/i.test(line) || (/\b(?:tax|tip|shipping)\b/i.test(line) && !/\bincl/i.test(line))) continue;
+    const amount = (rest.match(money) || line.match(money))?.[0], n = amount && readAmount(amount)?.n;
+    if (Number.isFinite(n) && n > 0 && !found.has(n)) found.set(n, { value: n, line, text: amount.trim() });
+  }
+  return found.size === 1 ? [...found.values()][0] : null;
+}
 export function systemPrompt(instruction, fields, { several = false, quote = false, ids = 0, request = '' } = {}) {
-  const lines = fields.map((f) => `- ${f.key}: ${f.name}${f.about ? `, ${f.about}` : ''} (${f.type === 'choice' ? `one of: ${f.choices.join(', ')}${REST.test(f.choices.join(' ')) ? `; ${f.choices.find((c) => REST.test(c))} when none of the others clearly fits` : ''}` : f.type === 'text' && FREE_TEXT.test(`${f.name} ${f.about}`) ? 'a few words' : HOW[f.type]})`);
+  const lines = fields.map((f) => `- ${f.key}: ${f.name}${f.about ? `, ${f.about}` : wholeAmount(f, several, ids)} (${f.type === 'choice' ? `one of: ${f.choices.join(', ')}${REST.test(f.choices.join(' ')) ? `; ${f.choices.find((c) => REST.test(c))} when none of the others clearly fits` : ''}` : f.type === 'text' && FREE_TEXT.test(`${f.name} ${f.about}`) ? 'a few words' : HOW[f.type]})`);
   const one = `{${[quote && '"quote": …', ...fields.map((f) => `"${f.key}": …`)].filter(Boolean).join(', ')}}`;
   return [
     ids ? 'You fill in the same form for each numbered item.' : 'You read ONE item and fill in a form about it.',
@@ -323,13 +341,19 @@ export function kindsAsked(request, fields) {
  * one of their own, and a text column a sheet already has is not copied (it is kept in the saved table anyway). One call had
  * both wrong: twice the time, and "Category" empty beside the right kinds (2026-12-24). Returns { fields, added }.
  */
-export function settleFields(fields, request, columns = []) {
+const SAYS_WHO = /\b(?:names?|shops?|stores?|merchants?|vendors?|company|companies|business|sellers?|senders?|payees?|from|customers?|clients?|suppliers?|restaurants?|providers?|employers?|banks?|retailers?|who|brand|person|author)\b/i;
+export function settleFields(fields, request, columns = [], { files = false } = {}) {
   let list = [...fields];
   const kinds = kindsAsked(request, list), slot = kinds && list.find((f) => f.type === 'text' && /^(?:main |the )?(?:kind|category|type|class|label|group|topic|complaint|reason|sort)s?(?: category| type| kind)?$|\b(?:category|kind|type|complaint)$/i.test(f.name));
   if (slot) list = list.map((f) => (f === slot ? { ...f, type: 'choice', choices: kinds.choices, sure: true } : f));
   else if (kinds) list.push(kinds);
   const own = new Set(columns.flatMap((c) => plain(c).split(' ')).filter((w) => w.length > 2)), kept = list.filter((f) => f.type !== 'text' || !plain(f.name).split(' ').some((w) => own.has(w)));
-  return { fields: kept.length ? kept : list, added: kinds && !slot ? kinds : null };
+  let out = kept.length ? kept : list;
+  // Files sorted into kinds without asking whose they are: a pet shop and a hardware store were groceries once each, unnoticed, and the
+  // answer named shops that were on none of the receipts (2026-12-24). The name lets both be checked, in the same short call.
+  // "Items" (what was bought) is a text too, but no name: the third run of three went wrong with it.
+  if (files && out.some((f) => f.type === 'choice') && !out.some((f) => f.type === 'text' && SAYS_WHO.test(f.name)) && !out.some((f) => f.key === 'name')) out = [{ key: 'name', name: 'name', type: 'text', about: 'who it is from: the shop, company or person named in it' }, ...out];
+  return { fields: out, added: kinds && !slot ? kinds : null };
 }
 
 /**
@@ -468,8 +492,13 @@ export async function runForEach({ items, instruction, fields, request = '', sev
       }
       rows = (several ? got : [got]).map((r) => cleanRow(r, fields)).filter((r) => !several || !empty(r, fields)).map((r) => ({ ...r, bad: problems(r, fields, item) }));
       const wrong = rows.flatMap((r) => r.bad);
-      if (!wrong.length || attempt) break;
+      // The price of one line stands on the receipt too, so "is it in there" can't tell: the receipt's own total line can.
+      const paid = several ? null : ownTotal(text), part = paid && fields.find((f) => wholeAmount(f, several, 0) && rows[0] && !(Math.abs((readAmount(rows[0][f.key])?.n ?? NaN) - paid.value) <= 0.005)); // another amount, or none at all
+      // Left empty twice though its own total line is clear: that line's amount, as written.
+      if (attempt && part && rows[0][part.key] === null) rows[0][part.key] = paid.text;
+      if ((!wrong.length && !part) || attempt) break;
       stats.retried++;
+      if (!wrong.length) { messages.push({ role: 'assistant', content: JSON.stringify(json).slice(0, 6000) }, { role: 'user', content: `The item's own total says: "${paid.line}". "${part.key}" is the whole amount paid or due, not the price of a single line. Give the whole form again.` }); continue; }
       messages.push({ role: 'assistant', content: JSON.stringify(json).slice(0, 6000) }, { role: 'user', content: `Not in the item as written: ${wrong.slice(0, 8).map((w) => `${w.key} "${w.value}"`).join('; ')}. Read the item again and copy each one exactly, or use null (or leave the row out) if the item does not say it. Reply with the full JSON again.` });
     }
     if (!rows) throw new Error('the model gave no readable answer twice');
@@ -632,7 +661,9 @@ export function totalsOf(rows, fields) {
     for (const r of rows) if (ok(r, f)) { const k = plain(r.values[f.key].text); by.set(k, [...(by.get(k) || []), r]); }
     // Choices always; other text only when it repeats (the same shop on several receipts), not a list of names.
     if (!by.size || (!['choice', 'yes_no'].includes(f.type) && (by.size > 15 || by.size > rows.length * 0.7))) continue;
-    const parts = [...by.values()].sort((a, b) => b.length - a.length).map((list) => `${list[0].values[f.key].text} ${list.length}${amounts.slice(0, 1).map((m) => [...sums(list, m)].map(([c, l]) => show(m, add(l.map((r) => r.values[m.key].n)), c)).join(' + ')).filter(Boolean).map((s) => ` (${amounts[0].name} ${s})`).join('')}`);
+    // "Groceries 13 ($229.71)" was the sum of 5 of them, without a word (2026-12-24).
+    const without = (list, m) => { const n = list.filter((r) => !ok(r, m) || r.values[m.key].n === undefined).length; return n && n < list.length ? `, ONLY ${list.length - n} of ${list.length} give one` : ''; };
+    const parts = [...by.values()].sort((a, b) => b.length - a.length).map((list) => `${list[0].values[f.key].text} ${list.length}${amounts.slice(0, 1).map((m) => [...sums(list, m)].map(([c, l]) => show(m, add(l.map((r) => r.values[m.key].n)), c)).join(' + ')).filter(Boolean).map((s) => ` (${amounts[0].name} ${s}${without(list, amounts[0])})`).join('')}`);
     // Which names went where, so a wrong one is seen at a glance.
     const who = f.type === 'choice' && fields.find((t) => t.type === 'text' && !FREE_TEXT.test(`${t.name} ${t.about}`)), kinds = who ? new Set(rows.filter((r) => ok(r, who)).map((r) => plain(r.values[who.key].text))) : new Set();
     if (kinds.size > 1 && kinds.size <= 25 && kinds.size < rows.length * 0.7) for (const [i, list] of [...by.values()].sort((a, b) => b.length - a.length).entries()) { const n = [...new Map(list.filter((r) => ok(r, who)).map((r) => [plain(r.values[who.key].text), r.values[who.key].text])).values()]; if (n.length) parts[i] += `: ${n.slice(0, 8).join(', ')}${n.length > 8 ? ` and ${n.length - 8} more` : ''}`; }

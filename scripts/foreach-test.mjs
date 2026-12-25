@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { datesInText, kindsAsked, listItems, pageOf, parseFields, planTable, readAmount, sortsByWords, readReply, replySchema, settleFields, report, runForEach, sheetOf, splitText, standsIn, systemPrompt, tableOf, toCsv, totalsOf, writesDayFirst } from '../server/foreach.js';
+import { datesInText, kindsAsked, listItems, pageOf, parseFields, planTable, readAmount, sortsByWords, readReply, replySchema, ownTotal, settleFields, report, runForEach, sheetOf, splitText, standsIn, systemPrompt, tableOf, toCsv, totalsOf, writesDayFirst } from '../server/foreach.js';
 import { createTools } from '../server/tools.js';
 import { evidenceRecords } from '../server/grounding.js';
 import { ownNumbersOnly } from '../server/ownmath.js';
@@ -137,6 +137,31 @@ const run = (o) => runForEach({ items, instruction: 'Read the receipt.', fields,
   check('every short call carries the question in the user\'s own words', m.calls.length > 5 && m.calls.every((c) => /user's own words: "Sort (?:each review )?by (?:its )?main complaint"/.test(c.system)) && !/own words/.test(systemPrompt('x', parseFields('shop')))); }
 { const ask = async () => '{"instruction": "Judge it.", "columns": [{"name": "Review Text", "type": "text", "choices": []}, {"name": "complaint", "type": "choice", "choices": ["late", "none"]}]}', names = async (o) => (await planTable({ request: 'x', ask, ...o })).fields.map((f) => f.name).join();
   check('the plan for a sheet copies none of its own columns', await names({ rows: true, has: ['id', 'review'] }) === 'complaint' && await names({ rows: true, has: ['id'] }) === 'Review Text,complaint' && await names({}) === 'Review Text,complaint'); }
+
+{ const has = (f, o) => /whole amount paid or due, tax included/.test(systemPrompt('x', parseFields(f), o));
+  check('an "amount" of a file is the whole one; a named one, a list of fees and rows of a sheet stay as asked', has('Amount (money)') && has('total (money)') && has('Total amount (money)') && !has('tax (money)') && !has('late fee (money)') && !has('amount (money)', { several: true }) && !has('amount (money)', { ids: 5 }) && !has('shop')); }
+{ const t = (s) => ownTotal(s)?.value ?? null; // four ways the saved receipts write it, and what is no total
+  check('a receipt\'s own total is found however it is written', [t('dog food 8.37\nTax 2.35\nAmount charged to card ending 4105: $35.93\nBefore tax: $33.58'), t('SUBTOTAL 10.00\nTAX 0.70\nTOTAL 10.70'), t('PAID 12.50 USD'), t('Gesamt\nTotal: 1.234,50 €'), t('Total (incl. tax) $9.00\nAmount paid $9.00'), t('To pay: $55.96 (includes $3.13 tax and $8.06 tip)\nNext visit: $5.00 off orders over $50.00')].join() === '35.93,10.7,12.5,1234.5,9,55.96', [t('dog food 8.37\nTax 2.35\nAmount charged to card ending 4105: $35.93\nBefore tax: $33.58'), t('SUBTOTAL 10.00\nTAX 0.70\nTOTAL 10.70'), t('PAID 12.50 USD'), t('Gesamt\nTotal: 1.234,50 €'), t('Total (incl. tax) $9.00\nAmount paid $9.00')].join());
+  check('...none when it is not clear: two totals, only a subtotal, tax, points, a sentence', ['Total $5.00\nTotal $7.00', 'Subtotal $5.00', 'Total tax $1.20', 'Total points 300', 'You saved a total of $4.00', 'Total items 3', 'No amounts here'].every((s) => ownTotal(s) === null), ['Total $5.00\nTotal $7.00', 'Subtotal $5.00', 'Total tax $1.20', 'Total points 300', 'You saved a total of $4.00', 'Total items 3'].map(t).join());
+  const seen = [], doc1 = 'Paws Pet Supply\ndog food 8.37\ndog food 25.21\nTax 2.35\nAmount charged to card ending 4105: $35.93', go = async (fields, answers) => { let i = 0; const r = await runForEach({ items: [{ name: 'r', load: async () => doc1 }], instruction: 'x', fields: parseFields(fields), ask: async (q) => { seen.push(q.messages.at(-1).content); return JSON.stringify(answers[Math.min(i++, answers.length - 1)]); } }); return [r.results[0].rows[0], i]; };
+  const [a, n1] = await go('Items; Amount (money)', [{ items: 'dog food', amount: '8.37' }, { items: 'dog food', amount: '$35.93' }]), [b, n2] = await go('Items; Amount (money)', [{ items: 'dog food', amount: '35.93' }]), [c, n3] = await go('Tax (money)', [{ tax: '2.35' }]);
+  check('one line\'s price for the "amount" is asked again with the total line; the right one and a named amount are not', a.amount === '$35.93' && n1 === 2 && /own total says: "Amount charged to card ending 4105: \$35\.93"/.test(seen[1]) && b.amount === '35.93' && n2 === 1 && c.tax === '2.35' && n3 === 1, JSON.stringify([a, n1, n2, n3])); }
+{ // Left empty: asked again with the total line; empty twice: the line's own amount. And a sum says how many are missing from it.
+  let i = 0; const answers = [{ items: 'soup', amount: null }, { items: 'soup', amount: null }], r = await runForEach({ items: [{ name: 'r', load: async () => 'Blue Heron Cafe\nsoup 25.46\nTo pay: $55.96 (includes $3.13 tax and $8.06 tip)' }], instruction: 'x', fields: parseFields('Items; Amount (money)'), ask: async () => JSON.stringify(answers[i++]) });
+  check('an empty "amount" beside a clear total line is that amount', i === 2 && r.results[0].rows[0].amount === '$55.96', JSON.stringify([i, r.results[0].rows[0]]));
+  const f = parseFields('kind (food / other); amount (money)'), rows = tableOf(['a', 'b', 'c', 'd'].map((name) => ({ name })), [['food', '$5.00'], ['food', null], ['food', '$2.00'], ['other', '$1.00']].map(([kind, amount]) => ({ rows: [{ kind, amount, bad: [] }] })), f), t = totalsOf(rows, f).join('\n');
+  check('a sum per kind says when some give no amount', /food 3 \(amount \$7\.00, ONLY 2 of 3 give one\); other 1 \(amount \$1\.00\)/.test(t), t); }
+// ---- files sorted into kinds get a name, so that the same shop is the same kind
+{ const n = (f, files) => settleFields(parseFields(f), 'What did I spend on groceries, dining, gas and other?', [], { files }).fields.map((x) => x.name).join();
+  check('files sorted into kinds are asked whose they are; rows of a sheet and tables with a name are not', n('Category (Groceries / Other); Amount (money)', true) === 'name,Category,Amount' && n('Category (Groceries / Other); Amount (money)', false) === 'Category,Amount' && n('shop; Category (Groceries / Other)', true) === 'shop,Category' && n('merchant name; Category (Groceries / Other)', true) === 'merchant name,Category' && n('Items; Category (Groceries / Other); Amount (money)', true) === 'name,Items,Category,Amount' && settleFields(parseFields('total (money)'), 'How much in all?', [], { files: true }).fields.length === 1, n('Category (Groceries / Other); Amount (money)', true));
+  // The real mistake: one of three pet-shop receipts "Groceries". The call that settles a name puts it right.
+  const shops = ['Paws Pet Supply', 'Paws Pet Supply', 'Paws Pet Supply', 'Aldi', 'Aldi', 'Publix', 'Publix', 'Ace Hardware', 'Ace Hardware'], f = settleFields(parseFields('Category (Groceries / Other); Amount (money)'), '', [], { files: true }).fields; let first = true;
+  const r = await runForEach({ items: shops.map((s, i) => ({ name: `r${i}`, load: async () => `Shop: ${s}\nTotal: $10.00` })), instruction: 'x', fields: f, ask: async (q) => {
+    if (/sorted differently/.test(q.system)) return JSON.stringify({ rows: [{ id: 1, kind: 'Other' }] });
+    const s = q.messages[0].content.match(/Shop: (.+)/)[1], wrong = s === 'Paws Pet Supply' && first; if (wrong) first = false;
+    return JSON.stringify({ name: s, category: wrong || /Aldi|Publix/.test(s) ? 'Groceries' : 'Other', amount: '$10.00' }); } });
+  const rows = tableOf(shops.map((_, i) => ({ name: `r${i}` })), r.results, f), t = totalsOf(rows, f).join(' ');
+  check('and a shop sorted two ways is settled: 4 groceries, 5 other', /Groceries 4\b/.test(t) && /Other 5\b/.test(t), t); }
 
 // ---- the edges, each found by planting a bug that no check above noticed (mutate.mjs)
 { const [due] = parseFields([{ name: 'Due', type: 'date', description: 'the last one' }]), cur = (s) => readAmount(s)?.currency;

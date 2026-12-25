@@ -230,7 +230,9 @@ export async function warmUp(tab, url) {
   return true;
 }
 
+const askedAt = {}; // kind -> when it was last asked for
 function getBrowser(kind) {
+  askedAt[kind] = Date.now();
   if (!browsers[kind]) {
     const headed = kind === 'headed' && !needsHeadless();
     const opts = { headless: !headed, args: headed ? [...ARGS, '--window-position=-2400,-2400', '--window-size=1280,880'] : ARGS };
@@ -2635,14 +2637,20 @@ setInterval(async () => {
       if (ctx.profileDir && !shared) setTimeout(() => { if (!shared) endProfileProcesses(ctx.profileDir); }, 5000);
     }
   }
-  for (const [kind, p] of Object.entries(browsers)) {
-    p.then(({ browser }) => {
-      if (browser.contexts().length) return;
-      delete browsers[kind];
-      browser.close().catch(() => {});
-    }).catch(() => {});
-  }
+  tidyBrowsers();
 }, 60 * 1000).unref();
+// Shuts the browsers nothing is open in. One asked for a moment ago is still on its way to its first page: closed right after its
+// start, the task that asked for it failed with "Target page, context or browser has been closed" (2026-12-25).
+export function tidyBrowsers(now = Date.now()) {
+  for (const [kind, p] of Object.entries(browsers)) {
+    if (now - (askedAt[kind] || 0) < 60 * 1000) continue;
+    p.then(({ browser }) => {
+      if (browser.contexts().length || Date.now() - askedAt[kind] < 1000) return;
+      delete browsers[kind];
+      browser.close().catch(() => {}); // gone already
+    }).catch(() => {}); // it never started
+  }
+}
 
 export class AgentBrowser {
   // busy(): true while the agent is working, so its page isn't closed mid-task.
@@ -2938,11 +2946,16 @@ export class AgentBrowser {
     }
     // Switched back to "separate per agent": leave the Agent profile.
     if (this.onShared) { this.context = null; this.sharedCtx = null; this.page = null; this.mode = 'headless'; }
-    const { browser, userAgent } = await getBrowser(this.mode);
+    let { browser, userAgent } = await getBrowser(this.mode);
     if (!this.context) {
       const storageState = this.stateFile && fs.existsSync(this.stateFile) ? this.stateFile : undefined;
       const make = (state) => browser.newContext({ viewport: VIEWPORT, acceptDownloads: !!this.downloadDir, userAgent, storageState: state, locale: 'en-US' }).then((c) => withStealth(c, userAgent));
-      this.context = await make(storageState).catch(() => make(undefined)); // unreadable saved state: start fresh
+      this.context = await make(storageState).catch(() => make(undefined)).catch(async (e) => { // unreadable saved state: start fresh
+        if (browser.isConnected()) throw e;
+        delete browsers[this.mode]; // it died between its start and now: a new one, once
+        ({ browser, userAgent } = await getBrowser(this.mode));
+        return make(storageState);
+      });
       // Follow links that open new tabs.
       this.context.on('page', (p) => {
         p.on('download', (d) => this.saveDownload(d));

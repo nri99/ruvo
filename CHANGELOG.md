@@ -4,6 +4,8 @@ Versions follow `MAJOR.MINOR.PATCH`: a new minor version for new abilities, a pa
 release is tagged in git (`git tag -l`); the running version shows at the bottom of the sidebar.
 
 ## Unreleased
+- **A web task no longer fails because its browser was closed as it started.** Ruvo shuts unused browsers once a minute, and one that had
+  just started, with its first page still to come, was shut too. One that dies between its start and its first page is now replaced.
 - **Bug hunt.** Tools were run against files, statements and phrases as people really have them, and against a second, independent
   calculation. Fixed, each with a test that fails on the old code:
   - **Bank statements:** 10 of 20 common export formats were refused or read with the wrong sign. American Express and Discover

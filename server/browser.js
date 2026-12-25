@@ -7,6 +7,7 @@
 // Chrome without a window 17 (USAA, State Farm, Turo, eBay, Best Buy opened), and Chrome with a window
 // opened Expedia and JustAnswer as well. So agents start windowless, and an agent whose page hits a
 // bot wall switches to a Chrome window placed off-screen and tries again.
+import { dayNote } from './pageday.js';
 import { decodeW1252 } from './savefile.js';
 import { execFile } from 'node:child_process';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -4820,11 +4821,13 @@ export class AgentBrowser {
 
   formatRead(url, title, text, offset, maxChars, note = '', find = '') {
     text = withoutPendingPrice(text);
-    if (String(find || '').trim() && !Number(offset)) return focusedRead(url, title, text, String(find).trim(), note);
+    // The rows of the day the user asked about stand first (pageday.js), whatever part of the page is shown.
+    const day = Number(offset) ? '' : dayNote(text, this.askedRequest?.() || ''), withDay = (out) => (day ? out.replace(/\nTitle: [^\n]*\n/, (t) => `${t}${day}`) : out);
+    if (String(find || '').trim() && !Number(offset)) return withDay(focusedRead(url, title, text, String(find).trim(), note));
     const start = Math.max(0, Number(offset) || 0);
     const end = start + maxChars;
     const more = text.length > end ? `\n\n[${text.length - end} more characters. Call fetch_url again with offset=${end} to continue.]` : '';
-    return `${note}URL: ${url}\nTitle: ${title}\nCharacters ${start}-${Math.min(end, text.length)} of ${text.length}\n\n${text.slice(start, end)}${more}`;
+    return withDay(`${note}URL: ${url}\nTitle: ${title}\nCharacters ${start}-${Math.min(end, text.length)} of ${text.length}\n\n${text.slice(start, end)}${more}`);
   }
 
   // Fallback search (see search.js). Returns [{ title, url, snippet }] or a message string.

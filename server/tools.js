@@ -957,6 +957,8 @@ Note: this file is OUTSIDE your workspace folder (${agent.workspace}). Files for
   // One web page or PDF as text (fetch_url and research): `find` returns its best-matching passages instead
   // of a slice. A blocked page is read from the Wayback Machine; a failed one fails at once if asked again.
   const SLOW_READ_S = 150;
+  // The page reader knows the question, for the rows of the day it is about (pageday.js).
+  if (agent.browser && typeof agent.browser === 'object') { try { agent.browser.askedRequest = () => agent.currentRequest?.() || ''; } catch { /* a stand-in that takes no fields */ } }
   // readWeb's stale-tab guard (stalePage, exported for its test).
   async function readWeb(url, offset, find) {
     // A page that already failed in this task fails again at once (a USAA task retried the same

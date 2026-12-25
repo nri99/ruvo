@@ -30,6 +30,8 @@ release is tagged in git (`git tag -l`); the running version shows at the bottom
     down. On 79 used listings the rules had never seen, 13 were judged wrongly instead of 25.
   - **Comparing plans:** a price without "per month" counted as one payment ($45 instead of $1,080 over 24 months); now it is asked.
     Payments by the quarter, half year and every two weeks are understood.
+  - **The right day on a page that lists many:** "tomorrow's sunrise" was answered with December 1st's and tomorrow's high with Monday's, from
+    the right pages. Ruvo now works out the day itself and puts that day's rows first. Same question afterwards: the right day 3 of 3 times.
   - **"Today" was London's today** for price watches (stopped an evening early) and the weekly shopping list (ran twice).
   - **`for_each`:** a table it saved in the same folder counted as an item the next time; results were lost when the table was open in
     Excel; sheets without headings lost their first row; other sheets of a workbook were left out without a word.

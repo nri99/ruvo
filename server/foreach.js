@@ -293,6 +293,12 @@ export function kindsAsked(request, fields) {
     let key = 'kind'; while (fields.some((f) => f.key === key)) key += '_2';
     return { key, name: key.replace('_', ' '), type: 'choice', choices: kinds, about: 'which of these it is', sure: true };
   }
+  // One or two of them: "How much did I spend on groceries?" is groceries against all the rest. Not a shop, a month or a person.
+  const few = String(request || '').match(/\b(?:[Hh]ow much|[Ww]hat)\b[^.?!\n]{0,40}\b(?:spend|spent|pay|paid|cost)\b[^.?!\n]{0,20}\b(?:on|for)\s+(?:my |the )?([a-z][a-z-]{2,}(?: (?!and\b|or\b|in\b|on\b|per\b|this\b|last\b|from\b|at\b|with\b)[a-z][a-z-]+)?)(?:\s+and\s+(?:on |for )?([a-z][a-z-]{2,}))?/);
+  if (few && !/^(?:all|each|every|these|those|them|it|everything|anything|total|average|things?|items?|files?|receipts?|bills?|invoices?|statements?)\b/.test(few[1])) {
+    const kinds = [few[1], few[2]].filter(Boolean).map((k) => k.trim()), names = plain(fields.map((f) => `${f.name} ${f.choices?.join(' ') || ''}`).join(' ')).split(' ');
+    if (!kinds.some((k) => k.split(' ').some((w) => names.includes(w))) && !fields.some((f) => f.type === 'choice')) { let key = 'kind'; while (fields.some((f) => f.key === key)) key += '_2'; return { key, name: key.replace('_', ' '), type: 'choice', choices: [...kinds, 'other'], about: 'which of these it is', sure: true }; }
+  }
   return null;
 }
 
@@ -363,7 +369,8 @@ export async function listItems(input, { resolve, forbidden = () => false, readP
       files.push(...hit.sort(natural));
       continue;
     }
-    const abs = resolve(one);
+    // A path written the Windows way ("receipts\\r2.txt") names the same file on Linux.
+    const abs = one !== slashed && !fs.existsSync(resolve(one)) && fs.existsSync(resolve(slashed)) ? resolve(slashed) : resolve(one);
     if (forbidden(abs)) throw new Error('Those are Ruvo\'s own data files; for_each does not read them.');
     const st = fs.existsSync(abs) ? fs.statSync(abs) : null;
     if (!st) throw new Error(`There is no file or folder ${abs}.${list.length === 1 && !/[\\/.]/.test(one) ? ' items takes files, folders or links, not names to look up.' : ''}`);

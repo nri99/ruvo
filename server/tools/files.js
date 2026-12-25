@@ -392,7 +392,7 @@ export default function filesTools(ctx) {
           ask: (q) => agent.formChat(q), model: String(agent.model || ''), stateDir: path.join(process.env.AGENT_STUDIO_DATA || APP_DATA, 'for-each'),
           parallel: await agent.formSlots?.() || 1, signal: call.signal, progress: (t) => call.onOutput?.(`${t}\n`),
         });
-        if (typeof input === 'string' && !ran.later) (memo().forEachItems ||= new Set()).add(resolve(input));
+        if (typeof input === 'string' && !ran.later) for (const p of [resolve(input), ...new Set(items.filter((i) => i.file).map((i) => (items.length > 1 ? path.dirname(i.file) : i.file)))]) (memo().forEachItems ||= new Set()).add(p);
         const read = items.filter((i) => i.file !== file), rows = tableOf(read, ran.results, fields), sheet = sheetOf(rows, fields, { columns });
         if (rows.length) {
           await fs.mkdir(path.dirname(file), { recursive: true });

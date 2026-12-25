@@ -3595,7 +3595,14 @@ export class Agent {
     if (['read_file', 'read_document'].includes(name) && args.path && (!this.manyReads?.told || this.manyReads.told === step)) {
       const seen = this.manyReads ||= { files: [], told: null }, file = path.resolve(this.workspace || '.', String(args.path));
       const folder = (f) => { try { const same = fs.readdirSync(path.dirname(f)).filter((x) => path.extname(x).toLowerCase() === path.extname(f).toLowerCase()); return { n: same.length, bytes: same.slice(0, 200).reduce((a, x) => a + fs.statSync(path.join(path.dirname(f), x)).size, 0) }; } catch { return { n: 0, bytes: 0 }; /* no such folder: read_file says so */ } };
-      const many = this.activeTools({ full: true }).some(([n]) => n === 'for_each') ? manyFirst(name, args, this.currentRequest(), { file, reads: seen.files, folder }) : null;
+      // All of them were read already: a look at three single ones is a check, the rest would be the whole pile again.
+      const known = this.taskMemo?.forEachItems, covered = known?.has(file) ? file : known?.has(path.dirname(file)) ? path.dirname(file) : '';
+      if (covered && MANY_THINGS.test(this.currentRequest()) && (seen.again = (seen.again || 0) + 1) > 3) {
+        const msg = `Not opened again: for_each has read ${covered} completely, with every value checked. Its table and totals are above; answer from them.`;
+        this.updateEvent(ev, { status: 'done', result: msg });
+        return { text: msg, failed: false };
+      }
+      const many = !covered && this.activeTools({ full: true }).some(([n]) => n === 'for_each') ? manyFirst(name, args, this.currentRequest(), { file, reads: seen.files, folder }) : null;
       if (many) {
         const first = !seen.told;
         seen.told = step || true;

@@ -354,6 +354,26 @@ try {
   const searchEvent = mixer.events.find((e) => e.name === 'web_search');
   check('a web search after for_each in the same task works', searchEvent && !/Cannot read properties|is not a function/.test(String(searchEvent.result)) && mixer.taskMemo?.searches instanceof Set, String(searchEvent?.result).slice(0, 200));
   check('when nothing could be read all at once, the agent is told to go on, not given an empty table', /Not read yet/.test(wayBack) && !/Answer from this table/.test(wayBack), JSON.stringify({ mixStep, wayBack: wayBack.slice(0, 300) }));
+  // for_each has read the folder: three single files may still be checked, the fourth is turned back, and nothing is read a second time.
+  let againStep = 0, back = '', reads = 0;
+  for (const m of ['apr', 'may', 'jun']) fs.writeFileSync(path.join(ws, 'bills', `${m}.txt`), 'City Power\nBill date: April 4, 2026\nAmount due: $10.00');
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init?.body || '{}'), all = (body.messages || []).map((m) => String(m.content));
+    if (all.some((c) => c.startsWith('You read ONE item'))) { reads++; return sse([{ choices: [{ delta: { content: JSON.stringify({ amount_due: all.at(-1).match(/due: (.+)/)[1] }) } }] }]); }
+    if (!body.tools?.length || !all.some((c) => c.includes('all my gas bills'))) return sse([{ choices: [{ delta: { content: 'NONE' } }] }]);
+    againStep++;
+    const call = (name, args) => sse([{ choices: [{ delta: { tool_calls: [{ index: 0, id: `a${againStep}`, function: { name, arguments: JSON.stringify(args) } }] } }] }]);
+    if (againStep === 1) return call('for_each', { items: 'bills', instruction: 'Read the bill.', fields: 'amount due (money)' });
+    if (againStep <= 5) return call('read_file', { path: `bills/${['jan', 'feb', 'mar', 'apr'][againStep - 2]}.txt` });
+    back ||= all.at(-1);
+    return sse([{ choices: [{ delta: { content: 'You paid $283.00 for all bills.' } }] }]);
+  };
+  const againer = new Agent(hub, { name: 'Againer', model: 'cloud:test/fake-model', workspace: ws, selfCheck: false, effort: 'medium' });
+  const againDone = againer.waitForIdle();
+  againer.send('What did I pay in total for all my gas bills in the bills folder?');
+  const againRun = await Promise.race([againDone, new Promise((r) => { setTimeout(() => r('timeout'), 20000); })]);
+  check('what for_each has read is not read a second time', againRun !== 'timeout' && reads === 6 && againer.events.filter((e) => e.name === 'for_each').length === 1 && /^Not opened again: for_each has read/.test(back) && againer.events.filter((e) => e.name === 'read_file' && /Amount due/.test(String(e.result))).length === 3, JSON.stringify({ reads, back: back.slice(0, 200), again: againStep }));
+  for (const m of ['apr', 'may', 'jun']) fs.unlinkSync(path.join(ws, 'bills', `${m}.txt`));
   let step10 = 0, itemCalls = 0, tableSeen = '', doubted = false;
   globalThis.fetch = async (url, init) => {
     const body = JSON.parse(init?.body || '{}'), all = (body.messages || []).map((m) => String(m.content));

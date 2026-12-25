@@ -12,6 +12,8 @@ release is tagged in git (`git tag -l`); the running version shows at the bottom
   sorting texts with a list of words in a script ("very happy" counted as a complaint): Ruvo plans the table in one short step
   and reads everything itself. Kinds you name (groceries, dining, gas) are added when the model forgets them, the same shop is
   sorted the same way every time, and what only resembles what you asked for (the rent among the fees) is named separately.
+- **One kind named is enough:** "How much did I spend on groceries?" is added up as groceries against everything else, and a folder
+  that was read completely is not read a second time.
 - **Fewer right answers doubted.** Ruvo's own totals and a number your file states once now back the answer. Before, a doubted
   right total could send the model back to add it up again, wrongly.
 - **Folder listings show how much is inside** ("receipts/ (40 inside)"), and test runs started with `scripts/ask.mjs` never come

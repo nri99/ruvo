@@ -19,6 +19,9 @@ release is tagged in git (`git tag -l`); the running version shows at the bottom
     lists and check boxes stayed raw text, and "5 * 3 * 2" lost its stars. Reading a workbook, 12.5% came out as 0.125.
   - **Subscriptions and bills:** a canceled subscription was listed as running; a power bill (another amount every month), payments
     every two weeks or six months, and two subscriptions at one company were missing. 20 of 89 merchants were in the wrong category.
+  - **Price search:** parts, other sizes, brands and models no longer pass as the product ("Instant Pot" was its sealing ring, "iPhone 15"
+    the Pro). On 64 titles the rules had never seen, 9 were judged wrongly instead of 19 (4 after one more fix).
+  - **Email:** advertising with the word in it ("Statement necklaces", "Get groceries delivered free") is no bill and no delivery.
   - **"Today" was London's today** for price watches (stopped an evening early) and the weekly shopping list (ran twice).
   - **`for_each`:** a table it saved in the same folder counted as an item the next time; results were lost when the table was open in
     Excel; sheets without headings lost their first row; other sheets of a workbook were left out without a word.

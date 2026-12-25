@@ -201,7 +201,7 @@ export async function searchEmail(query = '', limit = 20, which = '') {
 // deliveries; newsletters and promotions are only counted.
 export const TRIAGE_GROUPS = [
   ['security', 'Security alerts (check these first; sign in only by typing the site\'s address yourself, never from the email\'s link)', /\b(sign-?in|signed in|new (device|login|sign-?in)|password|verification code|security (alert|code|notice)|suspicious|unusual (activity|sign-?in)|2-step|two-factor|login attempt|account (locked|access))\b/i],
-  ['job', 'Jobs and applications', /\b(application|applied|interview|recruit(er|ing)|job offer|offer letter|candidate|assessment|hiring|position|onboarding|background check)\b/i],
+  ['job', 'Jobs and applications', /\b((?<!(?:passport|visa|loan|credit|card|permit|license|licence|benefits?|housing|school|college) )application|applied|applying|candidacy|(?:desk|support|analyst|engineer|developer|specialist|technician) role|interview|recruit(er|ing)|job offer|offer letter|candidate|assessment|hiring|position|onboarding|background check)\b/i],
   ['bill', 'Bills, statements and payments', /\b(bill|statement|payment (due|reminder|received|failed|declined)|amount due|due (on|by|date|soon|tomorrow)|autopay|invoice|past due|overdue|balance|premium|renewal notice)\b/i],
   ['deadline', 'Deadlines and renewals', /\b(expires?|expiring|expiration|deadline|renew(al)?|ends (today|tomorrow|soon)|action required|respond by|last day|final notice|registration closes)\b/i],
   ['delivery', 'Orders and deliveries', /\b(shipped|delivered|out for delivery|delivery (update|scheduled|attempt)|tracking|order (#|confirmed|confirmation|number)|your package|arriving)\b/i],
@@ -219,6 +219,9 @@ export function triageOne({ from = '', address = '', subject = '', bulk = false,
     if (!re.test(s)) continue;
     // Bulk mail about "deadlines" is usually a sale ("last chance", "ends tonight").
     if (bulk && (key === 'deadline' || key === 'job')) break;
+    // "Statement necklaces", "Get groceries delivered free": an advertisement with the word in it. A real one speaks of yours.
+    if (bulk && key === 'bill' && !/\byour\b.{0,30}\b(bill|statement|invoice|payment|balance is|premium|renewal|autopay)\b|\b(payment (due|reminder|received|failed|declined)|amount due|past due|overdue|autopay|invoice #?\d)/i.test(s)) break;
+    if (bulk && key === 'delivery' && !/\b(your|order) .{0,30}\b(order|package|delivery|shipment|shipped|delivered|arriving|confirm)|\border #|\bout for delivery\b|\btracking (number|#)|^(shipped|delivered|arriving)\b/i.test(s)) break;
     return { group: key, person };
   }
   if (person && (/^\s*(re|fwd?):/i.test(s) || /\?/.test(s) || /\b(question|request|following up|follow-?up|meeting|call|schedule|reminder|can you|could you|please)\b/i.test(s))) return { group: 'reply', person };

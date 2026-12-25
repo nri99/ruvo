@@ -49,14 +49,15 @@ export function storesFor(text = '') {
 const STOP = new Set(['the', 'a', 'an', 'and', 'or', 'for', 'with', 'of', 'in', 'on', 'to', 'new', 'buy', 'price', 'cheapest', 'console', 'version', 'edition']);
 // Sizes written as one word count as the unit: Target's "Whole Milk - 1gal" is "1-gallon milk" (goal-8).
 const UNITS = { gal: 'gallon', gals: 'gallon', gallons: 'gallon', ct: 'count', lbs: 'lb', pound: 'lb', pounds: 'lb', ounce: 'oz', ounces: 'oz' };
-const words = (s) => String(s).toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/(\d)([a-z])/g, '$1 $2').split(/\s+/)
+const words = (s) => String(s).toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/(\d)([a-z])/g, '$1 $2').replace(/([a-z])(\d{3})/g, '$1 $2').split(/\s+/) // "RTX4070" is "RTX 4070"
   .map((w) => UNITS[w] || w).filter((w) => w.length > 1 && !STOP.has(w));
 // How much of the query a product title covers (0-1): "PS5 Slim disc" vs "PlayStation 5 Slim Console".
 export function titleMatch(query, title) {
   const q = words(query).map((w) => (w === 'ps5' ? 'playstation' : w));
   const t = new Set(words(title).flatMap((w) => (w === 'ps5' ? ['playstation', '5'] : [w])));
   if (!q.length) return 0;
-  return q.filter((w) => t.has(w) || [...t].some((x) => x.startsWith(w) || w.startsWith(x))).length / q.length;
+  // Short words only whole: AA batteries are no AAA.
+  return q.filter((w) => t.has(w) || (w.length > 3 && [...t].some((x) => x.length > 3 && (x.startsWith(w) || w.startsWith(x))))).length / q.length;
 }
 
 const flatTitle = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -76,7 +77,7 @@ export function otherModel(query, title, { condition = '', digits = 1 } = {}) {
     if (last.length < digits) continue; // "2 pack", "12 count": stores write those many ways
     // "ti-84" is not in "ti-841", and "4070" is in "RTX 4070 12GB" and "RTX4070"; a Latitude E5440 (2014) is no Latitude 5440 (2023).
     const lead = (w.split('-').length > 1 ? w.split('-').at(-2) : prev).replace(/[^a-z]/g, '');
-    if (/^\d+$/.test(last) ? !new RegExp('(?<![a-z0-9])(?:' + (lead || '-') + ')?' + last + '(?!\\d)').test(t.replace(/(\d),(?=\d{3})/g, '$1')) : !flat.includes(last)) return w;
+    if (/^\d+$/.test(last) ? !new RegExp('(?<![a-z0-9])(?:' + (lead || '-') + ')?' + last + '(?!\\d)').test(t.replace(/(\d),(?=\d{3})/g, '$1')) : !flat.includes(w.includes('-') && /^[a-z]{1,4}$/.test(lead) && /[a-z]/.test(last) ? lead + last : last)) return w; // WF-1000XM5 are other headphones than WH-1000XM5
     // "RTX 4070 Ti" or "iPhone 13 Pro" when the plain one was asked for.
     const more = t.match(new RegExp('(?<![a-z0-9])' + last + '[ -]?(ti|super|xt|xl|pro|max|plus|ultra|mini|lite|oled|se)\\b'))?.[1];
     if (more && !asked.has(more)) return 'not the ' + more;
@@ -94,7 +95,8 @@ export function otherModel(query, title, { condition = '', digits = 1 } = {}) {
 export function variantOf(query, title) {
   const q = String(query).toLowerCase();
   const t = String(title).toLowerCase();
-  if (/\bbundle\b|\bwith\b.+\b(game|bundle|edition)\b|\bcombo\b|\bkit\b/.test(t) && !/\b(bundle|combo|kit)\b/.test(q)) return 'a bundle';
+  // A "Drill / Driver Kit" is the drill in its box; a "Combo Kit" is several tools.
+  if (/\bbundle\b|\bwith\b.+\b(game|bundle|edition)\b|\bcombo\b|(?<!\b(?:driver|drill|compact) )\bkit\b/.test(t) && !/\b(bundle|combo|kit)\b/.test(q)) return 'a bundle';
   // 2026-11-08: consoles normally include controllers. "With White Joy-Con Controllers" or "with
   // DualSense" alone is not evidence of extras; require extra/quantity wording, or an added headset/game.
   const controller = '(?:dualsense|controllers?|joy[- ]?cons?|gamepads?)';
@@ -110,10 +112,94 @@ export function variantOf(query, title) {
     || (withHeadset.test(t) && !/\bheadsets?\b/.test(q)) || (withGame.test(t) && !/\bgames?\b/.test(q)))) return 'a bundle with an extra controller, headset or game';
   // A reseller's listing with add-ons: Walmart's "$819.99 PlayStation 5 Slim ... Customized Full Body
   // Skins" (2026-10-22), sold well above the console's price.
-  if (/\b(skins?|decals?|customi[sz]ed|wraps?|charging station|controller charger|accessor(y|ies) (set|pack)|starter pack)\b/.test(t) && !/\b(skin|decal|custom|wrap|charger|accessor)/.test(q)) return 'a listing with add-ons';
+  if (/\b(skins|(?:vinyl|full body|decal|console|controller) skin|decals?|customi[sz]ed|wraps?|charging station|controller charger|accessor(y|ies) (set|pack)|starter pack)\b/.test(t) && !/\b(skin|decal|custom|wrap|charger|accessor)/.test(q)) return 'a listing with add-ons';
   if (/\bdigital\b/.test(t) && /\bdisc\b/.test(q)) return 'the digital edition';
   if (/\bdisc\b/.test(t) && /\bdigital\b/.test(q) && !/\bdigital\b/.test(t)) return 'the disc edition';
   if (/\b(renewed|refurbished|restored|pre-?owned|used)\b/.test(t) && !/\b(renewed|refurbished|restored|pre-?owned|used)\b/.test(q)) return 'refurbished or used';
+  return '';
+}
+
+// Something other than the thing asked for: a part or cover for it, another size, brand, model or kind, a game for the console, a
+// whole computer with the graphics card in it. Of 310 real titles sorted by hand 96 were taken or refused wrongly before (found
+// 2026-12-24): the cheapest "Instant Pot" could be its sealing ring. '' when nothing speaks against it.
+const PART = 'cases?|covers?|skins?|stand|charg(?:er|ing (?:station|dock|cable))|controllers?|cables?|mount|(?:carrying|travel|tote|storage) bag|protectors?|belts?|replacements?|parts?|ear ?(?:tips|pads|cushions|hooks)|cushions?|dock|sealing ring|inner pot|gasket|lids?|filters?|liners?|attachments?|beaters?|whisks?|bracket|remote|straps?|bands?|light kit|roller|adapter|holder|sleeve|decal|refills?|hose|brush(?:es)?|blades?|batter(?:y|ies)|pouch|organizer|stickers?|straws?|topper|seat base|chimes?';
+// The part has to be what the title is about: "Water Filter Pitcher" is a pitcher, "Pasta Roller Attachment" is an attachment.
+const PART_HEAD = new RegExp(`\\b(${PART})(?=\\s*(?:$|[,(|/\\[–-]|\\d|for\\b|compatible\\b|fits\\b|set\\b|kit\\b|(?:${PART})\\b))`, 'g');
+const PART_ONLY = new RegExp(`^(?:${PART})$`);
+const BRANDS = /\b(apple|samsung|sony|lg|bose|jbl|beats|microsoft|nintendo|google|amazon|dyson|shark|bissell|hoover|eureka|ninja|chefman|cosori|instant pot|cuisinart|kitchenaid|hamilton beach|black ?\+? ?decker|dewalt|milwaukee|makita|ryobi|craftsman|bosch|keurig|nespresso|breville|vitamix|oster|crock-?pot|duracell|energizer|rayovac|logitech|razer|corsair|asus|acer|dell|hp|lenovo|msi|gigabyte|evga|tcl|hisense|vizio|roku|philips|panasonic|canon|nikon|epson|brother|lego|fitbit|garmin|gopro|anker|belkin|weber|traeger|yeti|stanley|hydro flask|levi'?s?|nike|adidas|graco|chicco|brita|pur|tide|gain|coca-?\s?cola|coke|pepsi|dove|dial|purina|pedigree|blue buffalo|iron flask|equate|great value|crucial|kingston|sandisk|seagate|western digital|wd|tylenol|advil|champion|honda|vitamix|ring|arlo|chicco|evenflo)\b/g;
+// Of each group one excludes the others; the second value says when the group matters at all.
+const KINDS_APART = [[['stand mixer', 'hand mixer']], [['corded', 'cordless']], [['men', 'women', 'kids']], [['twin', 'full', 'queen', 'king'], /\b(mattress|bed|sheets?|comforter|duvet|frame|quilt)\b/], [['left', 'right']], [['top load', 'front load']], [['aa', 'aaa', '9v']], [['salted', 'unsalted']],
+  [['black', 'tri-color', 'color', 'cyan', 'magenta', 'yellow'], /\b(ink|toner|cartridge)\b/], [['whole', '2%', '1%', 'skim', 'fat free', 'reduced fat', 'low fat', 'chocolate', 'almond', 'oat', 'soy'], /\bmilk\b/]];
+const UNIT_WORD = /^(dozen|quarts?|qts?|gallons?|gals?|oz|ounces?|pounds?|lbs?|inch(?:es)?|in|packs?|pk|counts?|ct|gb|tb|ml|liters?|watts?|feet|ft|v|volts?)$/;
+const DESCRIBES = /^(black|white|blue|gr[ae]y|silver|pink|green|gold|large|small|medium|size|cordless|wireless|brushless|used|disc|digital|electric|portable|automatic|smart|stainless|steel|heavy|duty|fresh|frozen|organic|original|classic|cheap|best|unlocked|generation|gen|series|model|plan|group)$/;
+// Amounts in ounces (a quart is 32, a pound 16), everything else in its own unit.
+const SIZE = /(\d+(?:\.\d+)?|half|½|a|one)?[\s-]*(dozen|quarts?|qts?|gallons?|gals?|fl\.? ?oz|ounces?|oz|pounds?|lbs?|inch(?:es)?|in\b|"|”|packs?|pk|counts?|ct|gb|tb|ml|liters?|litres?|watts?|feet|ft)(?![a-z])/g;
+const OUNCES = [[/^q/, 32], [/^gal/, 128], [/oz|ounce/, 1], [/^(lb|pound)/, 16], [/^ml/, 1 / 29.5735], [/^lit/, 33.814]];
+function sizesIn(text) {
+  return [...text.matchAll(SIZE)].filter((m) => m[1] || m[2] === 'dozen').map((m) => {
+    const n = /half|½/.test(m[1]) ? 0.5 : Number(m[1]) || 1, u = m[2], oz = OUNCES.find(([re]) => re.test(u));
+    if (oz) return [n * oz[1], 'amount'];
+    if (u === 'dozen') return [n * 12, 'pieces'];
+    if (/^[pc]/.test(u)) return [n, 'pieces'];
+    if (/^in|"|”/.test(u)) return [n, 'inch'];
+    return u === 'tb' ? [n * 1000, 'storage'] : u === 'gb' ? [n, 'storage'] : [n, u[0]];
+  });
+}
+const SAME_WORD = [['tv', 'television'], ['fridge', 'refrigerator'], ['sofa', 'couch'], ['laptop', 'notebook'], ['earbuds', 'ear buds'], ['playstation', 'ps5', 'ps4']];
+const MORE = 'pro max|pro xl|pro|plus|max|ultra|mini|lite|fe|xl|se|air|ti|super';
+const flatWord = (w) => w.replace(/[^a-z0-9]/g, ''), allOf = (re, text) => [...text.matchAll(re)].map((m) => m[1] || m[0]);
+const isBrand = (w) => allOf(BRANDS, ` ${w} `).length > 0;
+export function notTheItem(query, title) {
+  const plainText = (x) => ` ${String(x).toLowerCase().replace(/\bps ?([2-5])\b/g, 'playstation $1')} `; // "PS5" is "PlayStation 5"
+  const q = plainText(query), full = plainText(title), flatFull = flatWord(full);
+  // What comes with it is no reason: "Brita pitcher with 2 filters".
+  const t = full.replace(/\s(?:with|w\/|includes?|including|featuring|plus free)\s.*$|\s\+\s.*$/, ' ');
+  const asked = q.match(/[a-z0-9]+(?:-[a-z0-9]+)*/g) || [], said = full.match(/[a-z0-9]+/g) || [];
+  // What it is, the last real noun before "with" or "for": a drill, a stand, headphones.
+  const noun = (q.split(/\s(?:with|for|without)\s/)[0].match(/[a-z0-9]+(?:-[a-z0-9]+)*/g) || []).filter((w) => /^[a-z]{4,}$/.test(w) && !UNIT_WORD.test(w) && !STOP.has(w) && !isBrand(w) && !VARIANT.includes(w) && !DESCRIBES.test(w) && !KINDS_APART.some(([g]) => g.includes(w))).at(-1);
+
+  const madeFor = full.match(/^(.*?)[\s,](?:for|compatible with|fits|designed for|made for)\s(.*)$/), aPart = noun && PART_ONLY.test(noun);
+  if (madeFor && !(aPart && madeFor[1].includes(noun)) && titleMatch(query, madeFor[1]) < 0.6 && titleMatch(query, madeFor[2]) >= 0.4) return 'something made for it';
+  if (allOf(PART_HEAD, t).some((w) => !q.includes(w.replace(/s$/, '')))) return 'a part or accessory';
+  const consoles = /\b(xbox|playstation|ps ?[45]|switch)\b/, game = full.match(/^(.+?)\s[-–|]\s(.+)$/);
+  if (consoles.test(q) && game && !consoles.test(game[1]) && consoles.test(game[2]) && !/\bconsole\b/.test(full)) return 'a game for it';
+  if (/\b(rtx|gtx|radeon|ryzen|core i\d|ssd|ram)\b/.test(q) && /\b(desktop|laptop|notebook|computer|gaming pc)\b/.test(t) && !/\b(pc|desktop|laptop|notebook|computer)\b/.test(q)) return 'a whole computer';
+  const brands = allOf(BRANDS, q).map(flatWord);
+  if (brands.length && !brands.some((x) => flatFull.includes(x)) && allOf(BRANDS, full).length) return 'another brand';
+  for (const [group, when] of KINDS_APART) {
+    if (when && !when.test(q)) continue;
+    const has = (text, k) => new RegExp(`(?<![a-z\\d])${k.replace(/ /g, '[ -]')}(?:'?s)?(?![a-z\\d])`).test(text), want = group.filter((k) => has(q, k));
+    // "Chocolate Whole Milk" is no whole milk, though it says so; elsewhere the asked word settles it.
+    if (want.length && group.some((k) => !want.includes(k) && has(full, k)) && (group[0] === 'whole' || !want.some((k) => has(full, k)))) return 'another kind';
+  }
+  const here = sizesIn(full);
+  for (const [n, unit] of sizesIn(q)) {
+    const same = here.filter((x) => x[1] === unit);
+    if (same.length && !same.some((x) => Math.abs(x[0] - n) <= n * 0.05)) return 'another size'; // a "30 oz" bottle holds 30.6
+  }
+  // The words that name a model: S24, M3, C4, the 15 of "iPhone 15", the X of "Series X", 265 (which is not 265S).
+  for (const [i, w] of asked.entries()) {
+    const code = /^[a-z]{1,2}\d{1,3}$/.test(w), next = asked[i + 1] || '', before = asked[i - 1] || '';
+    const numbered = /^(\d{1,2}[a-z]?|[a-z])$/.test(w) && !/^(\d+v|a|i|s|n|w)$/.test(w) && /^[a-z]{2,}$/.test(before) && !UNIT_WORD.test(next);
+    if (code && !said.includes(w) && !(w === 'ps5' && /playstation 5/.test(full))) {
+      const shape = new RegExp(`^${w.replace(/\d+/, '\\d{1,3}')}[a-z]?$`);
+      if (said.some((x) => shape.test(x) && x !== w)) return 'a different model';
+    }
+    if (/^\d{3,4}$/.test(w) && !said.includes(w) && said.some((x) => x.startsWith(w) && /^[a-z]{1,2}$/.test(x.slice(w.length)) && !UNIT_WORD.test(x.slice(w.length)))) return 'a different model';
+    // "PlayStation DualSense Controller" is right for a PS5 one: only another number there makes it another console's.
+    const unnamed = before === 'playstation' && !/playstation \d/.test(full);
+    if (numbered && !unnamed && !new RegExp(`(?<![a-z\\d.])${w}(?:st|nd|rd|th)?(?![a-z\\d])`).test(full)) return 'a different model';
+    if (numbered && /^[a-z]$/.test(w) && !new RegExp(`\\b${before}[ -]?${w}(?![a-z\\d])`).test(full)) return 'a different model';
+    if ((code || numbered || i === asked.length - 1) && !UNIT_WORD.test(w) && !/^\d+v$/.test(w)) {
+      const after = full.match(new RegExp(`(?<![a-z\\d])${w.replace(/-/g, '[ -]?')}[ -](${MORE})\\b`))?.[1];
+      if (after && !after.split(' ').some((x) => asked.includes(x))) return `the ${after}`;
+    }
+  }
+  // Not when a long model number already names it (WH-1000XM5 without "headphones").
+  if (noun && !asked.some((w) => /\d{3}/.test(w))) {
+    const forms = [noun, ...(SAME_WORD.find((g) => g.includes(noun)) || [])].map((w) => flatWord(w).replace(/(?<=[a-z]{3})s$/, ''));
+    if (!forms.some((f) => flatFull.includes(f))) return 'another product';
+  }
   return '';
 }
 
@@ -125,11 +211,12 @@ export function productLinks(searchText, store, query) {
   for (const m of String(searchText).matchAll(/^\d+\.\s+(.+)\n\s+(\S+)/gm)) {
     const [title, url] = [m[1].replace(/\s*\(\w{3} \d{1,2}, \d{4}\)$/, ''), m[2]];
     if (!s.product.test(url)) continue;
-    const accessory = /\b(case|cover|skin|stand|charger|controller|headset|cable|mount|bag|screen protector|replacement|parts?)\b/i.test(title) && !/\b(case|cover|skin|stand|charger|controller|headset|cable|mount|bag)\b/i.test(query);
+    // A headset, a controller or a bag is an extra for a console only; a VR headset is the thing itself.
+    const extra = new RegExp(`\\b(case|cover|stand|charger|cable|mount|screen protector|replacement|parts?${/\b(xbox|playstation|ps ?[45]|switch)\b/i.test(query) ? '|controller|headset|skin|bag' : ''})\\b`, 'i'), accessory = extra.test(title.replace(/\s(?:with|w\/|includes?|including)\s.*$/i, '')) && !/\b(case|cover|skin|stand|charger|controller|headset|cable|mount|bag)\b/i.test(query);
     // The title in search results can be cut ("... AMD Ryzen Zen 8 Cores ..."), so the address's own
     // words count too: Walmart's ".../PlayStation-5-Slim-...-Customized-Full-Body-Skins-C/5297072607".
     const slug = (() => { try { return decodeURIComponent(new URL(url).pathname).replace(/[-_/]+/g, ' '); } catch { return ''; } })();
-    const variant = variantOf(query, `${title} ${slug}`) || (!isFood(query) && otherModel(query, `${title} ${slug}`, { digits: 3 }) ? 'a different model' : '');
+    const variant = variantOf(query, `${title} ${slug}`) || notTheItem(query, title) || (!isFood(query) && otherModel(query, `${title} ${slug}`, { digits: 3 }) ? 'a different model' : '');
     out.push({ url: url.replace(/[?#].*$/, (q) => (/amazon/.test(url) ? '' : q)), title, variant, score: titleMatch(query, title) - (accessory ? 0.5 : 0) - (variant ? 0.3 : 0) });
   }
   return out.sort((a, b) => b.score - a.score);

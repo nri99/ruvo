@@ -99,9 +99,9 @@ check('deal_search says a member waiver never comes with the Kayak price', /NOT 
 {
   const { wrongItemIssues, wrongAreaIssues } = await import('../server/expertcheck.js');
   const req = 'Find 3 pizza places in Springfield, TN that sell a large pizza for under $20';
-  check('a side ("Cheesy Bread - Large") listed as the pizza is caught', wrongItemIssues('| **East Hill Pizza** | Cheesy Bread - Large | $17.99 |', req).length === 1);
+  check('a side ("Cheesy Bread - Large") listed as the pizza is caught', wrongItemIssues('| **Corner Pizza** | Cheesy Bread - Large | $17.99 |', req).length === 1);
   check('real pizzas are not flagged, even with a free soda or a pizza-named place', wrongItemIssues('| **Domino\'s Pizza** | Large Hand Tossed Pizza | $12.99 |\n| Lou\'s Pizza Shop | 19"-20" Cheese Pie | $19 |\n- Pizza Hut: Large Pepperoni $14.99 (includes a free soda)', req).length === 0);
-  check('the location check passes it on to the agent', wrongAreaIssues('| East Hill Pizza | Cheesy Bread - Large | $17.99 |', req).some((w) => /side/.test(w.actual)));
+  check('the location check passes it on to the agent', wrongAreaIssues('| Corner Pizza | Cheesy Bread - Large | $17.99 |', req).some((w) => /side/.test(w.actual)));
   check('requests for other things are left alone', wrongItemIssues('| Hotel | breakfast and drinks | $99 |', 'cheapest hotel in Albuquerque, NM').length === 0);
 }
 

@@ -3,7 +3,7 @@
 import { addressName } from '../server/places.js';
 let failed = 0;
 const check = (name, ok) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}`); if (!ok) failed++; };
-check('a bare house number is not a name', addressName({ name: '8105', street: 'Scenic Highway' }));
+check('a bare house number is not a name', addressName({ name: '8105', street: 'Valley Road' }));
 check('a number with a letter ("12B") is not a name', addressName({ name: '12B', street: '' }));
 check('the street itself is not a name', addressName({ name: 'Chestnut Road', street: 'Chestnut Road' }));
 check('...in any letter case', addressName({ name: 'chestnut road', street: 'Chestnut Road' }));

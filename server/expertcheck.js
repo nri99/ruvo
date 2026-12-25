@@ -44,7 +44,7 @@ export function bookingChannelIssue(answer) {
 // at participating Tampa Bay-area Chick-fil-A restaurants" in an answer for Springfield, TN 37172). Looks for
 // "<Place>-area" / "<Place> area" / "only in <Place>" in each line and flags the place when the request names a
 // different city. Returns [{ claim, actual }].
-// A side item listed as the thing the user asked for (2026-11-14 g-pizza-under-20: "East Hill Pizza | Cheesy
+// A side item listed as the thing the user asked for (2026-11-14 g-pizza-under-20: "Corner Pizza | Cheesy
 // Bread - Large | $17.99" for "a large pizza for under $20"). For a few foods, a priced row naming a side and
 // not the food itself is flagged. Returns [{ claim, actual }].
 const SIDES = {

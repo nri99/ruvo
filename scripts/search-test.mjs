@@ -151,7 +151,7 @@ check('relevance: filler with none of the words is nothing, one real match stays
 {
   const { withBookingDetails, signInUrl } = await import('../server/sites.js');
   const now = new Date(2026, 9, 30, 15, 0);
-  const page = 'https://www.opentable.com/r/angelenas-springfield';
+  const page = 'https://www.opentable.com/r/marcellos-springfield';
   const book = (req) => withBookingDetails(page, req, now).url;
   check('opentable: "tomorrow at 7 PM" for 2', book('Book me a table for 2 at an Italian restaurant in Springfield tomorrow at 7 PM.') === `${page}?covers=2&dateTime=2026-10-31T19%3A00`);
   check('opentable: "Friday" on a Friday is next week\'s', book('Get a table for 4 on Friday at 7:30 pm') === `${page}?covers=4&dateTime=2026-11-06T19%3A30`);

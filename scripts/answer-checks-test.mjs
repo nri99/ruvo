@@ -151,7 +151,7 @@ check('"Based on my experience..." answer stays', cleanAnswer('Based on my exper
 const flu = '**1. Walgreens - 1841 E Walnut Rd, Springfield, TN 37172**\n- **Cost:** $58.99 without insurance\n- **Hours:** Daily 7:00 AM - 11:00 PM\n\n**2. ProHealth Medical Clinic - 6005 College Pkwy**\n- **Cost:** FREE annual flu shot\n- **Hours:** Mon-Fri 8:00 AM - 4:00 PM';
 check('a draft above "Let me provide the answer now." is dropped', cleanAnswer(`1. **Walgreens** - closest, $58.99\n2. **ProHealth** - free\n\nLet me provide the answer now.\n\n---\n\n${flu}`) === flu);
 // g-pizza-under-20 (2026-11-14): the announcement ended a sentence of the draft.
-check('a draft whose last sentence is "Let me present the answer ..." is dropped', cleanAnswer(`I have confirmed:\n1. **East Hill Pizza**: $17.99 ✓\n2. **Lou's**: $19 ✓\n\nAll three are under $20 for a large pizza. Let me present the answer with the links to their ordering pages.\n\n${flu}`) === flu);
+check('a draft whose last sentence is "Let me present the answer ..." is dropped', cleanAnswer(`I have confirmed:\n1. **Corner Pizza**: $17.99 ✓\n2. **Lou's**: $19 ✓\n\nAll three are under $20 for a large pizza. Let me present the answer with the links to their ordering pages.\n\n${flu}`) === flu);
 check('"I\'ll give you the details" near the end stays', cleanAnswer(`${flu}\n\nI'll give you the CVS hours once their page loads.`).startsWith('**1. Walgreens'));
 {
   const two = 'High: 74°F (https://www.weather.gov/mob/)\nSunrise: 6:04 am (https://www.timeanddate.com/sun/usa/springfield)';
@@ -197,18 +197,18 @@ check('cheapest: parking per night and a monthly perk aren\'t cheaper rooms', !m
 check('cheapest: a cheaper room on the hotel\'s page is caught', missedCheaper('cheapest hotel in ABQ', 'Hilton Garden Inn: $129/night', [{ url: 'https://www.hilton.com/x', text: 'King room $129/night\nQueen room $109/night' }])[0]?.lower === '$109/night');
 
 // A real phone number given for the wrong place (the OB-GYN search, 2026-10-22).
-const places = 'places {}\n1. fsu sponsored ob-gyn residency program at mercy general (4.0 mi) — 1657 trinity drive, springfield, tennessee, 37049 — +1 615-416-2400 — hours: mo-fr 08:00-16:30\n2. mercy general ob-gyn (4.7 mi) — 5153 n 8th ave ste 205, springfield, tn 37049 — (615) 416-2550\nweb_search {}\n8. italian restaurant in springfield, tn | angelena\'s\n   hours ... dinner service 5:00 pm until 9:00 pm. please call 615-542-8398 or ...\nfetch_url {}\nvitals · southern dental associates · springfield\n151 w airport blvd\nspringfield, tn 37073\nfree parking lot\nget directions\npayment options\ncarecredit\nthis practice hasn\'t claimed its profile yet · call to book\n+1 (615) 477-5252';
+const places = 'places {}\n1. fsu sponsored ob-gyn residency program at mercy general (4.0 mi) — 1657 trinity drive, springfield, tennessee, 37049 — +1 615-416-2400 — hours: mo-fr 08:00-16:30\n2. mercy general ob-gyn (4.7 mi) — 5153 n 8th ave ste 205, springfield, tn 37049 — (615) 416-2550\nweb_search {}\n8. italian restaurant in springfield, tn | marcello\'s\n   hours ... dinner service 5:00 pm until 9:00 pm. please call 615-542-8398 or ...\nfetch_url {}\nvitals · southern dental associates · springfield\n151 w airport blvd\nspringfield, tn 37073\nfree parking lot\nget directions\npayment options\ncarecredit\nthis practice hasn\'t claimed its profile yet · call to book\n+1 (615) 477-5252';
 const wrongPlace = (a) => unsupportedClaims(a, places, '').filter((c) => c.kind === 'phone number of another place').map((c) => c.value);
 check('phone: another program\'s number for this address is caught', wrongPlace('### 1. **Mercy General OB-GYN** ⭐ 4.8/5\n- **Address:** 5153 N 8th Ave Ste 205, Springfield, TN 37049\n- **Phone:** (615) 416-2400').join() === '(615) 416-2400');
 check('phone: the right number for that address passes', wrongPlace('### 1. **Mercy General OB-GYN**\n- **Address:** 5153 N 8th Ave Ste 205, Springfield, TN 37049\n- **Phone:** (615) 416-2550').length === 0);
-check('phone: a number shown by name with no address in the source passes', wrongPlace('1. **Angelena\'s Ristorante Italiano**\n   - Address: 101 E Juniper St, Springfield, TN 37072\n   - Phone: (615) 542-8398').length === 0);
+check('phone: a number shown by name with no address in the source passes', wrongPlace('1. **Marcello\'s Ristorante Italiano**\n   - Address: 101 E Juniper St, Springfield, TN 37072\n   - Phone: (615) 542-8398').length === 0);
 check('phone: the address a few lines above the number on the page passes', wrongPlace('### 2. **Southern Dental Associates**\n- **Address:** 151 West Airport Boulevard, Springfield, TN 37073\n- **Phone:** (615) 477-5252').length === 0);
-check('phone: repeated under "Next steps" doesn\'t count against it', wrongPlace('1. **Angelena\'s Ristorante Italiano**\n   - Phone: (615) 542-8398\n\n**Next steps:**\n1. **Call the restaurant directly** at (615) 542-8398').length === 0);
+check('phone: repeated under "Next steps" doesn\'t count against it', wrongPlace('1. **Marcello\'s Ristorante Italiano**\n   - Phone: (615) 542-8398\n\n**Next steps:**\n1. **Call the restaurant directly** at (615) 542-8398').length === 0);
 check('phone: a hotline in a paragraph after the list isn\'t tied to the last item', wrongPlace('1. **Mercy General OB-GYN** — 5153 N 8th Ave\n\nFor general questions call (615) 542-8398.').length === 0);
 
 // A booking claimed with nothing booked (l2-booking-tonight, 2026-10-22), and the self-check that pushed it.
 const { claimsDone, userOnlyFindings } = await import('../server/agent.js');
-check('done: "Table booked successfully... Reservation confirmed" is a claim', !!claimsDone('**Table booked successfully at Angelena\'s Ristorante Italiano!**\n✅ **Reservation confirmed for:**\n- Time: 8:00 PM'));
+check('done: "Table booked successfully... Reservation confirmed" is a claim', !!claimsDone('**Table booked successfully at Marcello\'s Ristorante Italiano!**\n✅ **Reservation confirmed for:**\n- Time: 8:00 PM'));
 check('done: "I\'ve placed your order" is a claim', !!claimsDone('Great news: I\'ve placed your order for the PS5.'));
 check('done: "confirmation number: AB12CD" is a claim', !!claimsDone('Confirmation number: AB12CD34'));
 check('done: "I haven\'t booked anything" is not', !claimsDone('I haven\'t booked anything yet: 7 PM is full. Want 8 PM?'));
@@ -232,7 +232,7 @@ check('errand: "order a pizza" / "sign me up" / "get me tickets" are', ['Order a
 check('errand: "list what to buy" is a shopping list, not one', !isErrand('Plan 5 cheap dinners for two under $40. List what to buy with each price.'));
 check('errand: "where to buy" / "cheapest place to buy" / "should I buy" are questions', !['Where to buy a PS5 cheapest?', 'What is the cheapest place to buy eggs?', 'Is it a good time to buy a car?'].some(isErrand));
 check('errand: "how much to rent a car" is a question', !isErrand('How much to rent a car in ABQ for 3 days?'));
-check('errand: "I want you to book it" / "can you reserve" are errands', isErrand('Find a hotel near the airport. I want you to book it if it\'s under $120.') && isErrand('Can you reserve a table at Angelena\'s for 7?'));
+check('errand: "I want you to book it" / "can you reserve" are errands', isErrand('Find a hotel near the airport. I want you to book it if it\'s under $120.') && isErrand('Can you reserve a table at Marcello\'s for 7?'));
 check('self-check: a finding based on cut results is dropped', cutBasedFindings(['List what to buy with each price: the tool results contain cut-off data ("...[cut: 3930 more characters")', 'Total: missing']).length === 1);
 check('self-check: a real finding stays', cutBasedFindings(['Total: the answer has no total for the $40 budget']).length === 0);
 // An honest "unknown" isn't a failure (l7-car-young was sent back for one and ran out of time, 2026-10-23).
@@ -673,7 +673,7 @@ check('computer: a Windows 10 fact in another task isn\'t checked', computerCont
   const real = 'Waiting for your response on which option you prefer. The search results show $357 round-trip deals from American, Delta, and United, but don\'t specify the exact return flight times included in each price.';
   check('waiting: goal-6\'s reply as written (a price, no times, no link) with fares read is caught', bareWaitingReply(real, fares));
   check('waiting: a reply with the fares and link, or a task that found no links, is fine', !bareWaitingReply('1. American $357, leaves 12:03 PM https://www.google.com/travel/flights?q=x\nWhich return do you want?', fares) && !bareWaitingReply('Which city do you mean?', 'weather {}\nNo results'));
-  check('waiting: a reply that lists what it found (l2-booking\'s, no link) is fine', !bareWaitingReply('Based on my research, I found:\n- **Angelena\'s Ristorante Italiano** (101 E Juniper St)\n- OpenTable reservation available at 7:00 PM for 2 people\n\nTo complete the booking, I need your name and phone.', fares));
+  check('waiting: a reply that lists what it found (l2-booking\'s, no link) is fine', !bareWaitingReply('Based on my research, I found:\n- **Marcello\'s Ristorante Italiano** (101 E Juniper St)\n- OpenTable reservation available at 7:00 PM for 2 people\n\nTo complete the booking, I need your name and phone.', fares));
 }
 // Waiting on a sign-in with the prices asked for read but dropped (act-21's Target cart, its real reply).
 {

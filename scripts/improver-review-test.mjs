@@ -9,13 +9,13 @@ const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rc-')), 'review-lo
 const now = new Date().toISOString();
 const old = new Date(Date.now() - 30 * 86400000).toISOString();
 fs.writeFileSync(file, [
-  { at: now, step: 'review', request: 'Find 3 pizza places in Springfield, TN with a large pizza under $15', answer: 'East Hill Pizza $19.99', found: [{ claim: 'East Hill $19.99', actual: 'not in any source' }] },
+  { at: now, step: 'review', request: 'Find 3 pizza places in Springfield, TN with a large pizza under $15', answer: 'Corner Pizza $19.99', found: [{ claim: 'Corner $19.99', actual: 'not in any source' }] },
   { at: now, step: 'final', request: 'From weather.gov, find tomorrow\'s high', answer: 'High: 61°F', found: [] },
   { at: old, step: 'review', request: 'Old flight search BNA to ABQ', answer: 'x', found: ['wrong price'] },
   { at: now, step: 'review', request: 'Check my bank balance at USAA', answer: 'x', found: ['made up'] },
 ].map((e) => JSON.stringify(e)).join('\n') + '\nnot json\n');
 const c = reviewCases(new Set(), '9B', file);
-check('a recent run with review findings becomes a case', c.length === 1 && /pizza/.test(c[0].request) && /East Hill \$19\.99: not in any source/.test(c[0].problems[0]), JSON.stringify(c));
+check('a recent run with review findings becomes a case', c.length === 1 && /pizza/.test(c[0].request) && /Corner \$19\.99: not in any source/.test(c[0].problems[0]), JSON.stringify(c));
 check('clean runs, old runs and personal-account requests are left out', !c.some((x) => /weather|Old flight|bank/.test(x.request)));
 check('a case already worked on is skipped', reviewCases(new Set([c[0].key]), '9B', file).length === 0);
 check('the everyday model does the practice run', c[0].model === '9B');

@@ -4,6 +4,8 @@ Versions follow `MAJOR.MINOR.PATCH`: a new minor version for new abilities, a pa
 release is tagged in git (`git tag -l`); the running version shows at the bottom of the sidebar.
 
 ## Unreleased
+- **Filling in forms: long lists and percentages.** Only the first 60 choices of a list were read, so "United States" was never found on a
+  list of every country. And "up to 25%" picked "25-50%" where "10-25%" was offered.
 - **A web task no longer fails because its browser was closed as it started.** Ruvo shuts unused browsers once a minute, and one that had
   just started, with its first page still to come, was shut too. One that dies between its start and its first page is now replaced.
 - **Bug hunt.** Tools were run against files, statements and phrases as people really have them, and against a second, independent

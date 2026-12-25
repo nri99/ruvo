@@ -431,6 +431,16 @@ if (saved.answers) {
   check('a list of words is not given a number: it is left for the user with its choices', (await p7.locator('#cur').evaluate((s) => s.selectedOptions[0].text)) === 'Select...' && /- Select the currency for your salary expectation \* \(required\) \[options: EUR \/ GBP \/ USD\]/.test(r9) && !/currency[^\n]*isn't one of its options/.test(r9), r9);
   check('control: a list with numbers in it still reports a number that fits none of them', /Which salary expectation band fits\? \*: "50000" isn't one of its options/.test(r9), r9);
 
+  // Every country in the world on one list: "United States" comes after some 200 others.
+  await p7.setContent(`<form><label for="fn">Full name *</label><input id="fn" required><label for="co">Country *</label><select id="co" required><option>Select...</option>${Array.from({ length: 220 }, (_, i) => `<option>Country no. ${i + 1}</option>`).join('')}<option>United States</option><option>Uruguay</option></select></form>`);
+  const rAll = await fillForm(p7, { profile: { full_name: 'Test Applicant', country: 'United States' }, answers: [] });
+  check('a choice far down a long list is found', (await p7.locator('#co').inputValue()) === 'United States' && !/isn't one of/.test(rAll), rAll.slice(0, 400));
+
+  // A share of travel: the range that ends at it, never the one that begins there; none that holds it, none picked.
+  const share = async (opts) => { await p7.setContent(`<form><label for="fn">Full name *</label><input id="fn" required><label for="tr">How much travel is fine? *</label><select id="tr" required><option value="">Select...</option>${opts.map((o) => `<option>${o}</option>`).join('')}</select></form>`); await fillForm(p7, { profile: { full_name: 'Test Applicant' }, answers: [{ question: 'how much travel', answer: 'Up to 25%||25%' }] }); return p7.locator('#tr').inputValue(); };
+  const shares = [await share(['None', 'Less than 10%', '10-25%', '25-50%']), await share(['0%', 'Up to 10%', 'Up to 25%', 'Up to 50%']), await share(['0% - 20%', '20% - 40%', '40% - 60%']), await share(['Less than 10%', 'More than 25%'])];
+  check('a percentage picks the range that ends there or holds it', shares.join('|') === '10-25%|Up to 25%|20% - 40%|', shares.join('|'));
+
   // A company's job list (search and filters) is not an application form.
   await p7.setContent('<form><label for="q">Search</label><input id="q"><label for="d">Department</label><select id="d"><option>All departments</option><option>Support</option></select><label for="o">Office</label><input id="o"></form>');
   const r10 = await fillForm(p7, { profile: { full_name: 'Test Applicant', email: 'applicant@example.com' }, answers: [] });

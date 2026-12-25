@@ -148,7 +148,8 @@ function scanForm() {
     }
     const item = { kind: el.tagName === 'SELECT' ? 'select' : type === 'file' ? 'file' : type === 'checkbox' ? 'checkbox' : 'text', ff: tag(el), label, required, value: el.type === 'file' ? [...(el.files || [])].map((f) => f.name).join(', ') : el.value || '' };
     if (item.kind === 'text') item.combo = el.getAttribute('role') === 'combobox' || !!el.getAttribute('aria-autocomplete') || !!el.getAttribute('list');
-    if (item.kind === 'select') item.options = [...el.options].map((o) => clean(o.text)).filter(Boolean).slice(0, 60);
+    // All of them: the first 60 of a list of countries end long before "United States". The report shows a few.
+    if (item.kind === 'select') item.options = [...el.options].map((o) => clean(o.text)).filter(Boolean).slice(0, 1000);
     if (item.kind === 'checkbox') item.value = el.checked;
     out.push(item);
   }
@@ -230,10 +231,29 @@ function profileKeyFor(label, profile) {
 const DECLINE = /\bdecline\b|\b(don'?t|do not) (wish|want) to\b|\bprefer not\b|\b(choose|chose|wish) not to\b|\bnot to (answer|say|disclose|identify|self[- ]identify)\b|\brather not\b/i;
 const pickAny = (options, answer) => {
   const alts = String(answer).split('||').map((s) => s.trim()).filter(Boolean);
+  // A choice that is one of the wordings exactly comes before one that only begins like the first of them.
+  for (const alt of alts) { const o = options.find((x) => norm(x) && norm(x) === norm(alt)); if (o) return o; }
+  const share = percentOf(options, alts);
+  if (share !== undefined) return share || undefined;
   for (const alt of alts) { const o = pickOption(options, alt); if (o) return o; }
   const declines = alts.some((a) => DECLINE.test(a)) ? options.filter((o) => DECLINE.test(o)) : [];
   return declines.length === 1 ? declines[0] : undefined;
 };
+// "Up to 25%" on a list of shares ("10-25% / 25-50%"): the one that ends there, not the one that begins there, which would promise
+// up to twice as much. '' when the list has shares and none of them holds it.
+function percentOf(options, alts) {
+  const top = alts.map((a) => a.match(/^(?:up to |max(?:imum)?\.? |0 ?%? ?- ?)?(\d{1,3}) ?%$/i)).find(Boolean);
+  if (!top) return undefined;
+  const n = Number(top[1]), spans = options.map((o) => {
+    const s = String(o), two = s.match(/(\d{1,3}) ?%? ?(?:-|–|—|to) ?(\d{1,3}) ?%/i), one = s.match(/(\d{1,3}) ?%/);
+    if (two) return [o, Number(two[1]), Number(two[2])];
+    if (!one) return null;
+    const m = Number(one[1]);
+    return /\b(less|under|below|up to|or less|or under|maximum|max)\b|</i.test(s) ? [o, 0, m] : /\b(more|over|above|or more|at least|greater)\b|>|\+/i.test(s) ? [o, m, 101] : [o, m, m];
+  }).filter(Boolean);
+  if (spans.length < 2) return undefined;
+  return (spans.find(([, a, b]) => b === n && a <= n) || spans.find(([, a, b]) => a < n && n < b) || spans.find(([, a, b]) => a === n && b <= 100) || [''])[0];
+}
 const pickOption = (options, want) => {
   const w = norm(want);
   // Whole words only: "No" must not pick "I do not want to answer".

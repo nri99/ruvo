@@ -207,11 +207,19 @@ export function compareOffers(a) {
   const nights = num(a.nights ?? a.days ?? 1, 'nights', { min: 0 });
   // How many times a price is paid over the stretch compared.
   const times = (per) => {
-    const p = String(per || 'once').toLowerCase().replace(/^(per |a |an )/, '').replace(/ly$/, '').replace(/s$/, '');
+    // Insurance by the half year, a loan every two weeks, water by the quarter.
+    const said = String(per || 'once').toLowerCase().trim().replace(/^(?:\/ ?|per |every |each )/, '');
+    if (/^(?:quarter(?:ly)?|3 ?months?|three months)$/.test(said)) return Math.ceil(months / 3);
+    if (/^(?:6 ?-?months?|six months|half[- ]?year(?:ly)?|semi-?annual(?:ly)?)$/.test(said)) return Math.ceil(months / 6);
+    if (/^(?:bi-?weekly|2 ?-?weeks|two weeks|other week|fortnight(?:ly)?)$/.test(said)) return months * 26 / 12;
+    const p = said.replace(/^(per |a |an )/, '').replace(/ly$/, '').replace(/s$/, '');
     const unit = { once: 'once', one: 'once', day: 'day', dai: 'day', night: 'night', week: 'week', month: 'month', mo: 'month', year: 'year', annual: 'year', annually: 'year', yr: 'year' }[p];
     if (!unit) throw new Error(`per must be once, day, night, week, month or year (got "${per}").`);
     return { once: 1, day: nights, night: nights, week: months * 52 / 12, month: months, year: Math.ceil(months / 12) }[unit];
   };
+  // $45 over 24 months without "per month" counted as one payment of $45, without a word (found 2026-12-24).
+  const open = options.filter((o) => o.per == null || o.per === '');
+  if (open.length && (a.months != null || a.nights != null || a.days != null || open.length < options.length)) throw new Error(`Say how often the price of ${open.map((o, i) => o.name || `option ${i + 1}`).join(' and ')} is paid: per "month", "year", "night", or "once" for a one-time price.`);
   const rows = options.map((o, i) => {
     const name = String(o.name || `Option ${i + 1}`).trim();
     const base = num(o.price, `price of ${name}`, { min: 0 }) * times(o.per);

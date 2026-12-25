@@ -77,6 +77,7 @@ export function otherModel(query, title, { condition = '', digits = 1 } = {}) {
     if (last.length < digits) continue; // "2 pack", "12 count": stores write those many ways
     // "ti-84" is not in "ti-841", and "4070" is in "RTX 4070 12GB" and "RTX4070"; a Latitude E5440 (2014) is no Latitude 5440 (2023).
     const lead = (w.split('-').length > 1 ? w.split('-').at(-2) : prev).replace(/[^a-z]/g, '');
+    if (/^\d+$/.test(last) && w.includes('-') && /^[a-z]{1,4}$/.test(lead) && !flat.includes(lead + last)) return w; // an A-1 is no AE-1
     if (/^\d+$/.test(last) ? !new RegExp('(?<![a-z0-9])(?:' + (lead || '-') + ')?' + last + '(?!\\d)').test(t.replace(/(\d),(?=\d{3})/g, '$1')) : !flat.includes(w.includes('-') && /^[a-z]{1,4}$/.test(lead) && /[a-z]/.test(last) ? lead + last : last)) return w; // WF-1000XM5 are other headphones than WH-1000XM5
     // "RTX 4070 Ti" or "iPhone 13 Pro" when the plain one was asked for.
     const more = t.match(new RegExp('(?<![a-z0-9])' + last + '[ -]?(ti|super|xt|xl|pro|max|plus|ultra|mini|lite|oled|se)\\b'))?.[1];
@@ -124,31 +125,34 @@ export function variantOf(query, title) {
 // 2026-12-24): the cheapest "Instant Pot" could be its sealing ring. '' when nothing speaks against it.
 const PART = 'cases?|covers?|skins?|stand|charg(?:er|ing (?:station|dock|cable))|controllers?|cables?|mount|(?:carrying|travel|tote|storage) bag|protectors?|belts?|replacements?|parts?|ear ?(?:tips|pads|cushions|hooks)|cushions?|dock|sealing ring|inner pot|gasket|lids?|filters?|liners?|attachments?|beaters?|whisks?|bracket|remote|straps?|bands?|light kit|roller|adapter|holder|sleeve|decal|refills?|hose|brush(?:es)?|blades?|batter(?:y|ies)|pouch|organizer|stickers?|straws?|topper|seat base|chimes?';
 // The part has to be what the title is about: "Water Filter Pitcher" is a pitcher, "Pasta Roller Attachment" is an attachment.
-const PART_HEAD = new RegExp(`\\b(${PART})(?=\\s*(?:$|[,(|/\\[–-]|\\d|for\\b|compatible\\b|fits\\b|set\\b|kit\\b|(?:${PART})\\b))`, 'g');
+const PART_HEAD = new RegExp(`\\b(${PART})(?=\\s*(?:$|[,(|/\\[–-]|\\d|for\\b|compatible\\b|fits\\b|set\\b|kit\\b|oem\\b|genuine\\b|only\\b|(?:${PART})\\b))`, 'g');
 const PART_ONLY = new RegExp(`^(?:${PART})$`);
-const BRANDS = /\b(apple|samsung|sony|lg|bose|jbl|beats|microsoft|nintendo|google|amazon|dyson|shark|bissell|hoover|eureka|ninja|chefman|cosori|instant pot|cuisinart|kitchenaid|hamilton beach|black ?\+? ?decker|dewalt|milwaukee|makita|ryobi|craftsman|bosch|keurig|nespresso|breville|vitamix|oster|crock-?pot|duracell|energizer|rayovac|logitech|razer|corsair|asus|acer|dell|hp|lenovo|msi|gigabyte|evga|tcl|hisense|vizio|roku|philips|panasonic|canon|nikon|epson|brother|lego|fitbit|garmin|gopro|anker|belkin|weber|traeger|yeti|stanley|hydro flask|levi'?s?|nike|adidas|graco|chicco|brita|pur|tide|gain|coca-?\s?cola|coke|pepsi|dove|dial|purina|pedigree|blue buffalo|iron flask|equate|great value|crucial|kingston|sandisk|seagate|western digital|wd|tylenol|advil|champion|honda|vitamix|ring|arlo|chicco|evenflo)\b/g;
+const BRANDS = /\b(apple|samsung|sony|lg|bose|jbl|beats|microsoft|nintendo|google|amazon|dyson|shark|bissell|hoover|eureka|ninja|chefman|cosori|instant pot|cuisinart|kitchenaid|hamilton beach|black ?\+? ?decker|dewalt|milwaukee|makita|ryobi|craftsman|bosch|keurig|nespresso|breville|vitamix|oster|crock-?pot|duracell|energizer|rayovac|logitech|razer|corsair|asus|acer|dell|hp|lenovo|msi|gigabyte|evga|tcl|hisense|vizio|roku|philips|panasonic|canon|nikon|epson|brother|lego|fitbit|garmin|gopro|anker|belkin|weber|traeger|yeti|stanley|hydro flask|levi'?s?|nike|adidas|graco|chicco|brita|pur|tide|gain|coca-?\s?cola|coke|pepsi|dove|dial|purina|pedigree|blue buffalo|iron flask|equate|great value|crucial|kingston|sandisk|seagate|western digital|wd|tylenol|advil|champion|honda|vitamix|ring|arlo|evenflo|lodge|wagner|griswold|pyrex|corningware)\b/g;
 // Of each group one excludes the others; the second value says when the group matters at all.
 const KINDS_APART = [[['stand mixer', 'hand mixer']], [['corded', 'cordless']], [['men', 'women', 'kids']], [['twin', 'full', 'queen', 'king'], /\b(mattress|bed|sheets?|comforter|duvet|frame|quilt)\b/], [['left', 'right']], [['top load', 'front load']], [['aa', 'aaa', '9v']], [['salted', 'unsalted']],
   [['black', 'tri-color', 'color', 'cyan', 'magenta', 'yellow'], /\b(ink|toner|cartridge)\b/], [['whole', '2%', '1%', 'skim', 'fat free', 'reduced fat', 'low fat', 'chocolate', 'almond', 'oat', 'soy'], /\bmilk\b/]];
 const UNIT_WORD = /^(dozen|quarts?|qts?|gallons?|gals?|oz|ounces?|pounds?|lbs?|inch(?:es)?|in|packs?|pk|counts?|ct|gb|tb|ml|liters?|watts?|feet|ft|v|volts?)$/;
 const DESCRIBES = /^(black|white|blue|gr[ae]y|silver|pink|green|gold|large|small|medium|size|cordless|wireless|brushless|used|disc|digital|electric|portable|automatic|smart|stainless|steel|heavy|duty|fresh|frozen|organic|original|classic|cheap|best|unlocked|generation|gen|series|model|plan|group)$/;
 // Amounts in ounces (a quart is 32, a pound 16), everything else in its own unit.
-const SIZE = /(\d+(?:\.\d+)?|half|½|a|one)?[\s-]*(dozen|quarts?|qts?|gallons?|gals?|fl\.? ?oz|ounces?|oz|pounds?|lbs?|inch(?:es)?|in\b|"|”|packs?|pk|counts?|ct|gb|tb|ml|liters?|litres?|watts?|feet|ft)(?![a-z])/g;
+const SIZE = /(\d+(?:\.\d+)?|half|½|a|one)?[\s-]*(dozen|quarts?|qts?|gallons?|gals?|fl\.? ?oz|ounces?|oz|pounds?|lbs?|inch(?:es)?|in\b|"|”|packs?|pk|counts?|ct|gb|tb|mm|ml|liters?|litres?|watts?|feet|ft)(?![a-z])/g;
 const OUNCES = [[/^q/, 32], [/^gal/, 128], [/oz|ounce/, 1], [/^(lb|pound)/, 16], [/^ml/, 1 / 29.5735], [/^lit/, 33.814]];
 function sizesIn(text) {
-  return [...text.matchAll(SIZE)].filter((m) => m[1] || m[2] === 'dozen').map((m) => {
+  // "5 1/2 quart" is 5.5, not 2.
+  const plain = text.replace(/\b(\d+)[ -](\d)\/(\d{1,2})(?=[\s-]*(?:"|in|qt|quart|gal|lb|oz|cup))/g, (_, a, b, c) => String(Number(a) + Number(b) / Number(c)));
+  return [...plain.matchAll(SIZE)].filter((m) => m[1] || m[2] === 'dozen').map((m) => {
     const n = /half|½/.test(m[1]) ? 0.5 : Number(m[1]) || 1, u = m[2], oz = OUNCES.find(([re]) => re.test(u));
     if (oz) return [n * oz[1], 'amount'];
     if (u === 'dozen') return [n * 12, 'pieces'];
     if (/^[pc]/.test(u)) return [n, 'pieces'];
     if (/^in|"|”/.test(u)) return [n, 'inch'];
+    if (u === 'mm') return [n, 'mm'];
     return u === 'tb' ? [n * 1000, 'storage'] : u === 'gb' ? [n, 'storage'] : [n, u[0]];
   });
 }
 const SAME_WORD = [['tv', 'television'], ['fridge', 'refrigerator'], ['sofa', 'couch'], ['laptop', 'notebook'], ['earbuds', 'ear buds'], ['playstation', 'ps5', 'ps4']];
 const MORE = 'pro max|pro xl|pro|plus|max|ultra|mini|lite|fe|xl|se|air|ti|super';
 const flatWord = (w) => w.replace(/[^a-z0-9]/g, ''), allOf = (re, text) => [...text.matchAll(re)].map((m) => m[1] || m[0]);
-const isBrand = (w) => allOf(BRANDS, ` ${w} `).length > 0;
+export const isBrand = (w) => allOf(BRANDS, ` ${w} `).length > 0;
 export function notTheItem(query, title) {
   const plainText = (x) => ` ${String(x).toLowerCase().replace(/\bps ?([2-5])\b/g, 'playstation $1')} `; // "PS5" is "PlayStation 5"
   const q = plainText(query), full = plainText(title), flatFull = flatWord(full);

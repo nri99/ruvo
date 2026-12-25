@@ -26,6 +26,10 @@ release is tagged in git (`git tag -l`); the running version shows at the bottom
     "Monday-Friday 9am-5pm" are read now. A day that can't be understood is asked about instead of guessed.
   - **Weekly ads:** "2 for $5" was compared with the price of one and "10 for $10" sorted as $10; "buy 5 & save $5" counted as 63% off a
     $2.99 cheese (it is 25%); "buy 3 get 1 free" and "second one half price" showed no saving at all.
+  - **What something resells for:** motherboards, single bowls and games counted as the laptop, the set and the console, and pulled the value
+    down. On 79 used listings the rules had never seen, 13 were judged wrongly instead of 25.
+  - **Comparing plans:** a price without "per month" counted as one payment ($45 instead of $1,080 over 24 months); now it is asked.
+    Payments by the quarter, half year and every two weeks are understood.
   - **"Today" was London's today** for price watches (stopped an evening early) and the weekly shopping list (ran twice).
   - **`for_each`:** a table it saved in the same folder counted as an item the next time; results were lost when the table was open in
     Excel; sheets without headings lost their first row; other sheets of a workbook were left out without a word.

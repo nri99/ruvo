@@ -5,13 +5,13 @@
 //    newly listed items and filters out junk/parts listings so snipe alerts only fire on real matches.
 export { otherModel } from './shopping.js';
 import { checked, isConnectedSite } from './sitehealth.js';
-import { titleMatch, otherModel } from './shopping.js';
+import { isBrand, notTheItem, titleMatch, otherModel } from './shopping.js';
 import { recordPrice } from './pricehistory.js';
 
 const CONDITION_CODES = { new: '1000', open_box: '1500', used: '3000', refurbished: '2000' };
 const JUNK_RE = /\b(for parts|parts only|not working|no power|does not power|doesn'?t power|won'?t (?:turn|power) on|needs? (?:repair|fixing)|broken|as[- ]is|read desc|read description|empty box|box only|original box|retail box|no gpu|no card|manual only|damaged|cracked|defective|untested|locked|icloud|bad esn|water damage|salvage|junk|heatsink|heat sink|cooling fan|replacement fan|gpu fan|shroud|backplate|water ?block|pcb only|shell only|housing only)\b|[([]\s*box\s*[)\]]/i;
-const ACCESSORY_RE = /\b(case|cover|skin|stand(?![ -]?(?:up|mixer|alone))|charger|cable|cord|strap|band|remote|mount|bag|pouch|adapter|dock|screen protector|replacement|earpads?|ear ?tips?|stylus|battery only|power supply|ac adapter|dust cover|cooler)\b/i;
-const BUNDLE_RE = /\b(lot of \d+|\d+\s*pack|bundle|wholesale|bulk lot)\b/i;
+const ACCESSORY_RE = /\b(case|cover|skin|stand(?![ -]?(?:up|mixer|alone))|charger|cable|cord|strap|band|remote|mount|bag|pouch|adapter|dock|screen protector|replacement|earpads?|ear ?tips?|stylus|battery only|power supply|ac adapter|dust cover|(?:cpu|gpu|laptop|graphics card) cooler)\b/i;
+const BUNDLE_RE = /\b(combo kit|combo|lot of \d+|\d+\s*pack|bundle|wholesale|bulk lot)\b/i;
 
 const CL_CITY_MAP = {
   'san francisco': 'sfbay', 'bay area': 'sfbay', 'oakland': 'sfbay', 'san jose': 'sfbay',
@@ -250,6 +250,21 @@ function readFbListings() {
 // Sold already, or not the thing itself: a tool for it, or its box without it.
 const SOLD_RE = /^\s*sold\b/i;
 const NOT_IT_RE = /\b(no (console|calculator|headphones?|device|unit|system|laptop|tablet|phone|camera|watch)|(console|device|unit|system|headphones?|calculator) not included|screwdriver|repair (tool|kit)|tool kit|manual and box only)\b/i;
+// What people sell out of a thing they took apart, or beside it. A laptop's "value" was the middle of laptops, motherboards and
+// palmrests: 23 of 89 used listings sorted by hand counted wrongly (found 2026-12-24).
+const USED_PART_RE = /\b(motherboard|mainboard|logic board|palm ?rest|(?:lcd|screen|display) (?:assembly|panel|digitizer)|digitizer|touchpad|trackpad|bezel|battery (?:door|cover)|belt clip|memory card|lens cap|faceplate|front panel|door handle|carry strap|instruction (?:book|manual|booklet)|(?:owner'?s|user|service) manual|manual(?=\s*(?:$|only|book|instruction))|knobs?(?=\s*(?:$|set|only))|bowl(?=\s+\d|\s*$)|empty case|sleeve only|bit set|headshell|tone ?arm|(?:spare|extra) spool|flash (?:bar|cube|unit)|film pack|(?:roller|brush|cleaner|vacuum) head(?=\s*(?:$|only))|casters?|arm pads?|seat cushion|guide rail|otterbox|spigen|zagg|lifeproof|casetify)\b/i;
+// "w/ original box and manual" comes with it; "original box" alone is the box.
+const withoutExtras = (title) => title.replace(/\s(?:with|w\/|includes?|including|\+|&|plus)(?=\W|\w).*$/i, '');
+function notWhole(query, title) {
+  const q = query.toLowerCase(), own = withoutExtras(title), part = own.match(USED_PART_RE)?.[0];
+  if (part && !q.includes(part.toLowerCase().split(' ')[0])) return true;
+  if (/\bconsole\b/.test(q) && !/\b(console|system|handheld|(?:disc|digital) edition|\d+ ?[gt]b|dol-\d+)\b/i.test(own)) return true; // a game or a controller for it
+  if (/\bset\b/.test(q) && !/\bsets?\b|\b\d+[ -]?(?:pcs?|pieces?)\b|\bset of\b|\bnesting\b/i.test(title)) return true; // one bowl out of the set
+  // "Makita track saw": a title without the brand, and without a model number that would name it, is somebody else's.
+  const asked = q.match(/[a-z0-9]+/g) || [], brand = asked.find(isBrand), low = title.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (brand && !low.includes(brand) && !asked.some((w) => /\d/.test(w) && w.length > 2 && low.includes(w))) return true;
+  return !!notTheItem(query, title);
+}
 export function filterListings(query, rawItems = [], { includeParts = false, condition = '' } = {}) {
   const q = String(query || '').toLowerCase();
   const allowJunk = includeParts || JUNK_RE.test(q);
@@ -262,12 +277,14 @@ export function filterListings(query, rawItems = [], { includeParts = false, con
     const cond = String(it?.condition || '');
     const price = Number(it?.price);
     if (!title || !Number.isFinite(price) || price <= 0) { skipped++; continue; }
-    if (!allowJunk && (JUNK_RE.test(title) || /parts only|not working/i.test(cond))) { skipped++; continue; }
+    // Broken is broken wherever it stands; a box only when it is not what comes with it.
+    const junk = title.replace(/\s(?:with|w\/|includes?|including|\+|&|in)\s+(?:the\s+|its\s+)?(?:original|retail)\s+box\b/i, ' ');
+    if (!allowJunk && (JUNK_RE.test(junk) || /parts only|not working/i.test(cond))) { skipped++; continue; }
     // "headphones with case" is the headphones; "case with strap" is still a case.
     if (!allowAcc && ACCESSORY_RE.test(title.replace(/\s(?:with|w\/|includes?|including)(?=\W|\w).*$/i, ''))) { skipped++; continue; }
     if (!allowBundle && BUNDLE_RE.test(title)) { skipped++; continue; }
     if (SOLD_RE.test(title) || (!allowAcc && !allowJunk && NOT_IT_RE.test(title)) || otherModel(query, title, { condition })) { skipped++; continue; }
-    if (titleMatch(query, title) < 0.5) { skipped++; continue; }
+    if (titleMatch(query, title) < 0.5 || (!allowAcc && !allowJunk && notWhole(q, title))) { skipped++; continue; }
     const shipping = Number.isFinite(Number(it.shipping)) && Number(it.shipping) >= 0 ? Number(it.shipping) : 0;
     const total = Math.round((price + shipping) * 100) / 100;
     kept.push({ ...it, price, shipping, total });

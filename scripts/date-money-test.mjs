@@ -108,7 +108,7 @@ check('late fee: on time is not late', /not late/.test(lateFee({ amount: 1450, l
   // 2 years: 10/month x 24 + 100 once = 340 vs 25/month x 24 = 600.
   check('compare: over 24 months, a yearly fee counts twice', /\$340\.00/.test(String(await moneyMath({ action: 'compare', months: 24, options: [{ name: 'A', price: 10, per: 'month', fees: [{ name: 'setup', amount: 100, per: 'once' }] }, { name: 'B', price: 25, per: 'month' }] }))) && /B: \$318\.00/.test(String(await moneyMath({ action: 'compare', months: 24, options: [{ name: 'A', price: 20, per: 'month' }, { name: 'B', price: 10, per: 'month', fees: [{ name: 'yearly', amount: 39, per: 'year' }] }] }))));
   const bad = async (a) => moneyMath(a).then(() => false, () => true);
-  check('compare: one option, an unknown "per" or a missing price is refused', await bad({ action: 'compare', options: [{ name: 'A', price: 1, per: 'month' }] }) && await bad({ action: 'compare', options: [{ name: 'A', price: 1, per: 'fortnight' }, { name: 'B', price: 2, per: 'month' }] }) && await bad({ action: 'compare', options: [{ name: 'A', per: 'month' }, { name: 'B', price: 2, per: 'month' }] }));
+  check('compare: one option, an unknown "per" or a missing price is refused', await bad({ action: 'compare', options: [{ name: 'A', price: 1, per: 'month' }] }) && await bad({ action: 'compare', options: [{ name: 'A', price: 1, per: 'decade' }, { name: 'B', price: 2, per: 'month' }] }) && await bad({ action: 'compare', options: [{ name: 'A', per: 'month' }, { name: 'B', price: 2, per: 'month' }] }));
 }
 
 // time_in: the hour difference to a city, signed the right way. Kolkata is UTC+5:30 all year; this

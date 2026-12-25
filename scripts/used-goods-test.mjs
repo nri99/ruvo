@@ -1,0 +1,46 @@
+// Used listings as people write them: is it the thing itself, whole and working? What a thing resells for is the middle of these, so a
+// motherboard or a game among them makes the value wrong. 168 titles sorted by hand; 25 of the 79 in the second group were judged
+// wrongly before the rules (server/resale.js), 13 on the first run with them, before the last general fixes (2026-12-24).
+const { analyzeComps, filterListings } = await import('../server/resale.js');
+let failed = 0, n = 0; const wrong = [];
+const A = (query, yes, no) => {
+  for (const [list, want] of [[yes, true], [no, false]]) for (const title of list) {
+    n++; const got = filterListings(query, [{ title, price: 50, shipping: 0 }]).kept.length === 1;
+    if (got !== want) wrong.push(`${got ? 'taken' : 'refused'}: "${title}" for "${query}"`);
+  }
+};
+A('Nintendo 3DS XL', ['Nintendo 3DS XL Red/Black Handheld Console Tested Works', 'Nintendo 3DS XL Blue w/ Charger and Stylus', 'Nintendo 3DS XL Console - Pikachu Yellow Edition'], ['Nintendo 3DS Aqua Blue Handheld', 'New Nintendo 3DS XL Galaxy', 'Nintendo 3DS XL For Parts Not Working', 'Nintendo 3DS XL Broken Hinge', 'Charger for Nintendo 3DS XL', 'Nintendo 3DS XL Case', 'Nintendo 3DS XL Lot of 3 Consoles', 'Nintendo 3DS XL BOX ONLY']);
+A('Sony Walkman WM-FX195', ['Sony Walkman WM-FX195 AM/FM Cassette Player Tested', 'SONY WM-FX195 Walkman Mega Bass Works Great'], ['Sony Walkman WM-FX290 Cassette Player', 'Sony Walkman WM-FX195 AS IS Untested', 'Sony WM-FX195 Belt Replacement', 'Sony Walkman WM-FX195 won\'t power on']);
+A('Milwaukee M18 impact driver', ['Milwaukee M18 1/4" Hex Impact Driver 2853-20 (Tool Only)', 'Milwaukee M18 FUEL Impact Driver Bare Tool'], ['Milwaukee M12 Impact Driver', 'Milwaukee M18 Impact Wrench 1/2"', 'Milwaukee M18 Battery 5.0Ah', 'Milwaukee M18 Drill and Impact Driver Combo Kit', 'Milwaukee Shockwave Impact Driver Bit Set', 'Belt Clip for Milwaukee M18 Impact Driver']);
+A('iPhone 12', ['Apple iPhone 12 64GB Black Unlocked Good Condition', 'iPhone 12 - 128GB - Blue (AT&T) with box'], ['Apple iPhone 12 Pro 128GB', 'Apple iPhone 12 mini 64GB', 'iPhone 12 cracked screen', 'iPhone 12 iCloud Locked', 'iPhone 12 Screen Replacement OEM', 'iPhone 12 Box Only No Phone', 'OtterBox Defender iPhone 12', 'iPhone 11 64GB']);
+A('Canon AE-1', ['Canon AE-1 35mm SLR Film Camera w/ 50mm f/1.8 Lens', 'Canon AE-1 Program Camera Body Only Working', 'Vintage Canon AE-1 Black Body Tested'], ['Canon AE-1 Manual Instruction Book', 'Canon A-1 35mm Film Camera', 'Canon AE-1 for parts or repair', 'Neck Strap Canon AE-1', 'Battery Door for Canon AE-1']);
+A('Levis 501 34x32', ["Vintage Levi's 501 Jeans 34x32 Made in USA", "Levis 501 Button Fly Mens 34 x 32 Dark Wash"], ["Levi's 505 Jeans 34x32", "Levi's 501 Jeans 36x30", "Levis 501 Lot of 5 Pairs"]);
+A('KitchenAid mixer K45SS', ['KitchenAid Classic K45SS 4.5 Qt Stand Mixer White', 'KitchenAid K45SS Tilt Head Mixer w/ 3 Attachments'], ['KitchenAid K45SS Bowl 4.5 Quart', 'Flat Beater for KitchenAid K45SS', 'KitchenAid K5SS Heavy Duty Mixer']);
+A('GameCube console', ['Nintendo GameCube Console Indigo w/ Controller Tested', 'Nintendo Gamecube Black DOL-001 System Complete'], ['Nintendo GameCube Controller OEM', 'Super Mario Sunshine GameCube', 'GameCube Memory Card 251', 'GameCube Console No Power Parts', 'Nintendo GameCube AC Adapter']);
+A('Pyrex mixing bowl set', ['Vintage Pyrex Primary Colors Mixing Bowl Set of 4', 'Pyrex Butterprint Cinderella Mixing Bowls Set'], ['Pyrex 401 Mixing Bowl Blue Single', 'Pyrex Measuring Cup Set', 'Pyrex Mixing Bowl chipped as is']);
+A('Bose QC35', ['Bose QC35 II Wireless Headphones Black', 'Bose QuietComfort 35 Series I Headphones'], ['Bose QC25 Headphones', 'Bose QC35 Ear Pads', 'Bose QC35 left side not working', 'Case for Bose QC35']);
+A('Garmin Fenix 6', ['Garmin Fenix 6 GPS Watch Silver', 'Garmin fenix 6 Multisport Watch with Charger'], ['Garmin Fenix 6X Pro', 'Garmin Fenix 5 Plus', 'Garmin Fenix 6 Band 22mm', 'Garmin Fenix 6 bezel for parts']);
+A('Dell Latitude 5440', ['Dell Latitude 5440 14" i5-1345U 16GB 512GB SSD', 'Dell Latitude 5440 Laptop i7 Win 11 Pro'], ['Dell Latitude 5430 i5 16GB', 'Dell Latitude 5440 Motherboard', 'Dell Latitude 5440 LCD Screen Assembly', 'Dell Latitude 5440 Keyboard Palmrest', 'Dell Latitude E5440 Laptop']);
+A('Lodge cast iron skillet 12 inch', ['Lodge 12 Inch Cast Iron Skillet Seasoned USA', 'Lodge #10SK 12" Cast Iron Skillet'], ['Lodge 8 Inch Cast Iron Skillet', 'Lodge 12 Inch Skillet Lid', 'Wagner Ware 12 Inch Cast Iron Skillet']);
+A('TI-84 Plus calculator', ['Texas Instruments TI-84 Plus Graphing Calculator Tested', 'TI-84 Plus Silver Edition Graphing Calculator w/ Cover'], ['TI-83 Plus Graphing Calculator', 'TI-84 Plus Battery Cover', 'TI-84 Plus CE Color Graphing Calculator', 'TI-84 Plus Calculator Screen Lines For Parts']);
+A('Polaroid SX-70', ['Polaroid SX-70 Land Camera Alpha 1 Film Tested', 'Vintage Polaroid SX-70 Folding Camera with Leather Case'], ['Polaroid SX-70 Land Camera Untested', 'Polaroid SX-70 Film Pack Color', 'Polaroid SX-70 Flash Bar', 'Polaroid Spectra Camera', 'Replacement Skin for Polaroid SX-70']);
+A('PSP 3000', ['Sony PSP 3000 Piano Black Handheld System w/ Charger', 'Sony PSP-3000 Console Silver Tested Works'], ['Sony PSP 1000 Black', 'Sony PSP 3000 Battery Door', 'God of War PSP Game', 'PSP 3000 UMD Drive Broken', 'PSP Charger AC Adapter']);
+A('Makita track saw', ['Makita SP6000J 6-1/2" Plunge Circular Track Saw Kit', 'Makita XPS01Z 18V X2 LXT Brushless Track Saw Tool Only'], ['Makita 55" Guide Rail for Track Saw', 'Makita Circular Saw 7-1/4"', 'Makita Track Saw Blade 48T', 'Festool TS 55 Track Saw']);
+A('Yeti Tundra 45', ['YETI Tundra 45 Hard Cooler White', 'Yeti Tundra 45 Cooler Tan with Basket'], ['Yeti Tundra 65 Cooler', 'Yeti Tundra 45 Seat Cushion', 'Yeti Tundra 45 Lid Gasket', 'RTIC 45 Cooler', 'Yeti Hopper Soft Cooler']);
+A('Apple Watch Series 7 45mm', ['Apple Watch Series 7 45mm GPS Midnight Aluminum', 'Apple Watch Series 7 GPS + Cellular 45mm Graphite'], ['Apple Watch Series 7 41mm GPS', 'Apple Watch Series 6 44mm', 'Apple Watch SE 44mm', 'Apple Watch Series 7 45mm Activation Locked', 'Sport Band 45mm for Apple Watch Series 7']);
+A('Technics SL-1200 turntable', ['Technics SL-1200MK2 Direct Drive Turntable Silver', 'Technics SL-1200 MK3D Turntable Serviced'], ['Technics SL-1200 Dust Cover', 'Technics SL-1200 Headshell', 'Technics SL-D2 Turntable', 'Technics SL-1200 Tonearm Assembly', 'Audio-Technica AT-LP120 Turntable']);
+A('Herman Miller Aeron size B', ['Herman Miller Aeron Chair Size B Fully Loaded Graphite', 'Herman Miller Aeron Office Chair Size B Posture Fit'], ['Herman Miller Aeron Size C Chair', 'Herman Miller Aeron Arm Pads', 'Herman Miller Sayl Chair', 'Aeron Chair Casters Set of 5']);
+A('Shimano Stradic 3000', ['Shimano Stradic FL 3000 Spinning Reel', 'Shimano Stradic ST-3000 XG Reel Excellent'], ['Shimano Stradic 2500 Spinning Reel', 'Shimano Stradic 3000 Spare Spool', 'Shimano Stradic 3000 Handle Knob', 'Shimano Stella 3000']);
+A('Dyson V7', ['Dyson V7 Motorhead Cordless Vacuum Cleaner', 'Dyson V7 Animal Cordless Stick Vacuum w/ Attachments'], ['Dyson V8 Animal Cordless', 'Dyson V7 Battery', 'Dyson V7 Trigger Dead Battery', 'Dyson V7 Wall Dock Charger', 'Dyson V7 Roller Head Only']);
+A('Le Creuset dutch oven 5.5 qt', ['Le Creuset 5.5 Qt Round Dutch Oven Flame Orange', 'Le Creuset Enameled Cast Iron Dutch Oven 5 1/2 Quart #26'], ['Le Creuset 7.25 Qt Dutch Oven', 'Le Creuset Dutch Oven Lid Only 26cm', 'Lodge 6 Qt Enameled Dutch Oven', 'Le Creuset 5.5 Qt Dutch Oven Chipped Enamel As-Is']);
+A('ThinkPad X1 Carbon Gen 9', ['Lenovo ThinkPad X1 Carbon Gen 9 i7-1165G7 16GB 512GB', 'Lenovo ThinkPad X1 Carbon Gen 9 14" Laptop Win 11'], ['Lenovo ThinkPad X1 Carbon Gen 8 i5', 'Lenovo ThinkPad X1 Yoga Gen 6', 'ThinkPad X1 Carbon Gen 9 Bottom Cover', 'ThinkPad X1 Carbon Gen 9 Motherboard i7', 'ThinkPad X1 Carbon Gen 9 BIOS Locked']);
+// A few can't be told from the title alone ("New" may be the model or the state); more than that is a step back.
+if (wrong.length > 4) failed++;
+console.log(`${wrong.length > 4 ? 'FAIL' : 'ok  '} ${n} used listings, at most 4 judged wrongly (${wrong.length}${wrong.length ? `: ${wrong.join('; ')}` : ''})`);
+// What it sells for, worked out by hand: 60, 62, 64, 66 and 68 with shipping; a 5-dollar and a 900-dollar one are no guide.
+{ const sold = (total, d, ship = 0) => ({ title: 'Nintendo 3DS XL Console', price: total - ship, shipping: ship, soldDate: `Dec ${d}, 2026` });
+  const r = analyzeComps('Nintendo 3DS XL', [sold(60, 1), sold(62, 4, 5), sold(64, 8), sold(66, 11), sold(68, 15, 8), { title: 'Nintendo 3DS XL Console', price: 5, shipping: 0 }, { title: 'Nintendo 3DS XL Console', price: 900, shipping: 0 }, { title: 'Nintendo 3DS XL Motherboard', price: 20, shipping: 0 }], { now: () => Date.parse('2026-12-15T12:00:00Z') });
+  const ok = r.median === 64 && r.p25 === 62 && r.p75 === 66 && r.count === 5; if (!ok) failed++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} the resale value is the middle of the whole ones, with shipping (${r.median}, ${r.count} counted)`); }
+console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
+process.exit(failed ? 1 : 0);

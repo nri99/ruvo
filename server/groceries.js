@@ -4,7 +4,9 @@
 // for 37172 (Springfield): 13 stores' current ads. In-app digital coupons are not in the ads.
 const API = 'https://backflipp.wishabi.com/flipp/items/search';
 
-const day = (ms) => new Date(ms).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+// An ad's first day is midnight on the East Coast ("2026-12-23T05:00:00+00:00"): in Chicago that is still the evening before, and every
+// "starts" was a day early west of it (found 2026-12-24).
+const day = (ms) => new Date(ms).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'America/New_York' });
 const FREEISH = /\bbogo\b|buy\s*(\d|one)\s*get\s*(\d|one)|b\dg\d|\bfree\b/i;
 // "free" that describes the product, not the price, and "BOGO 50% off" (the second one is half price).
 // "Buy 1 get 2nd for $1" isn't free either: CVS's beef jerky with no ad price was listed as "buy one,
@@ -87,7 +89,7 @@ const GENERAL = /^(bogo|b1g1|buy one get one( free)?|free( food| items?| groceri
 const FOODS = new Set([...STAPLES, ...KINDS.flatMap(([, w]) => w), 'turkey', 'ham', 'bacon', 'sausage', 'steak', 'potatoes', 'apples', 'bananas', 'juice', 'tortillas', 'flour', 'sugar', 'beans', 'soup', 'oatmeal', 'peanut butter', 'frozen pizza', 'lunch meat']);
 const asFood = (w) => (FOODS.has(w) ? w : FOODS.has(`${w}s`) ? `${w}s` : FOODS.has(w.replace(/s$/, '')) ? w.replace(/s$/, '') : null);
 export function foodList(q) {
-  const parts = String(q || '').toLowerCase().replace(/[.!?]/g, ' ').split(/\s*(?:,|;|\/|&|\band\b|\bplus\b)\s*/).map((x) => x.trim()).filter(Boolean);
+  const parts = String(q || '').toLowerCase().replace(/[.!?]/g, ' ').split(/\s*(?:,|;|\/|&|\band\b|\bor\b|\bplus\b)\s*/).map((x) => x.trim()).filter(Boolean);
   const words = [];
   for (const part of parts) {
     const toks = part.split(/\s+/);
@@ -192,7 +194,28 @@ export function adLinks(stores) {
 }
 
 // Tests hand in saved ads and a fixed time (adSource, now); everyone else gets the live weekly ads.
-export async function groceryDeals({ zip, query, where }, { adSource = adItems, now: at = Date.now() } = {}) {
+// One store's own ad: "3 meat deals in this week's ALDI ad" got the best deals of every other store and the note "Not in this
+// week's ads: aldi", though ALDI had an ad there; the agent took it from a third site (found 2026-12-24). Everything of it that fits the foods asked for, small markdowns and plain prices too.
+const nameKey = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
+async function storeAds(z, now, stores, q, words) {
+  const lists = await Promise.all(words.map((w) => fetchAds(z, w).then((items) => items.map((it) => ({ it, w }))).catch(() => [] /* one food couldn't be read: the others count */))), all = lists.flat(), seen = new Set(), rows = [];
+  const mine = (it) => stores.some((s) => nameKey(it.merchant_name).startsWith(s) || (s.length > 4 && nameKey(it.merchant_name).includes(s)));
+  for (const { it, w } of all) {
+    if (!mine(it) || !(Date.parse(it.valid_to) > now) || NOT_THE_FOOD[w]?.test(String(it.name || ''))) continue;
+    const r = row(it, now), k = sameKey(r.text); if (seen.has(k)) continue; seen.add(k); rows.push(r);
+  }
+  const names = stores.join(', '), there = [...new Set(all.map(({ it }) => String(it.merchant_name).trim()))].sort();
+  if (!rows.length) return all.some(({ it }) => mine(it)) || !there.length ? `No ${q || 'everyday food'} in the ad of ${names} near ${z} this week.` : `No ad of ${names} was found near ${z}. Say so. Stores with an ad there: ${there.slice(0, 20).join(', ')}.`;
+  rows.sort((a, b) => (b.now - a.now) || b.pct - a.pct || a.price - b.price);
+  const ad = adLinks(rows.map((r) => r.text.split(':')[0]));
+  return [`This week's ad of ${[...new Set(rows.map((r) => r.text.split(':')[0]))].join(', ')} near ZIP ${z}${q ? `, items for "${q}"` : ', everyday foods'} (${rows.length} found; only this store, as asked), biggest markdown first:`,
+    `COUNTS: OFFERS NOT SHOWN=${Math.max(0, rows.length - 25)}`, `SCOPE: ${names} near ${z}`,
+    ...rows.slice(0, 25).map((r) => `- ${r.text}${r.pct ? ` [${tag(r)}]` : ''} (valid ${day(r.from)} to ${day(r.to)})`),
+    ...(ad ? ['', `${ad} Give this link as the ad's link, not another site's.`] : []),
+    '', 'Prices are the store\'s ad price; in-app digital coupons are not included. Quote items from these lines (item, price, dates). If a kind of food asked for is not among them, say it is not in this ad.'].join('\n');
+}
+
+export async function groceryDeals({ zip, query, where, stores }, { adSource = adItems, now: at = Date.now() } = {}) {
   // An ad with no product name (an image-only ad) was listed as "Store: undefined" (2026-10-24).
   fetchAds = async (z, w) => (await adSource(z, w)).filter((it) => String(it.name || '').trim());
   const z = String(zip || where || '').match(/\b\d{5}\b/)?.[0];
@@ -201,6 +224,8 @@ export async function groceryDeals({ zip, query, where }, { adSource = adItems, 
   const now = at;
   const stamp = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   const kind = foodList(q) || KINDS.find(([re]) => re.test(q))?.[1];
+  const named = (Array.isArray(stores) ? stores : String(stores || '').split(',')).map(nameKey).filter(Boolean);
+  if (named.length) return storeAds(z, now, named, GENERAL.test(q) ? '' : q, kind || (!q || GENERAL.test(q) ? STAPLES : [q]));
   if (kind) {
     const { rows, read, total } = await staplesSweep(z, now, kind, { max: 20 });
     if (!rows.length) return `No marked-down ${q} in this week's ads near ${z} (read ${kind.join(', ')}). Try one item, like "${kind[0]}".`;

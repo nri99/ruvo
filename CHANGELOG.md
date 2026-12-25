@@ -32,6 +32,8 @@ release is tagged in git (`git tag -l`); the running version shows at the bottom
     Payments by the quarter, half year and every two weeks are understood.
   - **The right day on a page that lists many:** "tomorrow's sunrise" was answered with December 1st's and tomorrow's high with Monday's, from
     the right pages. Ruvo now works out the day itself and puts that day's rows first. Same question afterwards: the right day 3 of 3 times.
+  - **The ad of the store you name:** asked for ALDI's weekly ad, Ruvo showed the other stores' deals and said ALDI had none. Now only that
+    store's ad is read, with the store's own link, or it is said that there is none nearby. Ad dates were a day early west of the East Coast.
   - **"Today" was London's today** for price watches (stopped an evening early) and the weekly shopping list (ran twice).
   - **`for_each`:** a table it saved in the same folder counted as an item the next time; results were lost when the table was open in
     Excel; sheets without headings lost their first row; other sheets of a workbook were left out without a word.

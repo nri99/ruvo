@@ -160,7 +160,7 @@ export default function travelTools(ctx) {
       schema: fn('deal_search', 'Find car rental, flight, hotel, grocery, gas, store prices, eBay sold comps or Craigslist/eBay Buy-It-Now listings fast (product: one item\'s current price at each big store; comps: recent eBay sold listings with conservative P25 comp, median, shipping avg and sell-through pace; listing: live Craigslist and/or eBay newly-listed Buy-It-Now items, cheapest first with junk/parts filtered). Use this before browsing travel or store sites yourself.', {
         kind: { type: 'string', enum: ['car', 'flight', 'anywhere', 'trip', 'hotel', 'rental', 'stay', 'grocery', 'product', 'size', 'gas', 'comps', 'listing'], description: 'car, flight, anywhere ("where can I go cheaply": about 40 places from the home airport with their cheapest dates, in one search), trip (flight + hotel totals for the cheapest places, or the ones in to, ranked), hotel, rental, stay, grocery, product, size, gas, comps (eBay Sold/Completed comps + sell-through pace), or listing (Craigslist and/or eBay newly-listed Buy-It-Now scanner for underpriced flips)' },
         zip: { type: 'string', description: 'Grocery or gas: the 5-digit ZIP code' },
-        stores: { type: 'string', description: 'Product: stores to check, comma-separated (walmart, target, bestbuy, amazon, costco, homedepot, lowes); default the first four' },
+        stores: { type: 'string', description: 'Product: stores to check, comma-separated (walmart, target, bestbuy, amazon, costco, homedepot, lowes); default the first four. Grocery: the store whose weekly ad the user asked for (aldi)' },
         query: { type: 'string', description: 'Product/comps/listing: the item, as specific as the user said it ("Sony WH-1000XM5"). Grocery: one item ("chicken", "eggs")' },
         source: { type: 'string', enum: ['craigslist', 'ebay_bin', 'both', 'ebay_typo', 'shopgoodwill', 'mercari', 'fb_marketplace', 'all'], description: 'Listing: marketplace(s) to scan (or comma-separated / "all")' },
         city: { type: 'string', description: 'Listing (craigslist): local city or Craigslist area (e.g. "denver", "boise", "austin")' },
@@ -321,8 +321,10 @@ export default function travelTools(ctx) {
             return `Hotels searched in each place asked for (${places.join('; ')}). Answer with each place's own options; only say a place has no hotels if its list below says so.\n\n${parts.join('\n\n')}`;
           }
         }
-        const out = await runDealSearch(agent.browser, args.kind, args);
-        if (args.kind === 'grocery') return out + groceryStoreNote(out, args.stores, args.query);
+        // A store the user named: its own ad only (groceries.js storeAds). Stores the agent picked itself don't narrow the search.
+        const mine = args.kind === 'grocery' ? (await import('../shopping.js')).userNamedStores(args.stores, agent.currentRequest?.() || '') : [];
+        const out = await runDealSearch(agent.browser, args.kind, args.kind === 'grocery' ? { ...args, stores: mine } : args);
+        if (args.kind === 'grocery') return mine.length ? out : out + groceryStoreNote(out, args.stores, args.query);
         // Asked to go on to a booking page, the flight table isn't the answer: act-p4's a-flight-booking-page
         // read it, offered "Would you like me to open the booking page?" and never opened Google Flights;
         // the table's own note says to answer with the link (2026-11-08).

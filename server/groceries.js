@@ -196,6 +196,18 @@ export function adLinks(stores) {
 // Tests hand in saved ads and a fixed time (adSource, now); everyone else gets the live weekly ads.
 // One store's own ad: "3 meat deals in this week's ALDI ad" got the best deals of every other store and the note "Not in this
 // week's ads: aldi", though ALDI had an ad there; the agent took it from a third site (found 2026-12-24). Everything of it that fits the foods asked for, small markdowns and plain prices too.
+// The store the user asked about, read from the question itself: the 9B left "stores" out in three runs of three.
+const CHAINS = ['aldi', 'lidl', 'kroger', 'publix', 'winn-dixie', 'walmart', 'target', 'cvs', 'walgreens', 'rite aid', 'dollar general', 'family dollar', 'whole foods', 'meijer', 'food lion', 'sprouts', 'costco', "sam's club", 'safeway', 'albertsons', 'h-e-b', 'giant eagle', 'giant food', 'wegmans', "trader joe's", 'jewel-osco', "mariano's", 'harris teeter', 'piggly wiggly', 'ingles', 'hy-vee', 'shoprite', 'stop & shop', 'save a lot', 'fresh market', 'food 4 less', 'ralphs', 'fred meyer', 'king soopers', "smith's", "fry's", 'vons', 'rouses', 'winco', 'market basket', 'ruler foods', 'fresh thyme', "heinen's"];
+const ALSO_WORDS = new Set(['target', 'sprouts', 'ingles', 'fresh market', 'market basket', "smith's", "fry's", 'ruler foods', 'whole foods']);
+export function storesInQuestion(request) {
+  const t = String(request || '').replace(/https?:\S+/g, ' ').replace(/[’]/g, "'");
+  if (!/\b(?:ads?|flyers?|circulars?|weekly|deals?|sales?|specials?|on sale)\b/i.test(t)) return [];
+  return CHAINS.filter((c) => {
+    const m = t.match(new RegExp(`(^|[^A-Za-z])(${c.replace(/[.&]/g, '\\$&').replace(/[- ]/g, '[- ]?').replace(/'/g, "'?")})(?![a-z])`, 'i'));
+    if (!m || (ALSO_WORDS.has(c) && !/[A-Z]/.test(m[2]))) return false; // "target" the verb, "fresh market" the place; "aldi" is always the store
+    return !/\b(?:not|no|except|besides|without|other than|instead of|like|than)\s+(?:at\s+|from\s+|the\s+)?$/i.test(t.slice(0, m.index + m[1].length));
+  });
+}
 const nameKey = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
 async function storeAds(z, now, stores, q, words) {
   const lists = await Promise.all(words.map((w) => fetchAds(z, w).then((items) => items.map((it) => ({ it, w }))).catch(() => [] /* one food couldn't be read: the others count */))), all = lists.flat(), seen = new Set(), rows = [];

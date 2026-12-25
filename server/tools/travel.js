@@ -322,7 +322,10 @@ export default function travelTools(ctx) {
           }
         }
         // A store the user named: its own ad only (groceries.js storeAds). Stores the agent picked itself don't narrow the search.
-        const mine = args.kind === 'grocery' ? (await import('../shopping.js')).userNamedStores(args.stores, agent.currentRequest?.() || '') : [];
+        const mine = args.kind === 'grocery' ? await (async () => {
+          const { storesInQuestion } = await import('../groceries.js'), { userNamedStores } = await import('../shopping.js'), asked = agent.currentRequest?.() || '';
+          return [...new Set([...userNamedStores(args.stores, asked), ...storesInQuestion(asked)])];
+        })() : [];
         const out = await runDealSearch(agent.browser, args.kind, args.kind === 'grocery' ? { ...args, stores: mine } : args);
         if (args.kind === 'grocery') return mine.length ? out : out + groceryStoreNote(out, args.stores, args.query);
         // Asked to go on to a booking page, the flight table isn't the answer: act-p4's a-flight-booking-page

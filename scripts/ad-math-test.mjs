@@ -54,6 +54,9 @@ F('3 for $10', { current_price: 10, pre_price_text: '3 for' }, /\(\$3\.33 each\)
   const none = String(await G.groceryDeals({ zip: '60614', query: 'chicken', stores: 'publix' }, { now, adSource }));
   say('a store without an ad there is said, with those that have one', /No ad of publix was found near 60614/.test(none) && /Jewel-Osco/.test(none) && !lines(none).length, none);
   const free = String(await G.groceryDeals({ zip: '60614' }, { now, adSource })); say('without a store nothing changes', new Set(lines(free).map((l) => l.split(':')[0])).size > 3, free); }
+{ // Which store the question is about; the model leaves it out.
+  const q = (t) => G.storesInQuestion(t).join(), want = [["What are 3 meat or seafood deals in this week's ALDI weekly ad for Springfield, TN 37172?", 'aldi'], ['Any good deals at Jewel Osco or Trader Joes this week?', "trader joe's,jewel-osco"], ["What's on sale at Sam’s Club?", "sam's club"], ['Food deals near me, but not at Walmart', ''], ['I want to target the best deals this week', ''], ['Giant deals on food this week', ''], ['What food deals are there near 37172?', ''], ['whats on sale at aldi this week', 'aldi'], ['best deals at winn dixie or h-e-b', 'winn-dixie,h-e-b'], ['deals on whole foods like beans and rice', ''], ['Is Kroger open today?', '']];
+  for (const [t, w] of want) if (q(t) !== w) { failed++; console.log(`FAIL store in "${t}" (want "${w}"; got "${q(t)}")`); } }
 console.log(`${failed ? 'FAIL' : 'ok  '} weekly-ad deals come to what they come to`);
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exit(failed ? 1 : 0);

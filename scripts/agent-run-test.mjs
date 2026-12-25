@@ -329,6 +329,31 @@ try {
   sorter.send('opinions.csv has 7 reviews. Sort each review by its main complaint: delivery, price, service, or none. How many are there of each?');
   const sortedRun = await Promise.race([sorterDone, new Promise((r) => { setTimeout(() => r('timeout'), 20000); })]);
   check('texts sorted by a word list in a script are read one by one instead', sortedRun !== 'timeout' && !ranScript && again && toldFiles && sorter.events.filter((e) => e.name === 'for_each').length === 1 && /By complaint: delivery 3; price 2; (?:service 1; none 1|none 1; service 1)/.test(sorted), JSON.stringify({ ranScript, again, toldFiles, sortStep, sorted: sorted.slice(0, 700), answer: sortedRun.answer }));
+  // Files first, then the web in the same task: the search still works. And when nothing could be read, the agent goes on its own way.
+  let mixStep = 0, webSaid = '', wayBack = '';
+  fs.mkdirSync(path.join(ws, 'scans'), { recursive: true });
+  for (let i = 1; i <= 7; i++) fs.writeFileSync(path.join(ws, 'scans', `s${i}.txt`), i === 1 ? 'Scan one' : ' ');
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init?.body || '{}'), all = (body.messages || []).map((m) => String(m.content));
+    if (all.some((c) => c.startsWith('Someone asked a question about many files'))) return sse([{ choices: [{ delta: { content: '{"instruction": "x", "columns": [{"name": "total", "type": "money", "choices": []}]}' } }] }]);
+    if (all.some((c) => c.startsWith('You read ONE item'))) return sse([{ choices: [{ delta: { content: 'sorry' } }] }]);
+    if (!body.tools?.length || !all.some((c) => c.includes('all scans in the scans folder'))) return sse([{ choices: [{ delta: { content: 'NONE' } }] }]);
+    mixStep++;
+    const call = (name, args) => sse([{ choices: [{ delta: { tool_calls: [{ index: 0, id: `m${mixStep}`, function: { name, arguments: JSON.stringify(args) } }] } }] }]);
+    if (mixStep === 1) return call('for_each', { items: 'bills', instruction: 'Read the bill.', fields: 'amount due (money)' });
+    if (mixStep === 2) return call('web_search', { query: 'average power bill' });
+    if (mixStep === 3) return call('read_file', { path: 'scans/s1.txt' });
+    if (mixStep === 4) { webSaid = all.at(-3) || ''; return call('read_file', { path: 'scans/s2.txt' }); }
+    wayBack ||= all.at(-1);
+    return sse([{ choices: [{ delta: { content: 'Nothing readable there.' } }] }]);
+  };
+  const mixer = new Agent(hub, { name: 'Mixer', model: 'cloud:test/fake-model', workspace: ws, selfCheck: false, effort: 'medium' });
+  const mixerDone = mixer.waitForIdle();
+  mixer.send('What do all scans in the scans folder say, and what is an average power bill?');
+  await Promise.race([mixerDone, new Promise((r) => { setTimeout(() => r('timeout'), 30000); })]);
+  const searchEvent = mixer.events.find((e) => e.name === 'web_search');
+  check('a web search after for_each in the same task works', searchEvent && !/Cannot read properties|is not a function/.test(String(searchEvent.result)) && mixer.taskMemo?.searches instanceof Set, String(searchEvent?.result).slice(0, 200));
+  check('when nothing could be read all at once, the agent is told to go on, not given an empty table', /Not read yet/.test(wayBack) && !/Answer from this table/.test(wayBack), JSON.stringify({ mixStep, wayBack: wayBack.slice(0, 300) }));
   let step10 = 0, itemCalls = 0, tableSeen = '', doubted = false;
   globalThis.fetch = async (url, init) => {
     const body = JSON.parse(init?.body || '{}'), all = (body.messages || []).map((m) => String(m.content));

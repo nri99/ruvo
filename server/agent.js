@@ -1586,6 +1586,7 @@ export class Agent {
       const plan = await planTable({ request: this.currentRequest(), sample, whole, rows, has: list?.columns || [], ask: (q) => this.formChat(q), signal });
       if (!plan) return '';
       const out = await this.runTool({ function: { name: 'for_each', arguments: { items, instruction: plan.instruction, fields: plan.fields, several: whole } } }, signal);
+      if (/^COUNTS: ITEMS READ=0;/m.test(out.text)) return ''; // nothing could be read this way: the agent goes on as it wanted to
       return out.failed ? '' : `Ruvo read ${whole ? 'the whole document' : `all ${n} ${rows ? 'rows' : 'files'}`} in one go instead of one after another (for_each on ${items}):\n${out.text}\n\nAnswer from this table and its totals. If a column is missing for the question, call for_each with other fields. To see one ${whole ? 'part' : rows ? 'row' : 'file'} in full, ${rows ? 'read the file' : 'ask for it again'}.`;
     } catch (err) {
       if (signal?.aborted) throw err;

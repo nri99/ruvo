@@ -20,7 +20,7 @@ export function namedInWorkspace(query, workspace) {
 }
 
 export default function filesTools(ctx) {
-  const { APP_DATA, EXEC_FILE, agent, consentFileRefusal, createDocument, csvShapeNote, detectBlock, diskUsage, drive, duplicateFiles, fileBatchPlan, fileSearchResult, fn, formatBatchPlan, formatDiskUsage, formatDuplicates, fs, fullUrl, fuzzyReplace, globToRegex, guardSite, inWorkspace, isBinary, outsideNote, path, pathGlobToRegex, profileFabrication, readDocument, readWeb, recalledFile, recordWrite, resolve, searchFiles, stripLineNumbers, syntaxNote, truncateMiddle, walk, writeApproval } = ctx;
+  const { memo, APP_DATA, EXEC_FILE, agent, consentFileRefusal, createDocument, csvShapeNote, detectBlock, diskUsage, drive, duplicateFiles, fileBatchPlan, fileSearchResult, fn, formatBatchPlan, formatDiskUsage, formatDuplicates, fs, fullUrl, fuzzyReplace, globToRegex, guardSite, inWorkspace, isBinary, outsideNote, path, pathGlobToRegex, profileFabrication, readDocument, readWeb, recalledFile, recordWrite, resolve, searchFiles, stripLineNumbers, syntaxNote, truncateMiddle, walk, writeApproval } = ctx;
   async function postEditVerify(abs) {
     if (agent.role !== 'coder' || agent.autoVerify === false) return '';
     const ext = path.extname(abs).toLowerCase();
@@ -383,7 +383,8 @@ export default function filesTools(ctx) {
         // Where the table goes is settled first: never over a file for_each didn't make.
         const wish = save_as ? resolve(/\.(csv|xlsx)$/i.test(save_as) ? save_as : `${save_as}.csv`) : path.join(agent.workspace, `${(kind === 'files' ? path.basename(path.dirname(items[0].file || 'items')) : path.basename(String(items[0].file || (Array.isArray(input) ? input[0] : input))).replace(/\.[a-z]+$/i, '')).replace(/[^\w .-]+/g, '-').slice(0, 40) || 'items'}-results.csv`);
         if (consentFileRefusal(wish)) throw new Error(consentFileRefusal(wish));
-        const mine = (agent.taskMemo ||= {}).forEachFiles ||= new Map(); // file -> when for_each wrote it
+        // memo(), not a bare {}: web_search and research keep their lists in the same notes and broke after a for_each (2026-12-24).
+        const mine = memo().forEachFiles ||= new Map(); // file -> when for_each wrote it
         let file = wish;
         for (let n = 2; !mine.has(file) && await fs.stat(file).then(() => true, () => false); n++) file = wish.replace(/(\.[a-z]+)$/i, `-${n}$1`);
         const ran = await runForEach({
@@ -391,7 +392,7 @@ export default function filesTools(ctx) {
           ask: (q) => agent.formChat(q), model: String(agent.model || ''), stateDir: path.join(process.env.AGENT_STUDIO_DATA || APP_DATA, 'for-each'),
           parallel: await agent.formSlots?.() || 1, signal: call.signal, progress: (t) => call.onOutput?.(`${t}\n`),
         });
-        if (typeof input === 'string' && !ran.later) (agent.taskMemo.forEachItems ||= new Set()).add(resolve(input));
+        if (typeof input === 'string' && !ran.later) (memo().forEachItems ||= new Set()).add(resolve(input));
         const read = items.filter((i) => i.file !== file), rows = tableOf(read, ran.results, fields), sheet = sheetOf(rows, fields, { columns });
         if (rows.length) {
           await fs.mkdir(path.dirname(file), { recursive: true });

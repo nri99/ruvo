@@ -202,6 +202,7 @@ const tool = createTools(agent).for_each;
 { const out = await tool.run({ items: 'receipts/r*.txt', instruction: 'Read the receipt.', fields: 'shop; total (money); date (date); kind (food / travel / other)' }, {});
   const saved = fs.readFileSync(path.join(ws, 'receipts-results.csv'), 'utf8');
   check('through the tool: totals, a saved table and its record', /total \$1,215\.00 from 3 rows/.test(out) && /^\ufeffitem,shop,total,date,kind,check\r\nr1\.txt,Oak Cafe,4\.75,2026-03-20,food,/.test(saved) && changes[0]?.path.endsWith('receipts-results.csv') && changes[0].created, out);
+  check('the task\'s shared notes stay whole for the web tools', agent.taskMemo.searches instanceof Set && agent.taskMemo.reads instanceof Set, JSON.stringify(Object.keys(agent.taskMemo)));
   check('no state is left behind when it finished', !fs.existsSync(path.join(process.env.AGENT_STUDIO_DATA, 'for-each')) || !fs.readdirSync(path.join(process.env.AGENT_STUDIO_DATA, 'for-each')).length);
   const { markAuthored } = await import('../server/provenance.js');
   const made = path.join(ws, 'receipts-results.csv'); markAuthored(made);

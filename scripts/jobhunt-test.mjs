@@ -128,7 +128,7 @@ if (process.argv.includes('--live')) {
   check('"ability to obtain Public Trust" doesn\'t rule a job out; an active Secret does', postingNeeds('Clearance Required : Ability to Obtain Public Trust. Must be able to OBTAIN and MAINTAIN a Federal PUBLIC TRUST.', 'IT Service Desk').clearance.required === false && postingNeeds('Active Secret clearance required.', 'NOC').clearance.required === true
     && postingNeeds('Clearance Required : Ability to Obtain Public Trust What You Will Do : Administer Microsoft Windows Servers (Active Directory)', 'IT Service Desk Specialist').clearance.required === false);
   const { siteFromUrl } = await import('../server/bigtech.js');
-  check('an employer\'s Workday or Oracle site is read from its job link', JSON.stringify(siteFromUrl('https://guidehouse.wd1.myworkdayjobs.com/en-US/External/job/x')) === JSON.stringify({ kind: 'workday', host: 'guidehouse.wd1.myworkdayjobs.com', tenant: 'guidehouse', site: 'External' }) && siteFromUrl('https://jobs.navyfederal.org/hcmUI/CandidateExperience/en/sites/nfcu/pages/careers')?.site === 'nfcu' && siteFromUrl('https://example.com/careers') === null);
+  check('an employer\'s Workday or Oracle site is read from its job link', JSON.stringify(siteFromUrl('https://guidehouse.wd1.myworkdayjobs.com/en-US/External/job/x')) === JSON.stringify({ kind: 'workday', host: 'guidehouse.wd1.myworkdayjobs.com', tenant: 'guidehouse', site: 'External' }) && siteFromUrl('https://jobs.acmecu.example/hcmUI/CandidateExperience/en/sites/acmecu/pages/careers')?.site === 'acmecu' && siteFromUrl('https://example.com/careers') === null);
   // A skill written only in the résumé's text ("wrote runbooks in confluence") still counts as had.
   check('a skill only in the résumé\'s text counts as had', fit('We need Splunk and Confluence. Splunk Splunk. Confluence.', 'Monitored alerts. Splunk dashboards were built weekly. Wrote runbooks in confluence.').matched.includes('Confluence'));
   check('the employer\'s own name is never a missing skill', !fit('GuidePoint Security is hiring. GuidePoint uses ServiceNow and CMDB. GuidePoint GuidePoint.', 'ServiceNow', { company: 'Guidepointsecurity' }).missing.some((m) => /guidepoint/i.test(m)));
@@ -428,20 +428,20 @@ fs.rmSync(path.dirname(file), { recursive: true, force: true });
   process.env.AGENT_STUDIO_DATA = healthDir;
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
-    if (/baptisthealth\.wd1\.myworkdayjobs\.com|jobs\.lever\.co\/navyfederal/.test(String(url))) return { ok: true, status: 200, text: async () => '<h1>Apply for this job</h1>' };
+    if (/baptisthealth\.wd1\.myworkdayjobs\.com|jobs\.lever\.co\/acmecu/.test(String(url))) return { ok: true, status: 200, text: async () => '<h1>Apply for this job</h1>' };
     throw new TypeError('fetch failed (offline test)');
   };
   const queries = [];
   const search = async (q) => {
     queries.push(q);
     if (/site:myworkdayjobs\.com/.test(q)) return '1. Service Desk Analyst I - Myworkdayjobs.com\n   https://baptisthealth.wd1.myworkdayjobs.com/en-US/Careers/job/Springfield-FL/Service-Desk-Analyst-I_R-25811\n   Baptist Health Care is hiring a Service Desk Analyst I in Springfield, FL.';
-    if (/site:jobs\.lever\.co/.test(q)) return '1. Acme Credit Union - IT Help Desk Technician\n   https://jobs.lever.co/navyfederal/3f2a9c1e-7b44-4d0e-9a51-2c8e6f0d1b77\n   Help desk technician supporting branch staff in Springfield, FL.';
+    if (/site:jobs\.lever\.co/.test(q)) return '1. Acme Credit Union - IT Help Desk Technician\n   https://jobs.lever.co/acmecu/3f2a9c1e-7b44-4d0e-9a51-2c8e6f0d1b77\n   Help desk technician supporting branch staff in Springfield, FL.';
     return 'No results.';
   };
   try {
     const found = await JOB_SOURCES.hiring({ titles: [['service', 'desk'], ['help', 'desk']], place: 'Springfield, FL', search });
     const by = (re) => found.find((j) => re.test(j.url));
-    check('hiring sites: the company is read from a Workday link and a Lever link', by(/myworkdayjobs/)?.company === 'baptisthealth' && by(/lever\.co/)?.company === 'navyfederal', JSON.stringify(found.map((j) => [j.company, j.title])));
+    check('hiring sites: the company is read from a Workday link and a Lever link', by(/myworkdayjobs/)?.company === 'baptisthealth' && by(/lever\.co/)?.company === 'acmecu', JSON.stringify(found.map((j) => [j.company, j.title])));
     check('hiring sites: the town is searched on each hiring system', queries.some((q) => q === 'service desk Springfield, FL site:myworkdayjobs.com') && queries.some((q) => q === 'help desk Springfield, FL site:jobs.lever.co'), queries.slice(0, 3).join(' | '));
     queries.length = 0;
     await searchJobs({ query: 'help desk', level: 'entry', location: 'Springfield, FL', search });

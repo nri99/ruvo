@@ -1,15 +1,15 @@
 # WSL systemd service: forwards Agent Studio from the WireGuard address to Windows.
-# VPS (Caddy) -> WireGuard -> 10.8.0.2:4777 (this service) -> wsl-relay.sh -> Windows node.exe -> 127.0.0.1:4778
+# VPS (Caddy) -> WireGuard -> 10.0.0.2:4777 (this service) -> wsl-relay.sh -> Windows node.exe -> 127.0.0.1:4778
 # Each connection starts a small Windows Node relay through WSL interop, which connects to Agent Studio
 # over Windows' own loopback. Unlike forwarding to the Windows host's network address, this needs no
 # Windows firewall rule (WSL -> host traffic is blocked by default) and no admin rights.
 [Unit]
-Description=Forward Agent Studio from WireGuard (10.8.0.2:4777) to Windows
+Description=Forward Agent Studio from WireGuard (10.0.0.2:4777) to Windows
 After=wg-quick@wg0.service network-online.target
 Wants=wg-quick@wg0.service
 
 [Service]
-ExecStart=/usr/bin/socat TCP-LISTEN:4777,bind=10.8.0.2,fork,reuseaddr EXEC:'/bin/sh /mnt/c/Users/you/dev/agent-studio/scripts/wsl-relay.sh 4778'
+ExecStart=/usr/bin/socat TCP-LISTEN:4777,bind=10.0.0.2,fork,reuseaddr EXEC:'/bin/sh /mnt/c/Users/you/dev/agent-studio/scripts/wsl-relay.sh 4778'
 Restart=always
 RestartSec=5
 

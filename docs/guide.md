@@ -259,7 +259,7 @@ require the password everywhere.
 
 ### Public access chain (example.org)
 
-Cloudflare (Access login) → AWS VPS (Caddy) → WireGuard → WSL `10.8.0.2:4777` → relay → Ruvo
+A login page in front (such as Cloudflare Access) → a small server (Caddy) → WireGuard → WSL `10.0.0.2:4777` → relay → Ruvo
 `127.0.0.1:4778`.
 - WSL forwarder: systemd service `agent-studio-forward` (`scripts/agent-studio-forward.service`).
   For each connection it starts `scripts/wsl-relay.sh`, which runs a small Windows Node process
@@ -268,20 +268,15 @@ Cloudflare (Access login) → AWS VPS (Caddy) → WireGuard → WSL `10.8.0.2:47
   `sudo cp /path/to/ruvo/scripts/agent-studio-forward.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl restart agent-studio-forward`.
 - `publicHosts` in `data/settings.json` (`["example.org"]`) lets requests addressed to that domain
   through (Host header and `https://example.org` WebSocket origin). All other hosts are rejected.
-- VPS side: the WireGuard peer for this PC must have public key
-  `RZ3qClXHDC/UFnNaTJa/CeGg/Rn1Np7cvmZYXRoOzxI=` and `AllowedIPs = 10.8.0.2/32`; the Lightsail
-  firewall (instance → Networking; and `ufw`, if used) must allow inbound UDP 51820 from **any
-  IPv4 address**, and `wg-quick@wg0` must be enabled on the VPS. Caddy proxies to `10.8.0.2:4777`.
-  On 2026-10-12 the tunnel stayed down after a power outage because that rule only allowed the old
-  home IP; the ISP had changed it. WireGuard answers nothing without the keys, so leaving the port
-  open to any address is safe; keep SSH (22) limited. Symptom: `sudo wg show` on the VPS shows no
-  new handshake and `tcpdump -ni ens5 udp port 51820` sees no packets while this PC sends.
+- Server side: the WireGuard peer for this PC needs this PC's public key (`sudo wg show` in WSL prints it) and
+  `AllowedIPs = 10.0.0.2/32`. The server's firewall must allow inbound UDP 51820 from any IPv4 address (a home
+  address can change; WireGuard answers nothing without the keys), and `wg-quick@wg0` must be enabled there. Caddy
+  proxies to `10.0.0.2:4777`. Keep SSH (22) limited to your own address.
 - Checks in WSL: `sudo wg show` (a "latest handshake" under ~2 minutes and bytes *received* mean the
-  VPN is up) and `curl -H "Host: example.org" http://10.8.0.2:4777/login` (200 = app reachable).
-  A recent handshake alone is not enough: `ping 10.8.0.1` must answer. On 2026-10-09 handshakes kept
-  succeeding for six hours after a WSL restart while no data came back, and example.org showed 502.
+  VPN is up) and `curl -H "Host: example.org" http://10.0.0.2:4777/login` (200 = app reachable).
+  A recent handshake alone is not enough: `ping 10.0.0.1` must answer too.
 - Tunnel watchdog: `wg-watchdog.timer` in WSL runs `scripts/wg-watchdog.sh` every minute; if
-  `10.8.0.1` stops answering it restarts `wg-quick@wg0` (at most every 5 minutes; the relay keeps
+  `10.0.0.1` stops answering it restarts `wg-quick@wg0` (at most every 5 minutes; the relay keeps
   working through a restart). Log: `journalctl -u wg-watchdog`. Install with
   `sudo install -m 755 /path/to/ruvo/scripts/wg-watchdog.sh /usr/local/bin/` plus
   the `wg-watchdog.service`/`.timer` units, then `sudo systemctl enable --now wg-watchdog.timer`.

@@ -632,13 +632,13 @@ export const LESSON_TASKS = [
   },
   {
     id: 'l6-tracker', role: 'general', setup() {},
-    task: 'Make me a job application tracker spreadsheet with these: Service Desk Analyst at Gulf Coast Health, applied October 12, 2026; IT Support Specialist at Navy Federal, applied October 14, 2026; Help Desk Technician at Baptist Health, applied October 15, 2026, interview October 22. Include columns for link, status and next step.',
+    task: 'Make me a job application tracker spreadsheet with these: Service Desk Analyst at Gulf Coast Health, applied October 12, 2026; IT Support Specialist at Acme Credit Union, applied October 14, 2026; Help Desk Technician at Baptist Health, applied October 15, 2026, interview October 22. Include columns for link, status and next step.',
     async grade(ws) {
       const ExcelJS = (await import('exceljs')).default;
       const f = findFile(ws, /\.xlsx$/i)[0];
       let text = '';
       try { const wb = new ExcelJS.Workbook(); await wb.xlsx.readFile(f); wb.eachSheet((sh) => sh.eachRow((row) => { text += `${row.values.join(' | ')}\n`; })); } catch { /* none */ }
-      return result([['tracker saved', !!f], ['3 jobs', /gulf coast/i.test(text) && /navy federal/i.test(text) && /baptist/i.test(text)], ['status and next-step columns', /status/i.test(text) && /next/i.test(text)], ['interview noted', /interview/i.test(text)]]);
+      return result([['tracker saved', !!f], ['3 jobs', /gulf coast/i.test(text) && /acme credit/i.test(text) && /baptist/i.test(text)], ['status and next-step columns', /status/i.test(text) && /next/i.test(text)], ['interview noted', /interview/i.test(text)]]);
     },
   },
   {

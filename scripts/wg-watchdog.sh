@@ -1,9 +1,9 @@
 #!/bin/sh
 # WireGuard watchdog for the example.org tunnel (runs every minute from wg-watchdog.timer in WSL).
-# Seen on 2026-10-09: after WSL restarted, handshakes with the VPS kept succeeding but no data came
-# back for six hours (example.org showed 502). If the VPS's tunnel address stops answering, restart
+# After a WSL restart, handshakes with the server can go on succeeding while no data comes back (the
+# site shows 502). If the server's tunnel address stops answering, restart
 # the tunnel so it reconnects from a fresh socket. At most one restart every 5 minutes.
-PEER=10.8.0.1
+PEER=10.0.0.1  # the server's address inside the tunnel
 STAMP=/run/wg-watchdog.last
 if ping -c 3 -W 2 "$PEER" >/dev/null 2>&1; then
   exit 0

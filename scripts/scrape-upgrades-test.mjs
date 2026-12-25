@@ -108,6 +108,7 @@ try {
     check('readabilityExtract preserves Sphinx/Docusaurus fenced code languages', /```python\nimport sqlite3\n```/.test(sphinxMd));
 
     const latText = decodeHttpBuffer(Buffer.from('Caf\xe9 \xa349.99 na\xefve', 'latin1'), 'text/html; charset=iso-8859-1');
+    check('the euro sign and curly quotes of an older page survive, whatever the page calls its encoding', ['iso-8859-1', 'cp1252', 'windows-1252'].every((c) => decodeHttpBuffer(Buffer.from([0x93, 0x80, 0x35, 0x94]), `text/html; charset=${c}`) === '\u201c\u20ac5\u201d'));
     check('decodeHttpBuffer decodes ISO-8859-1 / Windows-1252 without mojibake', latText.includes('Café') && latText.includes('£49.99') && latText.includes('naïve'));
 
     check('parseRetryAfterMs handles short delays and caps long delays', parseRetryAfterMs('2') === 2000 && parseRetryAfterMs('30') === 0);

@@ -2,6 +2,8 @@
 // Moved unchanged from tools.js's createToolList (2026-11-20, one area per file); ctx carries the helpers and imports
 // these tools share (built in tools.js). Keep each tool's text as it is: its name, description and inputs are what
 // the model sees (scripts/tool-list-test.mjs).
+import { localDay } from '../localday.js';
+
 export default function jobsTools(ctx) {
   const { STATUSES, agent, applyHint, browserApproval, fillBestJob, fn, formatHunt, formatJobs, formatTracker, fs, guardSite, huntFills, huntJobs, path, readTracker, resolve, resumeText, searchJobs, security, track, trackerFor, webSearch, withProfile } = ctx;
   return {
@@ -57,7 +59,7 @@ export default function jobsTools(ctx) {
         // The agent gets a report that fits what it can see; the file has every job in full.
         const text = formatHunt(r, { queueFile: 'job-hunt.md' });
         const filling=huntFills(args,agent.currentRequest?.())?await fillBestJob(agent,guardSite,r,args):null;
-        await fs.writeFile(path.join(agent.workspace, 'job-hunt.md'), `# Job hunt, ${new Date().toISOString().slice(0, 10)}\n\n${filling?filling.full+'\n\n---\nThe hunt:\n':''}${formatHunt(r, { queueFile: 'job-hunt.md', full: true })}\n`).catch(() => {});
+        await fs.writeFile(path.join(agent.workspace, 'job-hunt.md'), `# Job hunt, ${localDay()}\n\n${filling?filling.full+'\n\n---\nThe hunt:\n':''}${formatHunt(r, { queueFile: 'job-hunt.md', full: true })}\n`).catch(() => {});
         // The resume text it ranked by (2026-11-16: job_search read resume.docx itself, the agent never saw it, then
         // claimed the wrong employer and "2.5 years" with nothing behind it; the reviewer flagged both as unsupported).
         const resumeNote = resume ? `\n\nRESUME USED FOR RANKING (${path.basename(String(resumePath))}; base every claim about the user's experience, employers, years and certifications on these lines only):\n${String(resume).replace(/\n{3,}/g, '\n\n').trim().slice(0, 1800)}` : '';

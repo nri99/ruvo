@@ -91,3 +91,29 @@ export function saveErrorMessage(e, name = 'Ruvo') {
   const why = BUSY.has(e?.code) ? ' Another program had the file open (often antivirus or a backup).' : '';
   return `${name} couldn't save its data (${e?.message || e}).${why} It tries again with the next change.`;
 }
+
+// The user's text files in the encoding they really have. Excel and older Windows programs save CSV and text as Windows-1252, "Unicode
+// text" as UTF-16. Read as UTF-8, "Müller" became "M\ufffdller", and edit_file wrote that back: the letters were gone for good
+// (found 2026-12-24). encoding: utf8, utf8-bom, utf16le, utf16be, windows-1252, or damaged (UTF-8 with a few broken bytes).
+const W1252 = '€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ';
+// Node 24's own TextDecoder reads windows-1252 as latin1: the euro sign and curly quotes became control characters.
+export const decodeW1252 = (bytes) => Buffer.from(bytes).toString('latin1').replace(/[\x80-\x9f]/g, (c) => W1252[c.charCodeAt(0) - 0x80]);
+export function decodeText(buf) {
+  if (buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) return { text: buf.toString('utf8', 3), encoding: 'utf8-bom' };
+  if (buf[0] === 0xff && buf[1] === 0xfe) return { text: buf.toString('utf16le', 2), encoding: 'utf16le' };
+  if (buf[0] === 0xfe && buf[1] === 0xff) return { text: Buffer.from(buf.subarray(2, buf.length - (buf.length % 2))).swap16().toString('utf16le'), encoding: 'utf16be' };
+  try { return { text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buf), encoding: 'utf8' }; } catch { /* not clean UTF-8: which is it? */ }
+  const loose = buf.toString('utf8'), broken = (loose.match(/\ufffd/g) || []).length, fine = (loose.match(/[^\x00-\x7f\ufffd]/g) || []).length;
+  return fine > broken ? { text: loose, encoding: 'damaged' } : { text: decodeW1252(buf), encoding: 'windows-1252' };
+}
+export const readTextFile = async (file) => decodeText(await fs.promises.readFile(file));
+/** The text back in its file's own encoding; a letter Windows-1252 doesn't have turns the file into UTF-8 with a mark Excel reads. */
+export function encodeText(text, encoding) {
+  if (encoding === 'utf8-bom') return Buffer.from(`\ufeff${text}`, 'utf8');
+  if (encoding === 'utf16le') return Buffer.from(`\ufeff${text}`, 'utf16le');
+  if (encoding === 'utf16be') return Buffer.from(`\ufeff${text}`, 'utf16le').swap16();
+  if (encoding !== 'windows-1252') return Buffer.from(text, 'utf8');
+  const bytes = [];
+  for (const ch of text) { const c = ch.codePointAt(0), at = W1252.indexOf(ch); if (at >= 0) bytes.push(0x80 + at); else if (c < 0x80 || (c >= 0xa0 && c <= 0xff)) bytes.push(c); else return Buffer.from(`\ufeff${text}`, 'utf8'); }
+  return Buffer.from(bytes);
+}

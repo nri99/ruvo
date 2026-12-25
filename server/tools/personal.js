@@ -2,6 +2,7 @@
 // Moved unchanged from tools.js's createToolList (2026-11-20, one area per file); ctx carries the helpers and imports
 // these tools share (built in tools.js). Keep each tool's text as it is: its name, description and inputs are what
 // the model sees (scripts/tool-list-test.mjs).
+import { localDay } from '../localday.js';
 import { today as recordsToday } from '../records.js';
 
 export default function personalTools(ctx) {
@@ -98,7 +99,7 @@ export default function personalTools(ctx) {
           const csv = tablesToCsv(await agent.browser.pageTables());
           if (!csv) throw new Error('No transactions table (with a date and an amount column) is on the page open in the browser. Open the account\'s transactions or activity page first (the user signs in with request_sign_in), or download a statement (CSV/OFX) and use import.');
           const label = String(args.account || '').replace(/\d{4,}/g, '').trim() || new URL(agent.browser.page.url()).hostname.replace(/^www\./, '');
-          const file = path.join(agent.workspace, 'downloads', `${label.replace(/[^\w-]+/g, '_')}-page-${new Date().toISOString().slice(0, 10)}.csv`);
+          const file = path.join(agent.workspace, 'downloads', `${label.replace(/[^\w-]+/g, '_')}-page-${localDay()}.csv`);
           await fs.mkdir(path.dirname(file), { recursive: true });
           await fs.writeFile(file, csv);
           const r = importFile(file, label);
@@ -118,8 +119,8 @@ export default function personalTools(ctx) {
             try {
               // A folder holds statements from different accounts: each is labeled by its file name.
               const r = importFile(f, files.length > 1 ? '' : args.account);
-              added+=r.added;duplicates+=r.found-r.added;
-              lines.push(`- ${r.file} (${r.account}): ${r.found} transactions ${r.from} to ${r.to}, ${r.added} new`);
+              added+=r.added;duplicates+=r.found-r.added-(r.corrected||0);
+              lines.push(`- ${r.file} (${r.account}): ${r.found} transactions ${r.from} to ${r.to}, ${r.added} new${r.corrected ? `, ${r.corrected} put right (saved before with the sign turned around)` : ''}${r.turned ? '. This file writes purchases as positive amounts; they were read as spending' : ''}`);
             } catch (e) { failed++;lines.push(`- ${path.basename(f)}: not imported (${e.message})`); }
           }
           return `Imported into the user's transaction history (kept on this PC):\nCOUNTS: FILES FAILED=${failed}; FILES NOT TRIED=${Math.max(0,files.length-40)}; TRANSACTIONS ADDED=${added}; ALREADY IMPORTED=${duplicates}\n${lines.join('\n')}\nNext: transactions summary / search / recurring.`;

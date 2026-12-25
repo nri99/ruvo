@@ -267,6 +267,22 @@ function walkFiles(dir, deep, forbidden, out = [], depth = 0) {
   return out;
 }
 
+const VALUE = /^\s*[-(]?\s*[$€£]?\s*-?\d[\d.,' ]*\)?\s*(?:%|€|usd|eur)?\s*$|^\s*\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}\s*$/i, YEAR = /^\s*(?:19|20)\d\d\s*$/;
+/**
+ * The rows of a sheet under its real headings. A bank export starts with a few lines of its own, a plain list has no headings at
+ * all: both lost or gained rows without a word (found 2026-12-24). Returns { columns, body: [{ cells, at }], above, headless }.
+ */
+export function tableRows(rows) {
+  const filled = (r) => r.filter((c) => String(c ?? '').trim()).length, all = rows.map((cells, i) => ({ cells, at: i + 1 })).filter((r) => filled(r.cells));
+  if (!all.length) return { columns: [], body: [], above: [], headless: false };
+  const counts = new Map(); for (const r of all) counts.set(filled(r.cells), (counts.get(filled(r.cells)) || 0) + 1);
+  const wide = Math.max(...all.map((r) => filled(r.cells))), usual = [...counts].sort((x, y) => y[1] - x[1] || y[0] - x[0])[0][0], need = Math.max(2, Math.min(wide, usual) * 0.6);
+  let first = wide < 2 ? 0 : all.slice(0, 15).findIndex((r) => filled(r.cells) >= need);
+  if (first < 0) first = 0;
+  const top = all[first].cells, headless = top.some((c) => VALUE.test(String(c ?? '')) && !YEAR.test(String(c)));
+  return { columns: headless ? top.map((_, i) => `column ${i + 1}`) : top.map((c, i) => String(c ?? '').trim() || `column ${i + 1}`), body: all.slice(headless ? first : first + 1), above: all.slice(0, first).map((r) => r.cells.map((c) => String(c ?? '').trim()).filter(Boolean).join(' ')), headless };
+}
+
 // A name one folder off ("receipts" for receipts/receipts): the files are taken from the one folder below that has them, and
 // the answer says so. More than one such folder is the user's choice, so they are named (2026-12-24: two minutes of searching).
 const foldersIn = (dir, forbidden) => {
@@ -349,18 +365,21 @@ export async function sortsByWords(code, request, resolve) {
  * document (its parts). resolve and forbidden are the file tools' own guards; readPage(url) reads a web page.
  * Returns { items, kind: 'files' | 'rows' | 'document' | 'pages', columns, skipped, from }: from is set when the files were found one folder further down.
  */
-export async function listItems(input, { resolve, forbidden = () => false, readPage, sheet, signal } = {}) {
+export async function listItems(input, { resolve, forbidden = () => false, ownTable = () => false, readPage, sheet, signal } = {}) {
   const list = (Array.isArray(input) ? input : /^\s*\[/.test(String(input)) && Array.isArray(readReply(input)) ? readReply(input) : String(input ?? '').split(/\r?\n|;\s*|,\s*(?=https?:)/)).map((x) => String(x?.path || x?.url || x).trim().replace(/^["']|["']$/g, '')).filter(Boolean);
+  for (let i = list.length - 1; i >= 0; i--) { const parts = list[i].split(/\s*,\s*/).filter(Boolean); if (parts.length > 1 && !/^https?:/i.test(list[i]) && !fs.existsSync(resolve(list[i])) && parts.every((p) => /[*?{]/.test(p) || fs.existsSync(resolve(p)) || fs.existsSync(resolve(p.replace(/\\/g, '/'))))) list.splice(i, 1, ...parts); }
   if (!list.length) throw new Error('Give items: a folder ("invoices"), a pattern ("invoices/*.pdf"), one spreadsheet ("reviews.csv", read row by row), one long document ("contract.pdf"), or a list of files or links.');
   const { wholeText, sheetRows } = await import('./doctools.js');
   const files = [], links = [], skipped = [], from = new Set();
+  // A table for_each saved there itself last time is no invoice: read again, it doubled the sums.
+  const leaveOut = (f) => forbidden(f) || ownTable(f);
   for (const one of list) {
     if (/^https?:\/\//i.test(one)) { links.push(one); continue; }
     const slashed = one.replace(/\\/g, '/');
     if (/[*?{]/.test(slashed)) {
       const parts = slashed.split('/'), cut = parts.findIndex((p) => /[*?{]/.test(p)), base = resolve(parts.slice(0, cut).join('/') || '.'), re = globRe(parts.slice(cut).join('/'));
       if (!fs.existsSync(base)) throw new Error(`There is no folder ${base}.`);
-      const hit = walkFiles(base, /\*\*|\//.test(parts.slice(cut).join('/')), forbidden).filter((f) => re.test(path.relative(base, f).replace(/\\/g, '/')));
+      const hit = walkFiles(base, /\*\*|\//.test(parts.slice(cut).join('/')), leaveOut).filter((f) => re.test(path.relative(base, f).replace(/\\/g, '/')));
       if (!hit.length) {
         const last = globRe(parts.at(-1)), deeper = parts.slice(cut).length === 1 ? walkFiles(base, true, forbidden).filter((f) => last.test(path.basename(f))) : [];
         if (!deeper.length) throw new Error(`No file matches ${one} in ${base}. Files there: ${walkFiles(base, false, forbidden).slice(0, 12).map((f) => path.basename(f)).join(', ') || 'none'}.${foldersIn(base, forbidden)}`);
@@ -375,7 +394,7 @@ export async function listItems(input, { resolve, forbidden = () => false, readP
     const st = fs.existsSync(abs) ? fs.statSync(abs) : null;
     if (!st) throw new Error(`There is no file or folder ${abs}.${list.length === 1 && !/[\\/.]/.test(one) ? ' items takes files, folders or links, not names to look up.' : ''}`);
     if (st.isDirectory()) {
-      let inside = walkFiles(abs, false, forbidden).sort(natural);
+      let inside = walkFiles(abs, false, leaveOut).sort(natural);
       if (!inside.length) { const deeper = walkFiles(abs, true, forbidden); if (deeper.length) { inside = oneFolder(deeper, abs, forbidden).sort(natural); from.add(path.dirname(inside[0])); } }
       if (!inside.length) throw new Error(`The folder ${abs} has no files in it.`);
       files.push(...inside.filter((f) => READABLE.test(f))); skipped.push(...inside.filter((f) => !READABLE.test(f)).map((f) => path.basename(f)));
@@ -383,13 +402,19 @@ export async function listItems(input, { resolve, forbidden = () => false, readP
   }
   const unique = [...new Set(files)];
   if (unique.length === 1 && !links.length && SHEET.test(unique[0])) {
-    const file = unique[0], raw = /\.xls[xm]$/i.test(file) ? null : (await wholeText(file)).text;
-    let rows;
-    if (raw === null) rows = await sheetRows(file, sheet);
-    else { const { parseCsv } = await import('./transactions.js'), first = raw.split(/\r?\n/, 1)[0], n = (d) => first.split(d).length; rows = parseCsv(raw, /\.tsv$/i.test(file) || n('\t') > n(',') ? '\t' : n(';') > n(',') ? ';' : ','); }
-    const columns = (rows[0] || []).map((c, i) => String(c).trim() || `column ${i + 1}`), body = rows.slice(1);
-    if (!body.length) throw new Error(`${path.basename(file)} has no rows under its headings.`);
-    return { kind: 'rows', columns, skipped, from: [...from], items: body.map((r, i) => { const text = columns.map((c, k) => [c, String(r[k] ?? '').trim()]).filter((x) => x[1]).map((x) => `${x[0]}: ${x[1]}`).join('\n'); return { name: `row ${i + 2}`, row: true, size: text.length, source: columns.map((_, k) => String(r[k] ?? '')), load: async () => text }; }) };
+    const file = unique[0], sheets = [], notes = [];
+    if (/\.xls[xm]$/i.test(file)) {
+      const { sheetNames } = await import('./doctools.js'), all = sheet ? [sheet] : await sheetNames(file);
+      for (const n of all.length ? all : [undefined]) sheets.push([n, tableRows(await sheetRows(file, n))]);
+    } else { const { delimiterOf, parseCsv } = await import('./transactions.js'), raw = (await wholeText(file)).text; sheets.push(['', tableRows(parseCsv(raw, /\.tsv$/i.test(file) ? '\t' : delimiterOf(raw)))]); }
+    // Months on sheets of their own are one table; a sheet with other headings is another one, and said to be left out.
+    const [, { columns }] = sheets.find(([, t]) => t.body.length) || sheets[0], same = sheets.filter(([, t]) => t.columns.join('|').toLowerCase() === columns.join('|').toLowerCase()), other = sheets.filter((x) => !same.includes(x)).map(([n]) => n);
+    if (other.length) notes.push(`Sheets with other columns, not read: ${other.join(', ')}. Save such a sheet as a file of its own to read it.`);
+    if (same.length > 1) notes.push(`Read together: the sheets ${same.map(([n]) => n).join(', ')}.`);
+    for (const [, t] of same) { if (t.above.length) notes.push(`Lines above the headings, not read as rows: ${t.above.join(' / ').slice(0, 300)}`); if (t.headless) notes.push('The file has no headings, so the columns are numbered and the first line is read as a row.'); }
+    const items = same.flatMap(([n, t]) => t.body.map(({ cells, at }) => { const text = columns.map((c, k) => [c, String(cells[k] ?? '').trim()]).filter((x) => x[1]).map((x) => `${x[0]}: ${x[1]}`).join('\n'); return { name: `${same.length > 1 ? `${n} ` : ''}row ${at}`, row: true, size: text.length, source: columns.map((_, k) => String(cells[k] ?? '')), load: async () => text }; }));
+    if (!items.length) throw new Error(`${path.basename(file)} has no rows under its headings.`);
+    return { kind: 'rows', columns, skipped, from: [...from], notes, items };
   }
   // Two files of the same name in different folders are told apart by their folder.
   const names = unique.map((f) => path.basename(f)), shown = (f) => (names.filter((n) => n === path.basename(f)).length > 1 ? path.join(path.basename(path.dirname(f)), path.basename(f)) : path.basename(f));
@@ -397,7 +422,7 @@ export async function listItems(input, { resolve, forbidden = () => false, readP
     ...unique.map((f) => ({ name: shown(f), file: f, load: async () => { const { text, unread } = await wholeText(f, { signal }); if (unread.length && !text.replace(/--- Page \d+ ---/g, '').trim()) throw new Error('scanned pages whose text can\'t be read here'); return text; } })),
     ...links.map((u) => ({ name: u.replace(/^https?:\/\/(www\.)?/i, '').slice(0, 90), load: () => readPage(u) })),
   ];
-  return { kind: links.length && !unique.length ? 'pages' : items.length === 1 ? 'document' : 'files', columns: [], items, skipped, from: [...from] };
+  return { kind: links.length && !unique.length ? 'pages' : items.length === 1 ? 'document' : 'files', columns: [], items, skipped, notes: [], from: [...from] };
 }
 
 // ---- the run --------------------------------------------------------------------------------------------------------------

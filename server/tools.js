@@ -762,6 +762,8 @@ export const WINDOWS_ONLY_TOOLS = new Set(['desktop_windows', 'desktop_read', 'd
 export const toolsByArea = (agent) => createToolList(agent, { byArea: true });
 function createToolList(agent, { byArea = false } = {}) {
   const resolve = (p) => {
+    if (p && typeof p === 'object') p = p.path || p.file || '';
+    p = typeof p === 'string' || p === undefined || p === null ? p : String(p); // a file called 2026 comes as a number
     if (!p || p === '.') return agent.workspace;
     // 2026-11-10: a bare drive letter ("C:") means that drive's root; Windows would resolve it to the current folder on the drive.
     if (/^[A-Za-z]:$/.test(p)) p += path.sep;

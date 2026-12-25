@@ -1,6 +1,7 @@
 // Ruvo server: serves the UI and drives agents over a WebSocket.
 // Binds to 127.0.0.1 only and rejects cross-origin WebSocket connections, because anything that
 // can talk to this server can run commands on this machine.
+import { localDay } from './localday.js';
 import express from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -1230,7 +1231,7 @@ async function runMoneyAutopilotTick() {
   moneyTickRunning = true;
   try {
     const now = new Date();
-    const todayIso = now.toISOString().slice(0, 10);
+    const todayIso = localDay(now);
     const renewals = scanUpcomingRenewals(loadRecords());
     const stale = checkStaleInventory();
     for (const a of [...renewals, ...stale].slice(0, 3)) {

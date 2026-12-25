@@ -45,19 +45,25 @@ const iso = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStar
 // from there). The model passes dates as the user wrote them: it once turned "March 3" into Nov 3.
 // A day that doesn't exist (February 30) is no date: it was saved, and its reminder never came (2026-12-24). A February 29
 // without a year is the next one there is.
-export function normalizeDate(v) {
-  const d = readDate(v), real = (x) => { const t = new Date(`${x}T12:00:00Z`); return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === x; };
+export function normalizeDate(v, now = new Date()) {
+  const d = readDate(v, now), real = (x) => { const t = new Date(`${x}T12:00:00Z`); return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === x; };
   if (!d || real(d)) return d;
   if (d.endsWith('-02-29') && !/\d{4}|\/\d+\//.test(String(v))) { let y = Number(d.slice(0, 4)); while (!real(`${y}-02-29`)) y++; return `${y}-02-29`; }
   return null;
 }
-function readDate(v) {
+function readDate(v, now) {
   const s = String(v || '').trim().toLowerCase().replace(/(\d)(st|nd|rd|th)\b/g, '$1').replace(/,/g, ' ').replace(/\s+/g, ' ');
   if (!s) return '';
-  const now = new Date();
   const y0 = now.getFullYear();
   const todayIso = iso(y0, now.getMonth() + 1, now.getDate());
-  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  const on = (n, months = 0) => { const d = new Date(y0, now.getMonth() + months, 1), dom = Math.min(now.getDate(), new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()), x = new Date(d.getFullYear(), d.getMonth(), dom + n); return iso(x.getFullYear(), x.getMonth() + 1, x.getDate()); };
+  if (/^(?:due )?(?:today|tonight)$/.test(s)) return todayIso;
+  if (/^(?:due )?tomorrow$/.test(s)) return on(1);
+  let m = s.match(/^(?:due )?in (a|one|two|three|four|\d{1,3}) (day|week|month)s?$/);
+  if (m) { const n = Number(m[1]) || { a: 1, one: 1, two: 2, three: 3, four: 4 }[m[1]]; return m[2] === 'month' ? on(0, n) : on(n * (m[2] === 'week' ? 7 : 1)); }
+  m = s.match(/^(?:due |on |next |this )*(sun|mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?)(?:day)?$/);
+  if (m) return on((['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].indexOf(m[1].slice(0, 3)) - now.getDay() + 7) % 7 || 7);
+  m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
   if (m) return iso(m[1], m[2], m[3]);
   m = s.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
   if (m) {

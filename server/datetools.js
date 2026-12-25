@@ -51,6 +51,9 @@ function parse(v, name) {
 }
 const show = (d) => d.toLocaleDateString('en-US', { weekday: 'short', year: 'numeric', month: 'long', day: 'numeric' });
 const daysIn = (y, m) => new Date(y, m + 1, 0).getDate();
+// Days on the calendar, not 24 hours each: over a clock change in autumn that landed a day early ("April 22, 2029 - 23 weeks" gave
+// November 11 instead of 12, one in eleven random sums; found 2026-12-24).
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + Math.round(n));
 function addMonths(d, n) {
   const y = d.getFullYear(), m = d.getMonth() + n;
   return new Date(y, m, Math.min(d.getDate(), daysIn(y, m)));
@@ -63,7 +66,7 @@ export function dateMath(a) {
     const n = Number(a.amount);
     if (!Number.isFinite(n)) throw new Error('amount must be a number (negative to go back).');
     const unit = String(a.unit || 'days').toLowerCase().replace(/s$/, '');
-    const r = unit === 'day' ? new Date(d.getTime() + n * DAY) : unit === 'week' ? new Date(d.getTime() + n * 7 * DAY)
+    const r = unit === 'day' ? addDays(d, n) : unit === 'week' ? addDays(d, n * 7)
       : unit === 'month' ? addMonths(d, n) : unit === 'year' ? addMonths(d, 12 * n) : null;
     if (!r) throw new Error('unit must be days, weeks, months or years.');
     return `${show(d)} ${n >= 0 ? '+' : '-'} ${Math.abs(n)} ${unit}${Math.abs(n) === 1 ? '' : 's'} = ${show(r)}`;
@@ -110,7 +113,7 @@ export function dateMath(a) {
     } else if (a.weekday) {
       const wd = WEEKDAYS.findIndex((w) => w.startsWith(String(a.weekday).toLowerCase().slice(0, 3)));
       if (wd < 0) throw new Error('weekday must be a day name, e.g. Friday.');
-      for (let d = new Date(after.getTime() + DAY); out.length < count; d = new Date(d.getTime() + DAY)) {
+      for (let d = addDays(after, 1); out.length < count; d = addDays(d, 1)) {
         if (until && d > until) break;
         if (d.getDay() === wd) out.push(d);
       }

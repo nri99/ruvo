@@ -1,6 +1,7 @@
 // Unified Passive Savings & Active Income engine (data/money-ops.json). Zero-GPU background
 // checks track post-purchase price drops, bill-creep renewals, weekly grocery/gas staples,
 // resale flip inventory + drafts, early-bird job leads, and a realized Savings/Profit ROI ledger.
+import { localDay } from './localday.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { writeFileAtomic } from './savefile.js';
@@ -413,7 +414,7 @@ export function detectBillCreep(prevRecord, nextRecord) {
 
 // Flags upcoming renewals/subscriptions 4..14 days out (before emailwatch's 3-day window).
 export function scanUpcomingRenewals(records = [], { now = Date.now, minDays = 4, maxDays = 14 } = {}) {
-  const todayIso = new Date(now()).toISOString().slice(0, 10);
+  const todayIso = localDay(now());
   const todayMs = Date.parse(`${todayIso}T12:00:00Z`);
   const queued = [];
   for (const r of records) {
@@ -469,7 +470,7 @@ export async function runWeeklyStaplesDigest(browser, config = loadMoneyOps().co
   } catch { /* gas optional when GasBuddy unavailable */ }
 
   const summary = [...parts, ...(gasLine ? [`- Gas near ${zip}: ${gasLine.replace(/^1\.\s*/, '').slice(0, 140)}`] : [])].join('\n');
-  const todayIso = new Date((deps.now || Date.now)()).toISOString().slice(0, 10);
+  const todayIso = localDay((deps.now || Date.now)());
   updateMoneyConfig({ weeklyStaples: { lastRun: todayIso } });
   const { action } = addMoneyAction({
     dedupeKey: `staples:${zip}:${todayIso}`,
@@ -608,7 +609,7 @@ export async function runEarlyBirdJobScout(config = loadMoneyOps().config, deps 
     });
     if (created) queued.push(action);
   }
-  const todayIso = new Date((deps.now || Date.now)()).toISOString().slice(0, 10);
+  const todayIso = localDay((deps.now || Date.now)());
   updateMoneyConfig({ dailyJobScout: { lastRun: todayIso, seenUrls: [...new Set(nextSeen)].slice(-300) } });
   return { found: hits.length, added: queued.length, items: queued };
 }

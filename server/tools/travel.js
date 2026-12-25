@@ -2,6 +2,7 @@
 // Moved unchanged from tools.js's createToolList (2026-11-20, one area per file); ctx carries the helpers and imports
 // these tools share (built in tools.js). Keep each tool's text as it is: its name, description and inputs are what
 // the model sees (scripts/tool-list-test.mjs).
+import { dayAfter } from '../localday.js';
 import os from 'node:os';
 
 import { targetNote } from '../watches.js';
@@ -381,7 +382,7 @@ export default function travelTools(ctx) {
           buy_tax_percent: buyTaxPercent, buy_shipping: buyShipping, sell_shipping: sellShipping,
           ...search
         } = args;
-        const expiresAt = Number(expiresDays) > 0 ? new Date(Date.now() + Number(expiresDays) * 86400000).toISOString().slice(0, 10) : '';
+        const expiresAt = Number(expiresDays) > 0 ? dayAfter(Date.now(), Number(expiresDays)) : '';
         const kind = String(search.kind || '').toLowerCase();
         const flip = Number(resalePrice) > 0 // a filler 0 or "" means no flip target, not a $0 resale
           ? { sell_price: resalePrice, min_profit: minProfit, platform, fee_percent: feePercent, fixed_fee: fixedFee, buy_tax_percent: buyTaxPercent, buy_shipping: buyShipping, sell_shipping: sellShipping }

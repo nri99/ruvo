@@ -7,6 +7,7 @@
 // Chrome without a window 17 (USAA, State Farm, Turo, eBay, Best Buy opened), and Chrome with a window
 // opened Expedia and JustAnswer as well. So agents start windowless, and an agent whose page hits a
 // bot wall switches to a Chrome window placed off-screen and tries again.
+import { decodeW1252 } from './savefile.js';
 import { execFile } from 'node:child_process';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
@@ -2271,7 +2272,8 @@ export function decodeHttpBuffer(buf, contentType = '') {
       || 'utf-8';
   }
   const norm = charset.trim().toLowerCase().replace(/^iso[-_]?8859[-_]?1$|^latin[-_]?1$/i, 'windows-1252');
-  try { return new TextDecoder(norm, { fatal: false }).decode(u8); } catch { return new TextDecoder('utf-8', { fatal: false }).decode(u8); }
+  // Every label for it (cp1252, us-ascii, x-cp1252): Node's own decoder loses the euro sign and curly quotes (savefile.js).
+  try { const d = new TextDecoder(norm, { fatal: false }); return d.encoding === 'windows-1252' ? decodeW1252(u8) : d.decode(u8); } catch { return new TextDecoder('utf-8', { fatal: false }).decode(u8); }
 }
 
 // Parses HTTP Retry-After header (seconds or HTTP date) into milliseconds, capped at maxMs.

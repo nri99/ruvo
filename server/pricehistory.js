@@ -2,6 +2,7 @@
 // the cheapest price for its exact search (one entry per day, the lowest), and its answer says how
 // today compares with earlier checks and with other dates on the same route. This computer only
 // (data/price-history.json); it grows with each user's own searches.
+import { localDay } from './localday.js';
 import fs from 'node:fs';
 import { writeFileAtomic } from './savefile.js';
 import path from 'node:path';
@@ -11,7 +12,7 @@ const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data
 // Tests set AGENT_STUDIO_DATA to a scratch folder, never the user's price history.
 const file = () => path.join(process.env.AGENT_STUDIO_DATA || DATA, 'price-history.json');
 const money = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => localDay();
 const DATES = /\s\d{4}-\d\d-\d\d(\.\.\d{4}-\d\d-\d\d)?/;
 
 function load() { try { return JSON.parse(fs.readFileSync(file(), 'utf8')); } catch { return {}; } }

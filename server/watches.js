@@ -2,6 +2,7 @@
 // re-runs that search on a schedule, without the model (seconds, no GPU), and alerts the user through
 // the agent when the cheapest price drops or a resale/flip profit target is met. Travel watches end once
 // the travel date has passed. Stored in data/watches.json (or AGENT_STUDIO_DATA/watches.json in tests).
+import { localDay } from './localday.js';
 import fs from 'node:fs';
 import { writeFileAtomic } from './savefile.js';
 import path from 'node:path';
@@ -113,7 +114,7 @@ export async function checkDue(browser, alert, deps = {}) {
         ? searchListings(b, args)
         : runDealSearch(b, kind, args)
   ));
-  const today = new Date(now()).toISOString().slice(0, 10);
+  const today = localDay(now());
   let list = loadWatches();
   const expired = list.filter((w) => (tripStart(w) && tripStart(w) < today) || (w.expiresAt && w.expiresAt < today));
   if (expired.length) {

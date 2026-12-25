@@ -1,5 +1,6 @@
 // Reading and creating office documents. Small models can't parse .docx/.xlsx/.pdf through the
 // shell reliably, so these tools hand them plain text in and take simple structures out.
+import { decodeText, readTextFile } from './savefile.js';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
@@ -366,7 +367,7 @@ export async function readDocument(file, { sheet, offset, exportTables, find, ma
     text=formatted.text;coverage=formatted.text.split('\n').slice(0,2).join('\n');
   } else if (ext === '.vtt'||ext === '.srt') {
     const stat=await fs.stat(file);if(stat.size>10*1024**2)throw new Error('Caption file exceeds the 10 MiB read limit.');
-    const parsed=captionFile(await fs.readFile(file,'utf8'),{format:ext.slice(1)});text=parsed.text;coverage=parsed.coverage;
+    const parsed=captionFile((await readTextFile(file)).text,{format:ext.slice(1)});text=parsed.text;coverage=parsed.coverage;
     status['INVALID CUES']=Number(parsed.coverage.match(/(\d+) invalid cue/)?.[1]||0);status['UNTIMED GAPS']=parsed.gaps.length;status['PARSE LIMITED']=/cue limit reached/.test(parsed.coverage)?1:0;
   } else if (ext === '.docx') {
     const html = (await mammoth.convertToHtml({ path: file })).value;
@@ -401,7 +402,7 @@ export async function readDocument(file, { sheet, offset, exportTables, find, ma
     const { text: t } = await pdfText(await fs.readFile(await convertWithLibreOffice(file, 'pdf')));
     text = t;
   } else {
-    text = await fs.readFile(file, 'utf8');
+    ({ text } = await readTextFile(file));
   }
   const display=coverage?(find?'PARTIAL display: matching excerpts only.':(Math.max(0,Number(offset)||0)+6000<text.trim().length?'PARTIAL display: more extracted text remains; follow offset.':'Displayed the selected text range; extraction coverage above still applies.')):'';
   const full=text.trim(),rendered=find?documentMatches(full,find,{offset,maxMatches}):page(full, offset);
@@ -441,13 +442,19 @@ export async function wholeText(file, { signal, maxOcrPages = 60 } = {}) {
     }
     return { text: texts.map((t, i) => `--- Page ${i + 1} ---\n${t.trim()}`).join('\n\n'), unread: texts.flatMap((t, i) => (t.trim() ? [] : [i + 1])) };
   }
-  if (['.html', '.htm'].includes(ext)) return { text: decode((await fs.readFile(file, 'utf8')).replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<(br|\/p|\/div|\/tr|\/li|\/h\d)[^>]*>/gi, '\n')), unread: [] };
-  const raw = await fs.readFile(file);
-  if (raw.subarray(0, 4000).includes(0) && !(raw[0] === 0xff && raw[1] === 0xfe)) throw new Error('not a text or document file');
-  return { text: raw[0] === 0xff && raw[1] === 0xfe ? raw.toString('utf16le').slice(1) : raw.toString('utf8').replace(/^\ufeff/, ''), unread: [] };
+  if (['.html', '.htm'].includes(ext)) return { text: decode((await readTextFile(file)).text.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<(br|\/p|\/div|\/tr|\/li|\/h\d)[^>]*>/gi, '\n')), unread: [] };
+  const raw = await fs.readFile(file), { text, encoding } = decodeText(raw);
+  if (raw.subarray(0, 4000).includes(0) && !encoding.startsWith('utf16')) throw new Error('not a text or document file');
+  return { text, unread: [] };
 }
 
 /** All rows of an Excel sheet (the first one unless named) as arrays of text. */
+/** The names of a workbook's sheets that have something in them. */
+export async function sheetNames(file) {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.readFile(file);
+  return wb.worksheets.filter((s) => s.actualRowCount).map((s) => s.name);
+}
 export async function sheetRows(file, sheetName) {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.readFile(file);

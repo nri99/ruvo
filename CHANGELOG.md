@@ -4,6 +4,19 @@ Versions follow `MAJOR.MINOR.PATCH`: a new minor version for new abilities, a pa
 release is tagged in git (`git tag -l`); the running version shows at the bottom of the sidebar.
 
 ## Unreleased
+- **Bug hunt.** Tools were run against files, statements and phrases as people really have them, and against a second, independent
+  calculation. Fixed, each with a test that fails on the old code:
+  - **Bank statements:** 10 of 20 common export formats were refused or read with the wrong sign. American Express and Discover
+    purchases counted as income; German and UK exports, PayPal and files without headings weren't recognized. A file imported
+    before with the wrong sign is put right when it is imported again.
+  - **Dates:** adding days or weeks across the autumn clock change landed a day early (1 in 11 random sums).
+  - **Reminders:** 28 of 59 everyday phrases were misunderstood, most without a word: "every other Friday" ran every Friday, "the last
+    day of the month" on the 1st, "the first Monday of the month" every Monday. A yearly reminder on February 29 was deleted.
+  - **Editing old Windows text files** (Windows-1252) replaced every umlaut and euro sign for good. Files are now read and written in
+    the encoding they have; older web pages keep their euro signs too.
+  - **"Today" was London's today** for price watches (stopped an evening early) and the weekly shopping list (ran twice).
+  - **`for_each`:** a table it saved in the same folder counted as an item the next time; results were lost when the table was open in
+    Excel; sheets without headings lost their first row; other sheets of a workbook were left out without a word.
 - **Many files, rows or pages in one step (`for_each`):** "add up my 40 receipts by category", "sort these reviews by complaint", "list
   every fee in this long agreement". A small model forgets the first file by the tenth; now each item is read on its own in a
   short call with fixed fields, every amount, date and name is checked against that item (one that isn't there is asked again, then

@@ -30,7 +30,7 @@ fails when a server file is missing from this page, so keep it current.
 `modeltext.js` (cleaning model output), `tools.js` (tool registry and guards), `tools/*.js` (tool definitions by
 area: `browser`, `commands`, `control`, `desktop`, `everyday`, `files`, `jobs`, `personal`, `travel`, `web`),
 `toolpicker.js`, `argaliases.js` (near-miss argument names), `roles.js`, `environment.js`, `codehash.js`,
-`resume.js` (restarting interrupted tasks), `startupcheck.js`, `log.js`, `trace.js`, `timesplit.js`, `savefile.js`
+`resume.js` (restarting interrupted tasks), `startupcheck.js`, `log.js`, `trace.js`, `timesplit.js`, `savefile.js`, `localday.js` (today where the user is, not in London)
 (replacing a data file when another program briefly has it open; changing settings.json without wiping it).
 
 **Models:** `llm.js` (engine-neutral), `llamacpp.js`, `ollama.js`, `gguf.js`, `gpumem.js`, `gaming.js`,
@@ -73,6 +73,7 @@ area: `browser`, `commands`, `control`, `desktop`, `everyday`, `files`, `jobs`, 
 | `settings.json` | Settings UI | `AGENT_STUDIO_SETTINGS_FILE` overrides it in tests |
 | `logs/events.jsonl` | `log.js` | warnings and errors; tests write to a scratch log |
 | `for-each/` | `foreach.js` | what an unfinished for_each run has read so far; deleted when it is done |
+| `for-each-tables.json` | `tools/files.js` | where for_each saved its tables, so that a later run doesn't read them as items |
 | `traces/` | `trace.js` | one file per task: steps, tools, tokens |
 | `ask-runs/` | `scripts/ask.mjs` | tasks given from the command line |
 | `lessons.json`, `facts.json`, `improvements.json`, `playbooks/` | learning modules | what agents learned |

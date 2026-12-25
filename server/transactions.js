@@ -2,6 +2,7 @@
 // agent downloads while the user is signed in. Banks end sessions within minutes, so spending,
 // subscription and budget questions are answered from this local history instead of a new sign-in
 // each time. Stored in data/transactions.json on this PC; balances are not imported.
+import { decodeText } from './savefile.js';
 import fs from 'node:fs';
 import { writeFileAtomic } from './savefile.js';
 import path from 'node:path';
@@ -44,14 +45,24 @@ export function parseCsv(text, delimiter = ',') {
   return rows;
 }
 
-const toNumber = (s) => {
+/** The separator of a CSV: the one that splits most of its first lines alike. */
+export function delimiterOf(text) {
+  const lines = String(text).split(/\r?\n/).filter((l) => l.trim()).slice(0, 20).map((l) => l.replace(/"(?:[^"]|"")*"/g, 'x'));
+  const score = (d) => { const n = lines.map((l) => l.split(d).length), most = n.toSorted((x, y) => n.filter((v) => v === y).length - n.filter((v) => v === x).length || y - x)[0] || 1; return most > 1 ? n.filter((v) => v === most).length * 100 + most : 0; };
+  return [',', ';', '\t', '|'].map((d) => [score(d), d]).sort((x, y) => y[0] - x[0])[0][1];
+}
+// "-12.50", "($12.50)", "12.50-", "12.50 DR", and with comma: "-1.234,56" (Germany and most of Europe).
+const toNumber = (s, comma = false) => {
   let t = String(s ?? '').trim();
   if (!t) return null;
-  const neg = /^\(.*\)$/.test(t) || /^-/.test(t.replace(/^[$£€]/, ''));
-  t = t.replace(/[()$£€,\s]/g, '').replace(/^-/, '');
-  const n = Number(t);
+  const neg = /^\(.*\)$/.test(t) || /^[-−]/.test(t.replace(/^[$£€]\s*/, '')) || /[-−]$|\bDR$/i.test(t);
+  t = t.replace(/\s*\b(?:[CD]R|USD|EUR|GBP)\b\s*/gi, '').replace(/[()$£€\s\u00a0'+−-]/g, '');
+  t = comma ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '');
+  const n = t ? Number(t) : NaN;
   return Number.isFinite(n) ? (neg ? -n : n) : null;
 };
+// Whether a column writes cents behind a comma: some value does, and none has them behind a point.
+const commaCents = (values) => values.some((v) => /\d,\d{1,2}\s*\D{0,4}$/.test(String(v ?? ''))) && !values.some((v) => /\.\d{2}\s*\D{0,4}$/.test(String(v ?? '')));
 
 // dayFirst: the file writes dates day/month (UK, Europe, most of the world). Read as month/day, a UK
 // statement's 03/04/2026 (3 April) became March 4 and April's spending came out wrong.
@@ -64,6 +75,8 @@ function toDate(s, dayFirst = false) {
     const [month, day] = dayFirst ? [m[2], m[1]] : [m[1], m[2]];
     return `${m[3].length === 2 ? `20${m[3]}` : m[3]}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
   }
+  m = t.match(/^(\d{1,2})[ .-]+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[ .-]+(\d{4}|\d{2})\b/i); // 05 Jan 2026 (UK)
+  if (m) return `${m[3].length === 2 ? `20${m[3]}` : m[3]}-${String(['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(m[2].toLowerCase()) + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
   // Bank websites write "Oct 21, 2026" or just "Oct 21" (this year, or last year for a later month).
   m = t.match(/^(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?/i);
   if (m) {
@@ -98,6 +111,7 @@ function dayFirstDates(dates, text) {
   const pairs = dates.map((d) => String(d || '').trim().match(/^(\d{1,2})[/.-](\d{1,2})[/.-]\d{2,4}/)).filter(Boolean);
   if (pairs.some((p) => Number(p[1]) > 12)) return true;
   if (pairs.some((p) => Number(p[2]) > 12)) return false;
+  if (pairs.length && dates.every((d) => !/^\s*\d{1,2}[/-]/.test(String(d || '')))) return true; // 05.01.2026: only written day first
   return /£|€|\bGBP\b|\bEUR\b/.test(text.slice(0, 3000));
 }
 function currencyOf(text) {
@@ -105,37 +119,75 @@ function currencyOf(text) {
   return /£|\bGBP\b/.test(head) ? '£' : /€|\bEUR\b/.test(head) ? '€' : '$';
 }
 
+// The words banks use. Ten of twenty common export formats were refused or read with the wrong sign (found 2026-12-24): German and
+// UK headings, PayPal, files without headings, "debit" said in a column of its own, purchases written as positive amounts.
+const DATE_HEAD = /date|datum|buchungstag|valuta/i, OUT_HEAD = /debit|withdraw|paid out|money out|\bsoll\b/i, IN_HEAD = /credit|deposit|paid in|money in|\bhaben\b/i, AMOUNT_HEAD = /amount|betrag|umsatz|^net$|^gross$/i;
+const SAYS_SIDE = /^(?:debit|credit|dr|cr|d|c|withdrawal|deposit|purchase|payment|soll|haben|s|h)$/i, SIDE_OUT = /^(?:debit|dr|d|withdrawal|purchase|soll|s)$/i;
+const THANKS = /payment.{0,12}thank|thank you|autopay|auto ?pay|payment received|online payment|directpay/i, MONEY_IN = /payroll|salary|direct dep|dir dep|paycheck|deposit|interest (?:paid|earned)|\bach credit|pay ?out|proceeds|earnings|refund|cash ?back|\breturn\b/i;
+
 // Finds the date, description, amount (or debit/credit) and category columns by their headers.
 function fromCsv(text) {
-  const rows = parseCsv(text);
-  const headerAt = rows.findIndex((r) => r.some((c) => /date/i.test(c)) && r.some((c) => /amount|debit|credit|withdrawal|deposit/i.test(c)));
-  if (headerAt < 0) throw new Error('No header row with a date and an amount column was found.');
-  const head = rows[headerAt].map((c) => c.trim().toLowerCase());
+  let rows = parseCsv(text, delimiterOf(text));
+  let headerAt = rows.findIndex((r) => r.some((c) => DATE_HEAD.test(c)) && r.some((c) => AMOUNT_HEAD.test(c.trim()) || OUT_HEAD.test(c) || IN_HEAD.test(c)));
+  if (headerAt < 0) {
+    const made = withoutHeadings(rows);
+    if (!made) throw new Error('No header row with a date and an amount column was found.');
+    rows = made; headerAt = 0;
+  }
+  const head = rows[headerAt].map((c) => c.trim().toLowerCase()), body = rows.slice(headerAt + 1);
   const col = (...res) => { for (const re of res) { const i = head.findIndex((h) => re.test(h)); if (i >= 0) return i; } return -1; };
-  const iDate = col(/^(transaction |trans\.? )?date$/, /posted|post date/, /date/);
-  const iDesc = col(/^description$/, /payee|merchant|name/, /description|memo|details/);
-  const iAmt = col(/^amount$/, /amount/);
-  const iDebit = col(/debit|withdrawal/);
-  const iCredit = col(/credit|deposit/);
+  const one = (re, not) => head.findIndex((h) => re.test(h) && !not.test(h)); // "Debit" is one side, "Debit/Credit" names both
+  const iDate = col(/^(transaction |trans\.? )?date$/, /^buchungstag$/, /posted|post date/, DATE_HEAD);
+  const iDesc = col(/^description$/, /payee|merchant|name|beg.{1,2}nstigter|auftraggeber|empf.{1,2}nger/, /description|memo|details|verwendungszweck|buchungstext|narrative|reference/);
+  const iDebit = one(OUT_HEAD, IN_HEAD), iCredit = one(IN_HEAD, OUT_HEAD);
+  const plainAmount = (h) => AMOUNT_HEAD.test(h) && !OUT_HEAD.test(h) && !IN_HEAD.test(h) && !/balance|saldo|fee/.test(h);
+  const iAmt = [/^amount$/, /^betrag$/, /^net$/, /amount/, AMOUNT_HEAD].map((re) => head.findIndex((h) => re.test(h) && plainAmount(h))).find((i) => i >= 0) ?? -1;
   const iCat = col(/categor/);
   const iStatus = col(/^status$/);
+  // "Debit" or "CR" beside an amount without a sign.
+  const iSide = head.findIndex((h, i) => i !== iAmt && i !== iDebit && i !== iCredit && /type|dr ?\/ ?cr|cr ?\/ ?dr|debit.*credit|credit.*debit|indicator|soll/.test(h) && body.filter((r) => String(r[i] || '').trim()).every((r) => SAYS_SIDE.test(String(r[i]).trim())) && body.some((r) => String(r[i] || '').trim()));
+  const comma = commaCents(body.flatMap((r) => [r[iAmt], r[iDebit], r[iCredit]])), number = (v) => toNumber(v, comma);
+  const unsigned = iAmt >= 0 && !body.some((r) => (number(r[iAmt]) ?? 0) < 0);
   const out = [];
-  const dayFirst = dayFirstDates(rows.slice(headerAt + 1).map((r) => r[iDate]), text);
+  const dayFirst = dayFirstDates(body.map((r) => r[iDate]), text);
   const currency = currencyOf(text);
-  for (const r of rows.slice(headerAt + 1)) {
+  for (const r of body) {
     const date = toDate(r[iDate], dayFirst);
     if (!date) continue;
     if (iStatus >= 0 && /pending/i.test(r[iStatus] || '')) continue; // pending charges change; take them when posted
-    let amount = iAmt >= 0 ? toNumber(r[iAmt]) : null;
+    let amount = iAmt >= 0 ? number(r[iAmt]) : null;
+    if (amount !== null && iSide >= 0 && unsigned && SIDE_OUT.test(String(r[iSide] || '').trim())) amount = -amount;
     if (amount === null && (iDebit >= 0 || iCredit >= 0)) {
-      const debit = toNumber(r[iDebit]);
-      const credit = toNumber(r[iCredit]);
+      const debit = number(r[iDebit]);
+      const credit = number(r[iCredit]);
       amount = credit ? Math.abs(credit) : debit ? -Math.abs(debit) : null;
     }
     if (amount === null) continue;
     out.push({ date, description: String(r[iDesc] ?? '').replace(/\s+/g, ' ').trim(), amount, category: iCat >= 0 ? String(r[iCat] || '').trim() : '', ...(currency !== '$' ? { currency } : {}) });
   }
-  return out;
+  if (iAmt < 0 || iSide >= 0 || !spendingIsPositive(out)) return out;
+  return Object.assign(out.map((t) => ({ ...t, amount: t.amount === 0 ? 0 : -t.amount })), { turned: true });
+}
+
+// American Express, Discover and other cards write a purchase as 12.50 and the payment as -42.50: every purchase counted as income.
+// Told by what stands beside the amounts: shops with positive ones, the card's payment with a negative one, no pay coming in.
+function spendingIsPositive(list) {
+  const shop = (t) => SPENT_ON.has(categorize({ ...t, amount: -1 })) && !THANKS.test(t.description), bought = list.filter(shop), plus = bought.filter((t) => t.amount > 0).length, minus = bought.filter((t) => t.amount < 0).length;
+  const paid = list.filter((t) => THANKS.test(t.description) || isCardPayment(t)), paidMinus = paid.filter((t) => t.amount < 0).length, paidPlus = paid.length - paidMinus;
+  if (list.some((t) => t.amount > 0 && MONEY_IN.test(t.description))) return false;
+  // "Payment thank you" stands only on the card's own statement; "Amex autopay" also on the bank account that pays it.
+  const own = list.some((t) => t.amount < 0 && /thank you|payment.{0,12}thank|payment received/i.test(t.description));
+  return (paidMinus > 0 && !paidPlus && plus > minus && (own || plus >= 3)) || (!paid.length && plus >= 3 && plus > minus * 3 && !list.some((t) => t.amount < 0 && !shop(t)));
+}
+
+// Wells Fargo exports have no headings at all. The columns are told by what is in them, in every row; the first amount counts (a
+// second one is the running balance). null when it isn't clear.
+function withoutHeadings(rows) {
+  const full = rows.filter((r) => r.length > 2), width = Math.max(0, ...full.map((r) => r.length)), all = (i, test) => full.length > 1 && full.every((r) => test(String(r[i] ?? '').trim()));
+  const cols = Array.from({ length: width }, (_, i) => i), date = cols.find((i) => all(i, (c) => /^\d/.test(c) && toDate(c))), amount = cols.find((i) => i !== date && all(i, (c) => /^[-($£€]*\s*\d[\d.,]*[.,]\d\d\)?-?$/.test(c)));
+  if (date === undefined || amount === undefined) return null;
+  const words = (i) => full.reduce((n, r) => n + (String(r[i] ?? '').match(/[a-z]{2,}/gi) || []).length, 0), text = cols.filter((i) => i !== date && i !== amount).sort((a, b) => words(b) - words(a))[0];
+  return [cols.map((i) => (i === date ? 'Date' : i === amount ? 'Amount' : i === text ? 'Description' : `Column ${i + 1}`)), ...full];
 }
 
 function fromOfx(text) {
@@ -228,7 +280,7 @@ const STATE_CODES = new Set('al ak az ar ca co ct de dc fl ga hi id il in ia ks 
 
 // Imports one statement file. `account` is a label like "USAA joint checking" (no numbers).
 export function importFile(file, account = '') {
-  const text = fs.readFileSync(file, 'utf8');
+  const { text } = decodeText(fs.readFileSync(file)); // bank exports come in Windows-1252 and UTF-16 too
   const parsed = /<OFX>|OFXHEADER/i.test(text.slice(0, 2000)) ? fromOfx(text) : fromCsv(text);
   if (!parsed.length) throw new Error(`${path.basename(file)}: no transactions found.`);
   const label = String(account || '').replace(/\d{4,}/g, '').replace(/\s+/g, ' ').trim().slice(0, 60) || path.basename(file).replace(/\.\w+$/, '');
@@ -237,23 +289,27 @@ export function importFile(file, account = '') {
   // Same date, amount and description twice in one file (two coffees) are both kept: the count is
   // part of the id.
   const counts = new Map();
-  let added = 0;
+  let added = 0, corrected = 0;
+  const idOf = (base, n) => crypto.createHash('sha1').update(`${base}|${n}`).digest('hex').slice(0, 16);
   for (const t of parsed) {
     // The id leaves out the account label: the same statement imported again under another name
     // (an agent once imported a folder twice, as "checking" and as "card") isn't counted twice.
     const base = t.fitid ? `fitid|${t.fitid}|${t.date}` : `${t.date}|${t.amount.toFixed(2)}|${t.description.toLowerCase()}`;
     const n = (counts.get(base) || 0) + 1;
     counts.set(base, n);
-    const id = crypto.createHash('sha1').update(`${base}|${n}`).digest('hex').slice(0, 16);
+    const id = idOf(base, n);
     if (seen.has(id)) continue;
     seen.add(id);
+    // Saved before with the sign turned around (a card's purchases counted as income): the same line of the same file, put right.
+    const turned = t.fitid ? null : all.find((x) => x.id === idOf(`${t.date}|${(-t.amount).toFixed(2)}|${t.description.toLowerCase()}`, n) && !parsed.some((p) => p.date === t.date && p.amount === -t.amount && p.description === t.description));
+    if (turned && t.amount) { Object.assign(turned, { id, amount: Math.round(t.amount * 100) / 100, category: categorize(t) }); corrected++; continue; }
     all.push({ id, date: t.date, description: t.description.slice(0, 120), amount: Math.round(t.amount * 100) / 100, category: categorize(t), account: label, ...(t.currency ? { currency: t.currency } : {}) });
     added++;
   }
   all.sort((a, b) => a.date.localeCompare(b.date));
   saveTransactions(all);
   const dates = parsed.map((t) => t.date).sort();
-  return { file: path.basename(file), account: label, found: parsed.length, added, from: dates[0], to: dates.at(-1) };
+  return { file: path.basename(file), account: label, found: parsed.length, added, ...(corrected ? { corrected } : {}), ...(parsed.turned ? { turned: true } : {}), from: dates[0], to: dates.at(-1) };
 }
 
 // Transactions from a linked bank (finance.js, Plaid): { id (the bank's), date, description, amount (spending negative) }.
@@ -280,7 +336,7 @@ export function addTransactions(list, account = '') {
 // A statement file read and categorized without saving it, for "analyze this file" questions (and
 // test runs, which must not touch the user's history).
 export function readStatement(file) {
-  const text = fs.readFileSync(file, 'utf8');
+  const { text } = decodeText(fs.readFileSync(file)); // bank exports come in Windows-1252 and UTF-16 too
   const parsed = /<OFX>|OFXHEADER/i.test(text.slice(0, 2000)) ? fromOfx(text) : fromCsv(text);
   if (!parsed.length) throw new Error(`${path.basename(file)}: no transactions found.`);
   const account = path.basename(file).replace(/\.\w+$/, '');

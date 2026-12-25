@@ -2,6 +2,8 @@
 // Moved unchanged from tools.js's createToolList (2026-11-20, one area per file); ctx carries the helpers and imports
 // these tools share (built in tools.js). Keep each tool's text as it is: its name, description and inputs are what
 // the model sees (scripts/tool-list-test.mjs).
+import { closeSync, openSync, readSync } from 'node:fs';
+import { decodeText, encodeText, readTextFile } from '../savefile.js';
 import { autoVerifyEdit, checkEditPrecondition, checkLocalImports, exportChangeImpact, postEditQualityWarnings, recordFileRead, shouldNudgePlanBeforeEdit, suggestRelatedTests } from '../coderintel.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,6 +19,12 @@ export function namedInWorkspace(query, workspace) {
     if (workspace && fs.existsSync(file) && fs.statSync(file).isFile()) return `${path.basename(name)} is in your workspace: ${file}\nRead that one (read_file, or read_document for Word, Excel and PDF). The user's other documents were not searched.`;
   }
   return '';
+}
+
+// The first line of a file, without reading the rest.
+function firstLine(file) {
+  let fd;
+  try { fd = openSync(file, 'r'); const b = Buffer.alloc(4096); return decodeText(b.subarray(0, readSync(fd, b, 0, 4096, 0))).text.split(/\r?\n/, 1)[0]; } catch { return ''; /* unreadable: then it is no table of ours */ } finally { if (fd !== undefined) closeSync(fd); }
 }
 
 export default function filesTools(ctx) {
@@ -71,7 +79,7 @@ export default function filesTools(ctx) {
         if (/\.(docx|xlsx|xls|pdf|pptx|png|jpe?g|bmp|tiff?|gif|webp|heic|heif|avif|vtt|srt)$/i.test(abs)) return ownTable(await readDocument(abs, {signal:ctx.signal}), abs);
         if (await isBinary(abs)) return `${abs} is a binary file.`;
         const st = await fs.stat(abs).catch(() => null); // optional mtime for read tracking
-        const contents = await fs.readFile(abs, 'utf8');
+        const contents = (await readTextFile(abs)).text;
         const recalled = recalledFile(contents, abs);
         if (recalled.startsWith('Content withheld:')) return recalled;
         if (agent.fileReadState instanceof Map) recordFileRead(agent.fileReadState, abs, st?.mtimeMs || 0, contents);
@@ -140,7 +148,7 @@ export default function filesTools(ctx) {
         }
         if (/\.(pptx|pdf|xls|doc)$/i.test(abs)) throw new Error(`write_file writes plain text, which isn't a valid ${path.extname(abs)} file. Make a .docx or .xlsx with create_document, or write the file with run_python (python-pptx, reportlab).`);
         const statBefore = await fs.stat(abs).catch(() => null); // optional mtime for stale check
-        const before = await fs.readFile(abs, 'utf8').catch(() => null);
+        const before = await readTextFile(abs).then((f) => f.text, () => null);
         if (agent.role === 'coder' && agent.enforceReadBeforeEdit && before !== null) {
           const pre = checkEditPrecondition(agent.fileReadState, abs, statBefore?.mtimeMs || 0, before, { enforce: true, allowNew: true });
           if (!pre.ok) throw new Error(pre.message);
@@ -171,7 +179,8 @@ export default function filesTools(ctx) {
         const abs = resolve(p);
         if (consentFileRefusal(abs)) throw new Error(consentFileRefusal(abs));
         const statBefore = await fs.stat(abs).catch(() => null); // optional mtime for stale check
-        const before = await fs.readFile(abs, 'utf8');
+        const { text: before, encoding } = await readTextFile(abs);
+        if (encoding === 'damaged') throw new Error(`${abs} mixes two text encodings (some letters are broken), so editing it could lose more of them. Make a new file with write_file instead, or tell the user.`);
         if (agent.role === 'coder' && agent.enforceReadBeforeEdit) {
           const pre = checkEditPrecondition(agent.fileReadState, abs, statBefore?.mtimeMs || 0, before, { enforce: true });
           if (!pre.ok) throw new Error(pre.message);
@@ -210,7 +219,7 @@ export default function filesTools(ctx) {
         if (crlf) after = after.replace(/\n/g, '\r\n');
         const madeUp = profileFabrication(abs, before, after);
         if (madeUp) throw new Error(madeUp);
-        await fs.writeFile(abs, after, 'utf8');
+        await fs.writeFile(abs, encodeText(after, encoding)); // in the encoding the file had
         if (agent.fileReadState instanceof Map) {
           const statAfter = await fs.stat(abs).catch(() => null); // optional mtime for read tracking
           recordFileRead(agent.fileReadState, abs, statAfter?.mtimeMs || Date.now(), after);
@@ -311,7 +320,7 @@ export default function filesTools(ctx) {
             if (++scanned > 20000 || results.length >= 100) {limited=true;break;}
             const st = await fs.stat(full).catch(() => null);
             if (!st || st.size > 1_000_000 || (await isBinary(full).catch(() => true))) {skipped++;continue;}
-            const contents = await fs.readFile(full, 'utf8');
+            const contents = (await readTextFile(full)).text;
             if (recalledFile(contents, full).startsWith('Content withheld:')) continue;
             const lines = contents.split(/\r?\n/);
             const rel = path.relative(root, full) || path.basename(full);
@@ -368,13 +377,16 @@ export default function filesTools(ctx) {
         const { listItems, parseFields, report, runForEach, settleFields, sheetOf, tableOf, toCsv } = await import('../foreach.js');
         let fields = parseFields(wanted);
         if (!fields.length) throw new Error('Give fields: the columns to fill in, e.g. "shop; date (date); total paid (money)".');
+        // The tables for_each saved before: by its own list, or by the last column every one of them has.
+        const listFile = path.join(process.env.AGENT_STUDIO_DATA || APP_DATA, 'for-each-tables.json'), saved = await fs.readFile(listFile, 'utf8').then(JSON.parse, () => []);
+        const ownTable = (f) => /\.(csv|xlsx)$/i.test(f) && (saved.includes(f) || (/\.csv$/i.test(f) && firstLine(f).endsWith(',check')));
         const inData = (abs) => { const rel = path.relative(APP_DATA, abs); return !rel.startsWith('..') && !path.isAbsolute(rel); };
         const readPage = async (url) => {
           let text = '';
           for (let i = 0, offset = 0; i < 6; i++) { const page = String(await readWeb(url, offset)), more = page.match(/\[(\d[\d,]*) more characters/); text += `${page}\n`; if (!more) break; offset += 5000; }
           return text;
         };
-        const { items, kind, columns, skipped, from } = await listItems(input, { resolve, forbidden: inData, readPage, signal: call.signal });
+        const { items, kind, columns, skipped, from, notes } = await listItems(input, { resolve, forbidden: inData, ownTable, readPage, signal: call.signal });
         if (items.length > 3000) throw new Error(`${items.length} items are too many for one call (3,000 at most). Narrow them first, e.g. filter the sheet with run_python.`);
         const settled = settleFields(fields, agent.currentRequest?.(), columns), kind0 = settled.added;
         fields = settled.fields;
@@ -397,12 +409,24 @@ export default function filesTools(ctx) {
         if (rows.length) {
           await fs.mkdir(path.dirname(file), { recursive: true });
           const existed = mine.has(file);
-          if (/\.xlsx$/i.test(file)) await createDocument(file, { sheets: [{ name: 'Results', rows: sheet.map((r) => r.map((c) => (typeof c === 'string' && c.startsWith('=') ? `'${c}` : c))) }] });
-          else await fs.writeFile(file, toCsv(sheet), 'utf8');
+          const write = async () => { if (/\.xlsx$/i.test(file)) await createDocument(file, { sheets: [{ name: 'Results', rows: sheet.map((r) => r.map((c) => (typeof c === 'string' && c.startsWith('=') ? `'${c}` : c))) }] });
+          else await fs.writeFile(file, toCsv(sheet), 'utf8'); };
+          // Open in Excel, the file can't be written; minutes of reading must not be lost for that.
+          for (let n = 2; ; n++) {
+            try { await write(); break; } catch (e) {
+              if (!['EBUSY', 'EPERM', 'EACCES'].includes(e?.code) || n > 6) { file = ''; notes.push(`The table could not be saved (${String(e?.message || e).split('\n')[0]}); the results are all below.`); break; }
+              notes.push(`${path.basename(file)} is open in another program, so the table is saved under another name.`);
+              file = wish.replace(/(\.[a-z]+)$/i, `-${n}$1`);
+            }
+          }
+          if (file) {
           mine.set(file, (await fs.stat(file)).mtimeMs);
+          await fs.mkdir(path.dirname(listFile), { recursive: true });
+          await fs.writeFile(listFile, JSON.stringify([...new Set([...saved, file])].slice(-500))).catch(() => { /* only spares a second look at the headings */ });
           agent.recordFileChange({ path: file, display: inWorkspace(file) ? path.relative(agent.workspace, file) : file, created: !existed, added: sheet.length, removed: 0, diff: `--- ${path.basename(file)}\n+++ ${path.basename(file)}\n${sheet.slice(0, 200).map((r) => `+${r.join(',')}`).join('\n').slice(0, 20000)}` });
+          }
         }
-        return `${report({ items: read, results: ran.results, fields, rows, ...ran, file: rows.length ? file : '', several: many })}${kind0 ? `\nThe column "${kind0.name}" (${kind0.choices.join(' / ')}) was added because the user asks for it.` : ''}${from.length ? `\nThe files were in ${from.join(' and ')}.` : ''}${skipped.length ? `\nNot a readable kind of file, left out: ${skipped.slice(0, 10).join(', ')}` : ''}${outsideNote(file)}`;
+        return `${report({ items: read, results: ran.results, fields, rows, ...ran, file: rows.length ? file : '', several: many })}${kind0 ? `\nThe column "${kind0.name}" (${kind0.choices.join(' / ')}) was added because the user asks for it.` : ''}${notes.length ? `\n${[...new Set(notes)].join('\n')}` : ''}${from.length ? `\nThe files were in ${from.join(' and ')}.` : ''}${skipped.length ? `\nNot a readable kind of file, left out: ${skipped.slice(0, 10).join(', ')}` : ''}${file ? outsideNote(file) : ''}`;
       },
     },
 

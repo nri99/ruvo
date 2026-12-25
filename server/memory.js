@@ -5,6 +5,7 @@
 // (word overlap with the note's title and text), plus the notes those link to with [[links]], within
 // a size budget. Agents file facts under a topic note (remember) and can search notes (recall).
 // Folder: data/settings.json "memoryDir" (Settings → Memory folder), else data/memory.
+import { localDay } from './localday.js';
 import fs from 'node:fs';
 import {rejectedAnswers,rejectedText} from './provenance.js';
 import { updateJsonFile } from './savefile.js';
@@ -244,6 +245,6 @@ export function rememberFact(fact, topic = 'Learned', { kind = '', quote = '', t
   const lines = text.trimEnd().split('\n');
   const replaced = lines.filter((l) => /^-\s/.test(l) && sameFact(l, fact));
   const kept = lines.filter((l) => !replaced.includes(l));
-  writeNote(name, `${kept.join('\n')}\n- ${fact} (${today.toISOString().slice(0, 10)}${source})\n`);
+  writeNote(name, `${kept.join('\n')}\n- ${fact} (${localDay(today)}${source})\n`);
   return `Saved to the "${name}" memory note${replaced.length ? ` (replacing ${replaced.length} older line${replaced.length > 1 ? 's' : ''} saying the same)` : ''}. ${ALWAYS_NOTES.includes(name.toLowerCase()) ? 'Agents get it in every task.' : `Agents get it when a task is about ${name.split('/').pop()}.`}`;
 }

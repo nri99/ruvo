@@ -4,6 +4,7 @@
 // link, the 9B model searched the web nine times, kept 2 places, and wrote clock times nothing gave it, which
 // the fact check sent back until time ran out, in every round (g-nola-day, 2026-11-05/06). Here every time
 // it can quote is computed and written out, and every hour and link comes from the map's own record.
+import { normalizeDate } from './records.js';
 import { overpass } from './places.js';
 import { route } from './directions.js';
 import { findPlace } from './weather.js';
@@ -19,6 +20,14 @@ const spansOf = (s) => (/off|closed/i.test(s) ? [] : [...s.matchAll(/(\d{1,2}):(
   const close = Number(x[3]) * 60 + Number(x[4]);
   return [open, close <= open ? close + 1440 : close]; // past midnight
 }));
+
+// The same hours in other spellings: "Monday-Friday 9am-5pm", "mo - fr 09:00 - 17:00", "Mo-Fr 08:00-12:00, Sa 09:00-11:00".
+const usual = (text) => String(text || '')
+  .replace(/\b(mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?s?\b/gi, (d) => d[0].toUpperCase() + d[1].toLowerCase())
+  .replace(/\b(mo|tu|we|th|fr|sa|su)\b/gi, (d) => d[0].toUpperCase() + d[1].toLowerCase())
+  .replace(/\b(\d{1,2})(?::(\d\d))?\s*([ap])\.?m\b\.?/gi, (_, h, m, ap) => `${String((Number(h) % 12) + (/p/i.test(ap) ? 12 : 0)).padStart(2, '0')}:${m || '00'}`)
+  .replace(/\s*[-–]\s*(?=\d|[A-Z][a-z])/g, '-')
+  .replace(/(\d:\d\d\+?),\s*(?=(?:Mo|Tu|We|Th|Fr|Sa|Su)\b)/g, '$1; ');
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 // Is it the nth (-1 = last) such weekday of its month?
@@ -36,7 +45,7 @@ export function holidayOn(d, us = true) {
 // "Nov Th[4] off"). undefined = it says nothing about it. A New Year's Day plan went to a museum listed "PH closed" (2026-12-24).
 export function hoursOn(text, d, holiday) {
   let found;
-  for (const rule of String(text || '').replace(/"[^"]*"/g, ' ').split(/\s*;\s*/)) {
+  for (const rule of usual(text).replace(/"[^"]*"/g, ' ').split(/\s*;\s*/)) {
     const m = rule.trim().match(/^(.*?)[\s:]*\b(off|closed|(?:\d{1,2}:\d\d-\d{1,2}:\d\d\+?,?\s*)+)$/i);
     if (!m) continue;
     const head = m[1].trim(), nth = head.match(/^([A-Z][a-z]{2}) (Mo|Tu|We|Th|Fr|Sa|Su)\[(-1|[1-5])\]$/);
@@ -66,7 +75,7 @@ export function hoursOn(text, d, holiday) {
 // Reads the common forms: "Mo-Su 09:00-17:00", "Tu-Sa 10:00-17:00; Su 12:00-17:00; Mo off",
 // "Mo-Fr 11:00-14:00,17:00-22:00", "Mo,We-Fr 9:00-18:00", "24/7", "09:00-17:00" (every day).
 export function parseHours(text) {
-  const s = String(text || '').trim();
+  const s = usual(text).trim();
   if (!s) return null;
   if (/^24\/7$/.test(s)) return DAYS.map(() => [[0, 1440]]);
   const week = DAYS.map(() => []);
@@ -203,15 +212,23 @@ export function planDay({ arrive, sights, lunches, stops = 3, day, startAt, hop 
   return { rows, end: now };
 }
 
-// "2027-01-23" or "Saturday" (the next one, today counting) -> { date: Date, day }.
+// "2027-01-23", "Saturday" (the next one, today counting), "tomorrow", "Dec 28", "this weekend" -> { date: Date, day }. What it can't read
+// is said: "tomorrow" and "December 28" were planned for today, with today's opening hours (found 2026-12-24).
 export function tripDate(when, today = new Date()) {
-  const s = String(when || '').trim();
-  const iso = s.match(/^(\d{4})-(\d\d)-(\d\d)$/);
-  if (iso) { const d = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])); return { date: d, day: d.getDay() }; }
-  const i = DAY_NAMES.findIndex((n) => n.toLowerCase().startsWith(s.toLowerCase().slice(0, 3)) && s.length >= 3);
-  const d = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  if (i >= 0) d.setDate(d.getDate() + ((i - d.getDay() + 7) % 7));
-  return { date: d, day: d.getDay() };
+  const s = String(when || '').trim().replace(/^(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?)(?:day)?,?\s+(?=[a-z]{3,9}\.? \d|\d)/i, '');
+  const d = new Date(today.getFullYear(), today.getMonth(), today.getDate()), on = (x) => ({ date: x, day: x.getDay() });
+  if (!s) return on(d);
+  const named = s.match(/^(?:on |this |next |coming )*(sun|mon|tue|wed|thu|fri|sat)[a-z]*$/i), weekend = /\bweekend\b/i.test(s);
+  if (named || weekend) {
+    const i = weekend ? 6 : DAY_NAMES.findIndex((n) => n.toLowerCase().startsWith(named[1].toLowerCase()));
+    if (weekend && d.getDay() === 0) return on(d); // Sunday is still this weekend
+    d.setDate(d.getDate() + ((i - d.getDay() + 7) % 7));
+    return on(d);
+  }
+  const iso = normalizeDate(s, today);
+  if (!iso) throw new Error(`Couldn't tell which day "${s}" is. Give it as YYYY-MM-DD, or say "Saturday", "tomorrow" or "December 28".`);
+  const [y, m, dd] = iso.split('-').map(Number);
+  return on(new Date(y, m - 1, dd));
 }
 
 const SIGHTS = (r, lat, lon) => `[out:json][timeout:20];(nwr["tourism"~"^(museum|attraction|gallery|zoo|aquarium|theme_park|viewpoint)$"]["name"](around:${r},${lat},${lon});nwr["historic"]["name"]["wikidata"](around:${r},${lat},${lon});nwr["leisure"~"^(park|garden)$"]["name"]["wikidata"](around:${r},${lat},${lon}););out center tags 300;`;

@@ -22,6 +22,10 @@ release is tagged in git (`git tag -l`); the running version shows at the bottom
   - **Price search:** parts, other sizes, brands and models no longer pass as the product ("Instant Pot" was its sealing ring, "iPhone 15"
     the Pro). On 64 titles the rules had never seen, 9 were judged wrongly instead of 19 (4 after one more fix).
   - **Email:** advertising with the word in it ("Statement necklaces", "Get groceries delivered free") is no bill and no delivery.
+  - **Day trips:** "tomorrow", "this weekend" and "December 28" were planned for today, with today's opening hours. Hours written as
+    "Monday-Friday 9am-5pm" are read now. A day that can't be understood is asked about instead of guessed.
+  - **Weekly ads:** "2 for $5" was compared with the price of one and "10 for $10" sorted as $10; "buy 5 & save $5" counted as 63% off a
+    $2.99 cheese (it is 25%); "buy 3 get 1 free" and "second one half price" showed no saving at all.
   - **"Today" was London's today** for price watches (stopped an evening early) and the weekly shopping list (ran twice).
   - **`for_each`:** a table it saved in the same folder counted as an item the next time; results were lost when the table was open in
     Excel; sheets without headings lost their first row; other sheets of a workbook were left out without a word.

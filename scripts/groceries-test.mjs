@@ -42,7 +42,10 @@ check('"1/" before a price is just the price', formatItem({ merchant_name: 'Publ
   check('ads: no sale that ended before today', !items.some((l) => expired.some((n) => n && l.includes(n) && !chicken.some((c) => c.name.trim() === n))));
   const general = (await groceryDeals({ zip: '60614' }, { adSource: src, now })).split('\n').filter((l) => /^- /.test(l));
   const pcts = general.map((l) => Number((l.match(/about (\d+)% off/) || [])[1])).filter((n) => !Number.isNaN(n));
-  check('ads: this week\'s biggest deals come most marked down first', pcts.length >= 5 && pcts.every((p, i) => !i || p <= pcts[i - 1]));
+  // Deals with a price come first, then those the ad gives none for; in each part the biggest markdown leads (buy one get one: 50).
+  const off = (l) => (/\[buy one, get one free/.test(l) ? 50 : Number((l.match(/about (\d+)% off\]/) || [])[1])), withPrice = (l) => /\$\d/.test(l.split(' — ')[1] || '');
+  const parts = [general.filter(withPrice), general.filter((l) => !withPrice(l))].map((p) => p.map(off));
+  check('ads: this week\'s biggest deals come most marked down first', pcts.length >= 5 && parts.every((p) => p.length && p.every((x, i) => !Number.isNaN(x) && (!i || x <= p[i - 1]))) && general.findIndex((l) => !withPrice(l)) === parts[0].length, JSON.stringify(parts));
   // Over 90% off is bad ad data, not a deal (a $9.99 ribeye "was $139.86", a case price): my first
   // version of this check expected it and was wrong.
   const deepest = Object.values(fx.ads).flat().filter((it) => running(it) && it.original_price > it.current_price && it.current_price > 0).map((it) => ({ it, off: (it.original_price - it.current_price) / it.original_price })).filter((x) => x.off <= 0.9).sort((a, b) => b.off - a.off)[0];
@@ -53,7 +56,8 @@ check('"1/" before a price is just the price', formatItem({ merchant_name: 'Publ
   check('ads: each food\'s half-off deals are kept (Président cheese, Hanover vegetables)', general.some((l) => /Président Pub Cheese.*buy one, get one free/.test(l)) && general.some((l) => /Hanover Frozen Vegetables.*buy one, get one free/.test(l)));
   const bogo = (await groceryDeals({ zip: '60614', query: 'bogo' }, { adSource: src, now })).split('\n').filter((l) => /^- /.test(l));
   const bogoCount = Object.values(fx.ads).flat().filter((it) => running(it) && /buy 1 get 1 free|buy one,? get one free|bogo/i.test(`${it.sale_story} ${it.pre_price_text}`)).length;
-  check('ads: asked for BOGO, buy-one-get-one deals lead', bogoCount > 0 && /buy one, get one free/.test(bogo[0] || ''));
+  // "Buy 1 get 2 free" is the better one of them and leads.
+  check('ads: asked for BOGO, buy-one-get-one deals lead', bogoCount > 0 && bogo.slice(0, 5).every((l) => /buy (?:1|one),? get (?:\d|one).{0,40}free/i.test(l)) && off(bogo[0]) >= 50, bogo[0]);
   const meats = (await groceryDeals({ zip: '60614', query: 'meats' }, { adSource: src, now })).split('\n').filter((l) => /^- /.test(l));
   check('ads: "meats" reads chicken, beef, pork and turkey ads', meats.length >= 5 && meats.some((l) => /beef|steak|ribeye/i.test(l)) && meats.some((l) => /chicken/i.test(l)));
   // Several foods in one query found nothing: "meat eggs bread cereal" was searched as one phrase (l12, 2026-12-18).

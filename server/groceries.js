@@ -17,6 +17,9 @@ const sameKey = (text) => String(text).toLowerCase().replace(/[^a-z0-9$.%]+/g, '
 // "10/" or "2 for" before a price: the price is for that many. "Ronco Pasta $10.00 ... 10/" was read
 // as $10 each, buy 10 = $100 (2026-10-24): it's 10 for $10, $1.00 each.
 const MULTI = /^\s*(\d+)\s*(?:\/|for)\s*$/i;
+const forHowMany = (it) => Math.max(1, Number((String(it.pre_price_text || '').match(MULTI) || [])[1]) || 1);
+// The price of one: ten for ten dollars came last among the cheapest, as $10 (found 2026-12-24).
+const priceOfOne = (it) => (Number(it.current_price) || 0) / forHowMany(it);
 export function formatItem(it) {
   const cur = Number(it.current_price);
   const n = Number((String(it.pre_price_text || '').match(MULTI) || [])[1]) || 0;
@@ -30,21 +33,26 @@ export function formatItem(it) {
 // one, a third); else the ad's regular price, else its "SAVE UP TO $X" (on the "2 FOR" total when it
 // says "ON 2"). Ads have typos (Publix chicken thighs $2.39 "was $42.39"), so a markdown over 70% is
 // not trusted.
+// "Buy 3 get 1 free" is a quarter off, "buy one get one 50% off" too, and "2 for $5" is compared with the regular price of one.
+const COUNT_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5 };
 export function percentOff(it) {
-  const s = `${it.name} ${it.sale_story || ''} ${it.pre_price_text || ''}`;
+  const s = `${it.name} ${it.sale_story || ''} ${it.pre_price_text || ''}`, count = (w) => Number(w) || COUNT_WORDS[String(w).toLowerCase()] || 1;
+  const half = s.match(/(?:\bbogo\b|\bb1g1\b|buy\s*(\d|one|two|three|four)[\s,]*get\s*(?:the\s*|a\s*)?(\d|one|two|three|second|another)(?:st|nd|rd|th)?(?:\s*(?:one|item))?)\s*(?:at\s*)?(?:(\d{1,2})\s*%|(half))\s*(?:off|price)?/i);
+  if (half) { const buy = count(half[1]), get = /second|another/i.test(half[2] || '') || /2\s*nd/i.test(half[0]) ? 1 : count(half[2]); return Math.round(((half[4] ? 50 : Number(half[3])) * get) / (buy + get)); }
   if (!NOT_PRICE.test(s)) {
-    const m = s.match(/buy\s*(\d|one|two)\s*get\s*(\d|one)/i);
-    const n = m ? (/^\d$/.test(m[1]) ? Number(m[1]) : m[1].toLowerCase() === 'two' ? 2 : 1) : 0;
-    if (/\bbogo\b|\bb1g1\b/i.test(s) || n === 1) return 50;
-    if (n === 2 || /\bb2g1\b/i.test(s)) return 33;
+    const m = s.match(/buy\s*(\d|one|two|three|four|five)[\s,]*get\s*(\d|one|two|three|four|five)/i) || s.match(/\bb(\d)g(\d)\b/i);
+    if (m) return Math.round((count(m[2]) * 100) / (count(m[1]) + count(m[2])));
+    if (/\bbogo\b/i.test(s)) return 50;
   }
-  const cur = Number(it.current_price) || 0;
-  const orig = Number(it.original_price) || 0;
+  const n = forHowMany(it), cur = priceOfOne(it), orig = Number(it.original_price) || 0;
   let pct = 0;
   if (cur > 0 && orig > cur) pct = (orig - cur) / orig * 100;
   else {
-    const save = Number(String(it.sale_story || '').match(/save(?: up to)? \$(\d+(?:\.\d\d)?)/i)?.[1] || 0);
-    if (cur > 0 && save > 0) pct = save / (cur + save) * 100;
+    const save = String(it.sale_story || '').match(/save(?: up to)? \$(\d+(?:\.\d\d)?)(?:\s*on\s*(\d+))?/i), words = s.match(/\b(\d{1,2})\s*%\s*off\b|\bsave\s*(?:up to\s*)?(\d{1,2})\s*%/i);
+    // What is saved is for all of them: "SAVE UP TO $2.98 ON 2", "Buy 5 & save $5" is a dollar each (it was read as 63% off $2.99 cheese).
+    const many = String(it.sale_story || '').match(/buy\s*(\d{1,2})\s*(?:&|and|,|\+)?\s*save\s*\$/i)?.[1], each = save ? Number(save[1]) / (Number(save[2]) || Number(many) || n) : 0;
+    if (cur > 0 && each > 0) pct = each / (cur + each) * 100;
+    else if (words && !NOT_PRICE.test(s)) pct = Number(words[1] || words[2]);
   }
   return pct > 70 ? 0 : Math.round(pct);
 }
@@ -98,7 +106,7 @@ const NOT_GROCERY = /^(best buy|home depot|lowe'?s|jcpenney|kohl'?s|macy'?s|mich
 function row(it, now) {
   const s = `${it.name} ${it.sale_story || ''} ${it.pre_price_text || ''}`;
   const from = Date.parse(it.valid_from);
-  return { text: formatItem(it), from, to: Date.parse(it.valid_to), now: !(from > now), freeish: FREEISH.test(s) && !NOT_PRICE.test(s), price: Number(it.current_price) || Infinity, pct: percentOff(it), pay2: bogoPay(it), food: /food|beverage|grocer/i.test(`${it._L1 || ''} ${it._L2 || ''}`), store: it.merchant_name || '' };
+  return { text: formatItem(it), from, to: Date.parse(it.valid_to), now: !(from > now), freeish: FREEISH.test(s) && !NOT_PRICE.test(s), price: priceOfOne(it) || Infinity, pct: percentOff(it), pay2: bogoPay(it), food: /food|beverage|grocer/i.test(`${it._L1 || ''} ${it._L2 || ''}`), store: it.merchant_name || '' };
 }
 // What two of a buy-one-get-one item cost: the ad's price, else its "SAVE UP TO $X" (the free one's
 // regular price, so about what you pay for both). A meal plan "under $40" listed 14 BOGO lines with no
@@ -143,15 +151,19 @@ async function staplesSweep(z, now, words = STAPLES, { max = 25, lead = priced }
   const best = [];
   const out = [];
   for (const { w, items } of lists) {
-    const picks = [];
+    const picks = [], small = [];
     for (const it of items) {
       if (!(Date.parse(it.valid_to) > now) || NOT_GROCERY.test(it.merchant_name || '')) continue;
       if (NOT_THE_FOOD[w]?.test(String(it.name || ''))) continue;
       const r = row(it, now);
-      if (seen.has(sameKey(r.text)) || r.pct < 25) continue;
+      if (seen.has(sameKey(r.text))) continue;
+      if (r.pct < 25) { if (r.pct > 0) small.push(r); continue; }
       seen.add(sameKey(r.text));
       picks.push(r);
     }
+    // A food that was asked for keeps its best deal, also a small one: "meats" had no beef at all once "buy 5 & save $5" was read
+    // as the dollar each it is (2026-12-24). The general list stays at 25% and more.
+    if (!picks.length && words !== STAPLES && small.length) { const r = small.sort((a, b) => b.pct - a.pct || a.price - b.price)[0]; seen.add(sameKey(r.text)); picks.push(r); }
     // The biggest markdowns for each food, so one food (coffee) can't fill the whole list.
     const top = picks.sort((a, b) => b.pct - a.pct || a.price - b.price).slice(0, 3);
     best.push(...top.slice(0, 1));

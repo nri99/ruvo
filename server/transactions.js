@@ -212,15 +212,17 @@ const CAR_RENTAL = /rent[- ]?a[- ]?car|car rental/i;
 const CATEGORY_RULES = [
   ['Income', /payroll|direct dep|salary|paycheck|\bdfas\b|irs treas|tax refund/i],
   ['Transfers', /transfer|xfer|zelle|venmo|cash app|paypal transfer|to savings|from savings|credit card payment|card pmt|autopay payment/i],
-  ['Groceries', /(?<![a-z])(?:grocery|wal-?mart|wm supercenter|kroger|publix|aldi\b|whole foods|trader joe|safeway|albertsons|winn.?dixie|commissary|h-?e-?b\b|food lion|sam'?s club|costco)/i],
-  ['Dining', /restaurant|mcdonald|chick.?fil|starbucks|dunkin|taco|pizza|burger|wendy|subway|chipotle|doordash|uber ?eats|grubhub|cafe|coffee|grill|sonic|whataburger|panera|kitchen|bbq|olive garden|applebee|chili'?s|outback|red lobster|longhorn|texas roadhouse|cracker barrel|ihop|denny|waffle house|popeyes|\bkfc\b|arby|domino|papa john|little caesar|five guys|buffalo wild|wingstop|zaxby|raising cane|culver|jersey mike|jimmy john|firehouse sub|dairy queen|krispy kreme|steak|diner|sushi|bistro|tavern|\bpub\b|brewery|cantina|wings|dunkin|tropical smoothie|smoothie king|jack in the box|carl'?s jr|hardee|bojangles|cook ?out|panda express|qdoba|moe'?s|el chico|chuy|olive ?tree|pollo/i],
-  ['Gas and auto', /(?<![a-z])(?:shell|exxon|chevron|\bbp\b|marathon|speedway|wawa|circle k|racetrac|murphy|valero|sunoco|gas\b|fuel|autozone|o'?reilly|jiffy|car wash|tires?\b)/i],
-  ['Subscriptions', /netflix|spotify|hulu|disney|youtube|apple\.com\/bill|itunes|amazon prime|prime video|hbo|max\.com|paramount|peacock|audible|patreon|chatgpt|openai|anthropic|claude|microsoft|xbox|playstation|nintendo|adobe|dropbox|google (one|storage)|icloud|onlyfans|siriusxm|planet fitness|la fitness|anytime fitness|crunch fitness|gold'?s gym|\bymca\b|peloton|\bgym\b/i],
-  ['Utilities and phone', /(?<![a-z])(?:electric|power|energy|water|sewer|utility|gulf power|fpl\b|verizon|at&t|t-?mobile|sprint|cox\b|comcast|xfinity|spectrum|internet|mint mobile|visible|frontier comm)/i],
+  // The pump at a supermarket is gas, not food ("COSTCO GAS #0123", "KROGER FUEL CTR").
+  ['Gas and auto', /(?<![a-z])(?:costco|sam'?s ?club|kroger|wal-?mart|wm|publix|h-?e-?b|bj'?s|safeway|meijer|giant)\b.{0,14}\b(?:gas|fuel)\b/i],
+  ['Groceries', /(?<![a-z])(?:grocery|wal-?mart|wm supercenter|kroger|publix|aldi\b|whole foods|trader joe|safeway|albertsons|winn.?dixie|commissary|h-?e-?b\b|food lion|sam'?s club|costco)|(?<![a-z])(?:wholefds|instacart|lidl\b|sprouts|piggly|harris teeter|meijer|giant (?:food|eagle)|stop & shop|shoprite|wegmans|save.a.lot|fresh market|hy-?vee|ingles\b|food city|market basket)/i],
+  ['Dining', /restaurant|mcdonald|chick.?fil|starbucks|dunkin|taco|pizza|burger|wendy|subway|chipotle|doordash|uber ?eats|grubhub|cafe|coffee|grill|sonic|whataburger|panera|kitchen|bbq|olive garden|applebee|chili'?s|outback|red lobster|longhorn|texas roadhouse|cracker barrel|ihop|denny|waffle house|popeyes|\bkfc\b|arby|domino|papa john|little caesar|five guys|buffalo wild|wingstop|zaxby|raising cane|culver|jersey mike|jimmy john|firehouse sub|dairy queen|krispy kreme|steak|diner|sushi|bistro|tavern|\bpub\b|brewery|cantina|wings|dunkin|tropical smoothie|smoothie king|jack in the box|carl'?s jr|hardee|bojangles|cook ?out|panda express|qdoba|moe'?s|el chico|chuy|olive ?tree|pollo|(?<![a-z])(?:tst\*|toast ?tab|sq \*.{0,20}(?:coffee|cafe|bakery|donut|bbq|grill)|ihop|denny|waffle|wingstop|zaxby|popeyes|kfc\b|arby|five guys|jersey mike|jimmy john|domino|papa john|little caesar|bakery|bistro|diner\b|steakhouse|sushi|oyster)/i],
+  ['Gas and auto', /(?<![a-z])(?:shell|exxon|chevron|\bbp\b|marathon|speedway|wawa|circle k|racetrac|murphy|valero|sunoco|gas\b|fuel|autozone|o'?reilly|jiffy|car wash|tires?\b)|(?<![a-z])(?:7-?eleven|buc-?ee|valvoline|quiktrip|sheetz|love'?s travel|pilot #|flying j|phillips 66|conoco|citgo|texaco|mobil\b|casey'?s|kwik trip|pep boys|advance auto|napa auto|firestone|discount tire|good ?year)/i],
+  ['Subscriptions', /netflix|spotify|hulu|disney|youtube|apple\.com\/bill|itunes|amazon prime|prime video|hbo|max\.com|paramount|peacock|audible|patreon|chatgpt|openai|anthropic|claude|microsoft|xbox|playstation|nintendo|adobe|dropbox|google (one|storage)|icloud|onlyfans|siriusxm|planet fitness|la fitness|anytime fitness|crunch fitness|gold'?s gym|\bymca\b|peloton|\bgym\b|(?<![a-z])(?:planet fit|crunch fit|la fitness|anytime fit|club fees|gym (?:fee|member))/i],
+  ['Utilities and phone', /(?<![a-z])(?:electric|power|energy|water|sewer|utility|gulf power|fpl\b|verizon|at&t|t-?mobile|sprint|cox\b|comcast|xfinity|spectrum|internet|mint mobile|visible|frontier comm)|(?<![a-z])(?:att\*|util\b|utilities|electric)/i],
   ['Insurance', /(?<![a-z])(?:insurance|state farm|geico|progressive|allstate|usaa (p&c|ins)|life ins)/i],
   ['Housing', /(?<![a-z])(?:rent\b|mortgage|apartment|property mgmt|hoa\b|leasing)/i],
-  ['Shopping', /(?<![a-z])(?:amazon|amzn|target|best buy|ebay|etsy|home depot|lowe'?s|ikea|temu|shein|walgreens|cvs|dollar (general|tree)|tj ?maxx|ross\b)/i],
-  ['Travel', /(?<![a-z])(?:airline|southwes|(?:delta|united) (?:air|\d)|american air|(?:spirit|frontier) (?:air|\d)|hotel|marriott|hilton|airbnb|expedia|booking\.com|hertz|avis\b|enterprise|alamo|budget rent|turo|uber|lyft)/i],
+  ['Shopping', /(?<![a-z])(?:amazon|amzn|target|best buy|ebay|etsy|home depot|lowe'?s|ikea|temu|shein|walgreens|cvs|dollar (general|tree)|tj ?maxx|ross\b)|(?<![a-z])(?:best ?buy|kohl'?s|marshalls|ace (?:hardware|hdwe)|macy|nordstrom|old navy|sephora|ulta\b|michaels|hobby lobby|petsmart|petco|five below|big lots|staples|office depot|wayfair)/i],
+  ['Travel', /(?<![a-z])(?:airline|southwes|(?:delta|united) (?:air|\d)|american air|(?:spirit|frontier) (?:air|\d)|hotel|marriott|hilton|airbnb|expedia|booking\.com|hertz|avis\b|enterprise|alamo|budget rent|turo|uber|lyft)|(?<![a-z])(?:(?:hampton|holiday|comfort|days|fairfield|quality|red roof) inn|motel|hyatt|sheraton|westin|la quinta|best western|courtyard by|vrbo|priceline|jetblue|allegiant|amtrak|greyhound)/i],
   ['Health', /pharmacy|doctor|dental|clinic|hospital|medical|optometr|urgent care|labcorp|quest diag/i],
   ['Fees and interest', /(?<![a-z])(?:\bfee\b|interest charge|overdraft|late charge)/i],
 ];
@@ -256,7 +258,9 @@ export function categorize(t) {
 
 // "NETFLIX.COM 866-579-7172 CA" / "SQ *JOE'S COFFEE #123" -> "netflix" / "joe's coffee"
 export function merchantKey(desc) {
-  return String(desc).toLowerCase()
+  // "SPOTIFY P2A3B4C5D6" has another code every month; it goes, unless it is all there is ("BESTBUYCOM8061234").
+  const low = String(desc).toLowerCase(), plainer = low.replace(/(?<![a-z\d])(?=[a-z\d]*\d)(?=[a-z\d]*[a-z])[a-z\d]{6,}(?![a-z\d])/g, ' ');
+  return (/[a-z]{3}/.test(plainer) ? plainer : low)
     .replace(/^(sq \*|tst\* |pos (debit|purchase) |debit card purchase |purchase authorized on \S+ |recurring payment |ach (debit|credit) )/, '')
     .replace(/\.com\b|\bwww\./g, '')
     .replace(/[#*]\s*\w*\d\w*/g, ' ')
@@ -419,11 +423,16 @@ export function search({ query = '', category = '', from, to, account, limit = 4
   return `${list.length} matching, total ${money(total)}${list.length > shown.length ? ` (latest ${shown.length} shown)` : ''}:\nCOUNTS: MATCHES NOT SHOWN=${list.length-shown.length}\n${shown.map((t) => `${t.date}  ${money(t.amount).padStart(10)}  ${t.category.padEnd(18)} ${t.description} [${t.account}]`).join('\n')}`;
 }
 
-// Charges that repeat about monthly (or yearly) for a similar amount: subscriptions and bills.
-export function recurring(source = loadTransactions()) {
+// Charges that repeat (every week to every year) for a similar amount: subscriptions and bills. Checked against a year of made-up
+// statements on 2026-12-24: a canceled subscription was listed as running, an electric bill (another amount every month), a loan
+// every two weeks and insurance every six months were missing, and two subscriptions at Apple hid each other.
+// withEnded: also those that stopped, marked { ended: true }.
+const RHYTHMS = [['weekly', 6, 8], ['biweekly', 13, 15], ['monthly', 26, 35], ['quarterly', 85, 95], ['every 6 months', 175, 190], ['yearly', 355, 375]];
+export function recurring(source = loadTransactions(), { withEnded = false } = {}) {
   const list = withCategory(source);
-  const groups = new Map();
+  const groups = new Map(), until = new Map(); // until: the last day each account's statements reach
   for (const t of list) {
+    if (t.date > (until.get(t.account) || '')) until.set(t.account, t.date);
     if (t.amount >= 0 || t.category === 'Transfers' || isCardPayment(t)) continue;
     const k = merchantKey(t.description);
     if (!k) continue;
@@ -431,24 +440,34 @@ export function recurring(source = loadTransactions()) {
     groups.get(k).push(t);
   }
   const found = [];
-  for (const [key, ts] of groups) {
+  const look = (key, ts) => {
     ts.sort((a, b) => a.date.localeCompare(b.date));
     const dates = [...new Set(ts.map((t) => t.date))]; // two charges on one day are one billing date
-    if (dates.length < 2) continue;
+    if (dates.length < 2) return false;
     const gaps = dates.slice(1).map((d, i) => (new Date(d) - new Date(dates[i])) / 86400000);
     const median = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)];
-    const every = median >= 26 && median <= 35 ? 'monthly' : median >= 6 && median <= 8 ? 'weekly' : median >= 85 && median <= 95 ? 'quarterly' : median >= 355 && median <= 375 ? 'yearly' : null;
-    if (!every) continue;
-    const last = ts.at(-1);
+    const [every, , most] = RHYTHMS.find(([, lo, hi]) => median >= lo && median <= hi) || [];
+    if (!every) return false;
+    const last = ts.at(-1), billed = /Utilities|Insurance|Housing/.test(last.category);
     // Two charges a month apart can be chance, unless the merchant is a known subscription (a
     // two-month statement once showed no subscriptions at all).
-    if (every !== 'yearly' && dates.length < 3 && every !== 'quarterly' && last.category !== 'Subscriptions') continue;
-    const amounts = ts.slice(-3).map((t) => -t.amount);
+    if (dates.length < 3 && !['yearly', 'quarterly'].includes(every) && last.category !== 'Subscriptions' && !(every === 'every 6 months' && billed)) return false;
+    const amounts = ts.slice(-3).map((t) => -t.amount), all = ts.slice(-12).map((t) => -t.amount);
     const steady = Math.max(...amounts) - Math.min(...amounts) <= Math.max(2, 0.15 * Math.max(...amounts));
-    if (!steady) continue;
+    // Power and water differ every month and are bills all the same.
+    if (!steady && !(billed && dates.length >= 3)) return false;
     // Subscriptions and bills are what the user signed up for; a coffee shop visited monthly isn't.
-    const kind = last.category === 'Subscriptions' ? 'subscription' : /Utilities|Insurance|Housing/.test(last.category) ? 'bill' : 'repeat purchase';
-    found.push({ key, kind, title: last.description, amount: -last.amount, every, last: last.date, count: dates.length, category: last.category, account: last.account });
+    const kind = last.category === 'Subscriptions' ? 'subscription' : billed || /\b(?:loan|credit union|motor credit|financ|auto pay)/i.test(last.description) ? 'bill' : 'repeat purchase';
+    const ended = (Date.parse(until.get(last.account)) - Date.parse(last.date)) / 86400000 > most * 1.5 + 3;
+    if (!ended || withEnded) found.push({ key, kind, title: last.description, amount: -last.amount, every, last: last.date, count: dates.length, category: last.category, account: last.account, ...(steady ? {} : { from: Math.min(...all), to: Math.max(...all) }), ...(ended ? { ended } : {}) });
+    return true;
+  };
+  for (const [key, ts] of groups) {
+    if (look(key, ts)) continue;
+    // Two subscriptions at one company (Apple, Google) make no rhythm together: each amount on its own.
+    const parts = [];
+    for (const t of ts) { const p = parts.find((x) => Math.abs(x[0].amount - t.amount) <= Math.max(0.5, 0.03 * Math.abs(t.amount))); if (p) p.push(t); else parts.push([t]); }
+    if (parts.length > 1 && parts.length <= 6) for (const p of parts) if (p.length >= 3) look(key, p);
   }
   return found.sort((a, b) => b.amount - a.amount);
 }

@@ -136,22 +136,26 @@ export default function personalTools(ctx) {
         if (action === 'summary') return note + spendingSummary({ from: args.from, to: args.to, account: args.account, list });
         if (action === 'search') return note + searchTransactions({ query: args.query, category: args.category, from: args.from, to: args.to, account: args.account, list });
         if (action !== 'recurring') throw new Error('action must be import, summary, search or recurring.');
-        const found = recurring(list);
+        const everything = recurring(list, { withEnded: true }), found = everything.filter((r) => !r.ended), ended = everything.filter((r) => r.ended && r.kind !== 'repeat purchase');
         if (!found.length) return 'No repeating charges found (it needs at least 3 monthly charges, or 2 a year apart). Import statements first if none are imported.';
         // Subscriptions and bills go to records (updated, not duplicated, on later runs).
         const saved = [];
         if (args.save !== false && !list) {
           for (const r of found.filter((x) => x.kind !== 'repeat purchase')) {
-            const title = r.key.replace(/\b\w/g, (c) => c.toUpperCase());
+            // Two subscriptions at one company are two records, told apart by their amount.
+            const name = r.key.replace(/\b\w/g, (c) => c.toUpperCase()), title = found.filter((x) => x.key === r.key && x.kind === r.kind).length > 1 ? `${name} ($${r.amount.toFixed(2)})` : name;
             try { addRecord({ kind: r.kind, title, amount: r.amount, every: r.every, due: r.last, notes: `seen in ${r.account} statements`, source: 'transactions' }); saved.push(title); } catch { /* refused: skip */ }
           }
         }
-        const group = (kind) => found.filter((r) => r.kind === kind).map((r) => `- ${r.title}: $${r.amount.toFixed(2)} ${r.every}, last ${r.last} (${r.count} times, ${r.account})`).join('\n');
-        const monthly = (kind) => found.filter((r) => r.kind === kind && r.every === 'monthly').reduce((a, r) => a + r.amount, 0).toFixed(2);
+        const group = (kind) => found.filter((r) => r.kind === kind).map((r) => `- ${r.title}: $${r.amount.toFixed(2)} ${r.every}${r.from ? ` (between $${r.from.toFixed(2)} and $${r.to.toFixed(2)})` : ''}, last ${r.last} (${r.count} times, ${r.account})`).join('\n');
+        // What they come to in a month, the yearly and two-weekly ones too (only monthly ones were added up).
+        const PER_MONTH = { weekly: 52 / 12, biweekly: 26 / 12, monthly: 1, quarterly: 1 / 3, 'every 6 months': 1 / 6, yearly: 1 / 12 };
+        const monthly = (kind) => found.filter((r) => r.kind === kind).reduce((a, r) => a + r.amount * PER_MONTH[r.every], 0).toFixed(2);
         return [
           found.some((r) => r.kind === 'subscription') && `Subscriptions (about $${monthly('subscription')} a month):\n${group('subscription')}`,
           found.some((r) => r.kind === 'bill') && `Bills (about $${monthly('bill')} a month):\n${group('bill')}`,
           found.some((r) => r.kind === 'repeat purchase') && `Repeat purchases (same place and amount regularly, but not subscriptions):\n${group('repeat purchase')}`,
+          ended.length && `No longer charged (canceled or moved to another card): ${ended.map((r) => `${r.title}, last ${r.last}`).join('; ')}.`,
           saved.length && `Saved to the user's records: ${saved.join(', ')}.`,
         ].filter(Boolean).join('\n\n');
       },

@@ -1,6 +1,7 @@
 // Reading and creating office documents. Small models can't parse .docx/.xlsx/.pdf through the
 // shell reliably, so these tools hand them plain text in and take simple structures out.
 import { decodeText, readTextFile } from './savefile.js';
+import { parseCsv } from './transactions.js';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
@@ -11,7 +12,7 @@ import {createHash} from 'node:crypto';
 import ExcelJS from 'exceljs';
 import mammoth from 'mammoth';
 import { extractText, getDocumentProxy } from 'unpdf';
-import { AlignmentType, Document, HeadingLevel, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
+import { AlignmentType, Document, ExternalHyperlink, HeadingLevel, LevelFormat, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
 
 const run = promisify(execFile);
 // 2026-11-10: Windows already has the OCR/rendering APIs. Use the 5.1 projection host (not pwsh),
@@ -264,15 +265,28 @@ export async function readXlsxBuffer(buffer, { maxRows = 120 } = {}) {
   return parts.join('\n');
 }
 
+// A cell as a person sees it. Read raw, 12.5% was "0.125", 0.1 + 0.2 "0.30000000000000004", #DIV/0! its own formula and a title over
+// three columns stood there three times (found 2026-12-24).
 function cellText(cell) {
+  if (cell.isMerged && cell.master && cell.master !== cell && cell.master.row === cell.row) return '';
   const v = cell.value;
   if (v == null) return '';
-  if (v instanceof Date) return v.toISOString().slice(0, 10);
-  if (typeof v === 'object' && ('formula' in v || 'sharedFormula' in v)) {
-    // Files written by code have no cached result until Excel recalculates; show the formula.
-    return v.result != null && typeof v.result !== 'object' ? String(v.result) : `=${v.formula || v.sharedFormula}`;
-  }
-  if (typeof v === 'object' && 'result' in v) return String(v.result ?? '');
+  const shown = (x) => {
+    if (x instanceof Date) { const t = x.toISOString(); return t.slice(11, 16) === '00:00' ? t.slice(0, 10) : t.startsWith('1899-12-3') ? t.slice(11, 16) : `${t.slice(0, 10)} ${t.slice(11, 16)}`; }
+    if (typeof x === 'number') {
+      const f = String(cell.numFmt || '').replace(/\[[^\]$]*\]/g, ''), exact = (n) => String(Number(n.toPrecision(15)));
+      if (/%/.test(f)) return `${exact(x * 100)}%`;
+      const sign = f.match(/[$€£]/)?.[0];
+      return sign ? `${x < 0 ? '-' : ''}${sign}${Math.abs(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : exact(x);
+    }
+    if (x && typeof x === 'object' && x.error) return String(x.error);
+    return String(x);
+  };
+  if (v instanceof Date || typeof v === 'number') return shown(v);
+  if (typeof v === 'object' && v.error) return String(v.error);
+  // Files written by code have no cached result until Excel recalculates; show the formula.
+  if (typeof v === 'object' && ('formula' in v || 'sharedFormula' in v)) return v.result != null && v.result !== '' ? shown(v.result) : `=${v.formula || v.sharedFormula}`;
+  if (typeof v === 'object' && 'result' in v) return v.result == null ? '' : shown(v.result);
   return cell.text ?? String(v);
 }
 
@@ -467,25 +481,34 @@ export async function sheetRows(file, sheetName) {
 
 // ---- creating documents ----------------------------------------------------------
 
-function inlineRuns(text) {
-  // **bold** and *italic* only; enough for reports.
-  return text.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g).filter(Boolean).map((part) => {
-    if (part.startsWith('**')) return new TextRun({ text: part.slice(2, -2), bold: true });
-    if (part.startsWith('*') && part.length > 2) return new TextRun({ text: part.slice(1, -1), italics: true });
-    return new TextRun(part);
-  });
+// **bold**, *italic*, `code` and [links](https://...). A star counts only right beside a word: "5 * 3 * 2" lost both of its stars.
+const INLINE = /(\[[^\]\n]+\]\((?:https?:\/\/|mailto:)[^\s)]+\)|\*\*\*(?=\S)[^*\n]+?(?<=\S)\*\*\*|\*\*(?=\S)(?:[^*\n]|\*(?!\*))+?(?<=\S)\*\*|(?<![\w*])\*(?=[^\s*])[^*\n]+?(?<=[^\s*])\*(?![\w*])|`[^`\n]+`)/g;
+function inlineRuns(text, style = {}) {
+  // split() with one group: every second piece is one that matched.
+  return String(text).split(INLINE).map((part, i) => {
+    if (!part) return null;
+    if (i % 2 === 0) return new TextRun({ ...style, text: part });
+    if (part.startsWith('[')) { const [, label, link] = part.match(/^\[([^\]\n]+)\]\(([^\s)]+)\)$/); return new ExternalHyperlink({ link, children: [new TextRun({ ...style, text: plainInline(label), style: 'Hyperlink' })] }); }
+    if (part.startsWith('`')) return new TextRun({ ...style, text: part.slice(1, -1), font: 'Consolas' });
+    const stars = part.match(/^\*+/)[0].length;
+    return new TextRun({ ...style, text: part.slice(stars, -stars), ...(stars > 1 ? { bold: true } : {}), ...(stars !== 2 ? { italics: true } : {}) });
+  }).filter(Boolean);
 }
+const plainInline = (t) => String(t).replace(/\*\*\*?(?=\S)([^*\n]+?)\*\*\*?/g, '$1').replace(/`([^`\n]+)`/g, '$1');
+const tableLine = (l) => l.trim().replace(/^\||(?<!\\)\|$/g, '').split(/(?<!\\)\|/).map((c) => c.replace(/\\\|/g, '|').trim());
+const isRule = (l) => /^\s*\|[\s:|-]+\|\s*$/.test(l) && l.includes('--'); // "| - | - |" is a row of empty values
 
 function markdownToDocx(markdown) {
-  const children = [];
+  const children = [], lists = [];
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  let counted = null; // the numbered list that is open: { reference, next: [number expected at each level] }
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (/^\s*\|/.test(line)) {
       // Markdown table: collect rows, skip the --- separator.
       const rows = [];
       while (i < lines.length && /^\s*\|/.test(lines[i])) {
-        if (!/^\s*\|[\s:|-]+\|\s*$/.test(lines[i])) rows.push(lines[i].trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim()));
+        if (!isRule(lines[i])) rows.push(tableLine(lines[i]));
         i++;
       }
       i--;
@@ -493,59 +516,81 @@ function markdownToDocx(markdown) {
         width: { size: 100, type: WidthType.PERCENTAGE },
         rows: rows.map((cells, r) => new TableRow({
           tableHeader: r === 0,
-          children: cells.map((c) => new TableCell({ children: [new Paragraph({ children: r === 0 ? [new TextRun({ text: c, bold: true })] : inlineRuns(c) })] })),
+          children: cells.map((c) => new TableCell({ children: [new Paragraph({ children: r === 0 ? inlineRuns(plainInline(c), { bold: true }) : inlineRuns(c) })] })),
         })),
       }));
       children.push(new Paragraph(''));
       continue;
     }
-    const h = line.match(/^(#{1,4})\s+(.*)/);
+    if (/^\s*```/.test(line)) { // code: as it is, until the closing marks
+      for (i++; i < lines.length && !/^\s*```/.test(lines[i]); i++) children.push(new Paragraph({ spacing: { after: 0 }, children: [new TextRun({ text: lines[i], font: 'Consolas', size: 20 })] }));
+      children.push(new Paragraph(''));
+      continue;
+    }
+    const h = line.match(/^(#{1,6})\s+(.*?)\s*#*$/);
     if (h) {
-      const level = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3, HeadingLevel.HEADING_4][h[1].length - 1];
-      children.push(new Paragraph({ heading: h[1].length === 1 && i === 0 ? HeadingLevel.TITLE : level, children: [new TextRun(h[2])] }));
+      const level = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3, HeadingLevel.HEADING_4, HeadingLevel.HEADING_5, HeadingLevel.HEADING_6][h[1].length - 1];
+      children.push(new Paragraph({ heading: h[1].length === 1 && i === 0 ? HeadingLevel.TITLE : level, children: inlineRuns(plainInline(h[2])) }));
+      counted = null;
       continue;
     }
-    const bullet = line.match(/^(\s*)[-*]\s+(.*)/);
+    if (/^\s*([-*_])(?:\s*\1){2,}\s*$/.test(line)) { children.push(new Paragraph({ thematicBreak: true })); counted = null; continue; }
+    const bullet = line.match(/^(\s*)[-*+]\s+(.*)/);
     if (bullet) {
-      children.push(new Paragraph({ bullet: { level: Math.min(Math.floor(bullet[1].length / 2), 3) }, children: inlineRuns(bullet[2]) }));
+      const box = bullet[2].match(/^\[( |x|X)\]\s+(.*)/);
+      children.push(new Paragraph({ bullet: { level: Math.min(Math.floor(bullet[1].length / 2), 3) }, children: inlineRuns(box ? `${box[1] === ' ' ? '☐' : '☑'} ${box[2]}` : bullet[2]) }));
       continue;
     }
-    const numbered = line.match(/^\s*(\d+)[.)]\s+(.*)/);
+    const numbered = line.match(/^(\s*)(\d{1,3})[.)]\s+(.*)/);
     if (numbered) {
-      children.push(new Paragraph({ children: [new TextRun(`${numbered[1]}. `), ...inlineRuns(numbered[2])], indent: { left: 360 } }));
+      // A real Word list. It goes on over bullets and blank lines as long as the numbers do, and a new "1." starts a new one.
+      const n = Number(numbered[2]), level = Math.min(Math.floor(numbered[1].length / 2), 3);
+      if (!counted || (level === 0 && counted.next[0] !== n)) {
+        counted = { reference: `list-${lists.length + 1}`, next: [] };
+        lists.push({ reference: counted.reference, levels: [0, 1, 2, 3].map((l) => ({ level: l, format: [LevelFormat.DECIMAL, LevelFormat.LOWER_LETTER, LevelFormat.LOWER_ROMAN, LevelFormat.DECIMAL][l], text: `%${l + 1}.`, start: l === 0 ? n : 1, alignment: AlignmentType.LEFT, style: { paragraph: { indent: { left: 720 * (l + 1) - 360, hanging: 360 } } } })) });
+      }
+      counted.next[level] = n + 1;
+      children.push(new Paragraph({ numbering: { reference: counted.reference, level }, children: inlineRuns(numbered[3]) }));
       continue;
     }
+    const quote = line.match(/^\s*>\s?(.*)/);
+    if (quote) { children.push(new Paragraph({ indent: { left: 480 }, children: inlineRuns(quote[1], { italics: true }) })); continue; }
+    if (line.trim()) counted = /^\s{2,}\S/.test(line) ? counted : null; // an indented line belongs to the item above
     children.push(new Paragraph({ children: inlineRuns(line), alignment: AlignmentType.LEFT }));
   }
-  return new Document({ sections: [{ children }] });
+  return new Document({ ...(lists.length ? { numbering: { config: lists } } : {}), sections: [{ children }] });
 }
 
 // Rows from CSV text or a markdown table.
 function parseRows(content) {
-  const lines = content.replace(/\r\n/g, '\n').split('\n').filter((l) => l.trim());
-  if (lines.every((l) => /^\s*\|/.test(l))) {
-    return lines.filter((l) => !/^\s*\|[\s:|-]+\|\s*$/.test(l)).map((l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim()));
-  }
-  return lines.map((l) => {
-    const cells = [];
-    let cur = '';
-    let quoted = false;
-    for (let i = 0; i < l.length; i++) {
-      const ch = l[i];
-      if (ch === '"') { if (quoted && l[i + 1] === '"') { cur += '"'; i++; } else quoted = !quoted; } else if (ch === ',' && !quoted) { cells.push(cur); cur = ''; } else cur += ch;
-    }
-    cells.push(cur);
-    return cells.map((c) => c.trim());
-  });
+  const text = content.replace(/\r\n/g, '\n'), lines = text.split('\n').filter((l) => l.trim());
+  if (lines.every((l) => /^\s*\|/.test(l))) return lines.filter((l) => !isRule(l)).map(tableLine).map((row) => row.map((c) => plainInline(c)));
+  return parseCsv(text).map((row) => row.map((c) => c.trim())); // a line break inside quotes stays in its cell
 }
 
-// Numeric strings become numbers; strings starting with "=" become live Excel formulas.
-const asValue = (v) => {
-  if (typeof v !== 'string') return v;
+// What a text in a cell is. A ZIP code keeps its zero (02134 became 2134), a number Excel can't hold exactly stays text
+// (…789 became …800), and money, thousands and percent are numbers Excel can add up, shown as they were written.
+function asValue(v) {
+  if (typeof v !== 'string') return { value: v };
   const s = v.trim();
-  if (/^=[^=]/.test(s)) return { formula: s.slice(1) };
-  return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : v;
-};
+  if (/^=[^=]/.test(s)) return isFormulaText(s) ? { value: { formula: s.slice(1) } } : { value: v };
+  if (/^-?0\d/.test(s) && !/^-?0\d*\.\d/.test(s)) return { value: v };
+  if (/^-?\d+(\.\d+)?$/.test(s)) return s.replace(/\D/g, '').length > 15 ? { value: v } : { value: Number(s) };
+  let m = s.match(/^(-?)\s?([$€£])\s?(-?)(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?$/) || (/^\(.*\)$/.test(s) && s.slice(1, -1).match(/^()([$€£])()(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?$/));
+  if (m) { const n = Number(m[4].replace(/,/g, '') + (m[5] || '')); return { value: m[1] || m[3] || s.startsWith('(') ? -n : n, numFmt: `"${m[2]}"#,##0${m[5] ? '.00' : ''}` }; }
+  m = s.match(/^-?\d{1,3}(?:,\d{3})+(\.\d+)?$/);
+  if (m) return { value: Number(s.replace(/,/g, '')), numFmt: `#,##0${m[1] ? `.${'0'.repeat(m[1].length - 1)}` : ''}` };
+  m = s.match(/^-?\d+(?:\.(\d+))?\s?%$/);
+  if (m) return { value: Number((Number(s.replace(/\s?%$/, '')) / 100).toPrecision(12)), numFmt: `0${m[1] ? `.${'0'.repeat(m[1].length)}` : ''}%` };
+  m = s.match(/^(\d{4})-(\d\d)-(\d\d)$/);
+  if (m) { const d = new Date(`${s}T00:00:00Z`); if (!Number.isNaN(+d) && d.toISOString().startsWith(s)) return { value: d, numFmt: 'yyyy-mm-dd' }; }
+  return { value: v };
+}
+// "=SUM(B2:B4)" is a formula; "=not a formula" would make Excel call the whole file damaged.
+function isFormulaText(s) {
+  const bare = s.slice(1).replace(/"[^"]*"/g, '1').replace(/'[^']+'!/g, ''), depth = [...bare].reduce((d, c) => (d < 0 ? d : c === '(' ? d + 1 : c === ')' ? d - 1 : d), 0);
+  return depth === 0 && bare.trim() !== '' && [...bare.matchAll(/\$?[A-Za-z_][\w.$]*/g)].every((m) => { const next = bare.slice(m.index + m[0].length).trimStart()[0]; return next === '(' || next === '!' || /^\$?[A-Za-z]{1,3}\$?\d{1,7}$/.test(m[0]) || /^(?:TRUE|FALSE)$/i.test(m[0]) || (/^\$?[A-Za-z]{1,3}$/.test(m[0]) && (next === ':' || bare[m.index - 1] === ':')) || /\d(?:e)$/i.test(bare.slice(0, m.index + 1)); });
+}
 
 // ---- formula checking --------------------------------------------------------------
 // Small models miscount rows when writing formulas (tested: a SUM that includes its own cell, a
@@ -633,7 +678,10 @@ async function writeXlsx(file, sheets) {
   const wb = new ExcelJS.Workbook();
   for (const s of sheets) {
     const ws = wb.addWorksheet(String(s.name || 'Sheet1').slice(0, 31));
-    for (const row of s.rows) ws.addRow(row.map(asValue));
+    for (const row of s.rows) {
+      const typed = row.map(asValue), added = ws.addRow(typed.map((t) => t.value));
+      typed.forEach((t, i) => { if (t.numFmt) added.getCell(i + 1).numFmt = t.numFmt; });
+    }
     ws.getRow(1).font = { bold: true };
     ws.views = [{ state: 'frozen', ySplit: 1 }];
     if (s.rows.length > 1) ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: s.rows[0].length } };
@@ -675,7 +723,8 @@ export async function createDocument(file, { content, sheets }) {
     const lines = [`Created Excel workbook ${file} (${list.map((s) => `${s.name}: ${s.rows.length} rows`).join(', ')})`];
     let issues = 0;
     for (const s of list) {
-      const checks = checkFormulas(s.rows);
+      // Money and percent as the numbers they become, so the check adds up what Excel will.
+      const checks = checkFormulas(s.rows.map((row) => row.map((v) => { const t = asValue(v); return typeof t.value === 'number' ? t.value : v; })));
       if (!checks.length) continue;
       lines.push(`Formulas on sheet "${s.name}" (cell: formula = value):`);
       for (const k of checks) {

@@ -14,6 +14,11 @@ release is tagged in git (`git tag -l`); the running version shows at the bottom
     day of the month" on the 1st, "the first Monday of the month" every Monday. A yearly reminder on February 29 was deleted.
   - **Editing old Windows text files** (Windows-1252) replaced every umlaut and euro sign for good. Files are now read and written in
     the encoding they have; older web pages keep their euro signs too.
+  - **Excel and Word files:** ZIP codes lost their zero (02134 became 2134), numbers over 15 digits changed their last ones, prices
+    were text Excel can't add, and a text that starts with "=" could make Excel call the file damaged. In Word, links, numbered
+    lists and check boxes stayed raw text, and "5 * 3 * 2" lost its stars. Reading a workbook, 12.5% came out as 0.125.
+  - **Subscriptions and bills:** a canceled subscription was listed as running; a power bill (another amount every month), payments
+    every two weeks or six months, and two subscriptions at one company were missing. 20 of 89 merchants were in the wrong category.
   - **"Today" was London's today** for price watches (stopped an evening early) and the weekly shopping list (ran twice).
   - **`for_each`:** a table it saved in the same folder counted as an item the next time; results were lost when the table was open in
     Excel; sheets without headings lost their first row; other sheets of a workbook were left out without a word.

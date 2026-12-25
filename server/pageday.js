@@ -39,6 +39,8 @@ export function dayRows(text, day, now = new Date()) {
   const starts = new RegExp(`^[\\s*#|-]*(?:${names.join('|')})(?=$|[\\s:,|*(–-])`, 'i'), night = /^[\s*#|-]*[\w', .]{3,24}\b(?:night|overnight|evening)\b/i;
   // Any other day's name ends the lines of this one.
   const anyDay = new RegExp(`^[\\s*#|-]*(?:(?:${DAYS.map((d) => `${d.slice(0, 3)}(?:${d.slice(3)})?`).join('|')})\\b|(?:${MONTHS.map((m) => m.slice(0, 3)).join('|')})[a-z]*\\.? \\d{1,2}\\b|Today\\b|Tonight\\b|Tomorrow\\b|\\d{1,2} \\||(?:Christmas|New Year|Thanksgiving|Independence|Memorial|Labor|Veterans)\\b.{0,8}(?:Day|Eve|Night)?)`, 'i');
+  // A post from last week says "TODAY, Thursday, October 22": with a date of its own that is another one, it is not this day.
+  const otherDate = (t) => { const dates = [...t.slice(0, 90).matchAll(new RegExp(`\\b(${MONTHS.map((m) => m.slice(0, 3)).join('|')})[a-z]*\\.? (\\d{1,2})(?!\\d)`, 'gi'))]; return dates.length > 0 && !dates.some((m) => m[1].slice(0, 3).toLowerCase() === month.slice(0, 3).toLowerCase() && Number(m[2]) === dd); };
   let head = '', inMonth = false, tableHead = '';
   for (const [i, line] of lines.entries()) {
     if (out.length >= 3) break;
@@ -52,7 +54,9 @@ export function dayRows(text, day, now = new Date()) {
       if (/^(?:date|day)\b/i.test(cells[0])) { tableHead = t; continue; }
       if (inMonth && new RegExp(`^${num}$`).test(cells[0])) { out.push(`${tableHead ? `${tableHead.slice(0, 200)}\n  ` : head ? `${head}: ` : ''}${t.slice(0, 260)}`); continue; }
     }
-    if (!starts.test(t) || night.test(t)) continue;
+    if (!starts.test(t) || night.test(t) || otherDate(t)) continue;
+    // A bare "Today" belongs to the post it stands in: the date just above it says which day that was.
+    if (/^\W*(?:today|tomorrow)\b/i.test(t) && lines.slice(Math.max(0, i - 8), i).reverse().map((l) => l.trim()).filter(Boolean).slice(0, 4).some(otherDate)) continue;
     if (cells.length > 2) { out.push(`${tableHead ? `${tableHead.slice(0, 200)}\n  ` : ''}${t.slice(0, 260)}`); continue; }
     if (t.length > 40) { if (t.length < 400) out.push(t); continue; }
     if (/\d|closed/i.test(t.replace(starts, ''))) { out.push(t); continue; } // "Saturday 10 am - 2 pm": all on its own line

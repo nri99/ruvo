@@ -32,7 +32,7 @@ export const PROFILE_FIELDS = [
   // "2025" (apply-23, 2026-11-05).
   ['graduation', /\bgraduat/i, /\bgpa\b|grade point|\bgraduate (school|degree|program|studies)\b/i],
   // "Source" alone, not "the source of your right to work" (Twilio, 2026-10-19).
-  ['heard_about', /how did you (?:first |initially )?(hear|find|learn)|where did you (?:first )?(hear|find|see|learn)|\bsource\b(?! of (your|the) (right|authori[sz]ation|eligibility|work))|\breferral\s*source\b/i],
+  ['heard_about', /how did you (?:first |initially )?(hear|find|learn)|where did you (?:first )?(hear|find|see|learn)|(?<!\bopen[- ]|\bdata |\bsingle )\bsource\b(?! code\b| of (your|the) (right|authori[sz]ation|eligibility|work))|\breferral\s*source\b/i],
 ];
 // Questions about the user's past or relationships with this employer, legal status or demographics:
 // only an answer the user gave fills these, never a profile key (an employer's name in "Have you

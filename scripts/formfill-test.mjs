@@ -184,6 +184,9 @@ check('a broad short answer still does not fill a different writing prompt', (aw
 const { plannedValue: writtenPlan } = await import('../server/formfill.js');
 check('coverage planning accepts the same exact short answer', writtenPlan('Why are you leaving your current role? *', {}, leavingAnswers) === 'Company downsizing');
 check('a short regex match still needs the writing guard', writtenPlan('Why are you leaving your current role?', {}, [{ question: '/Why are you leaving/', answer: 'Company downsizing' }]) === null);
+// "Source" on a form is where you heard of the job; "open-source work" is not (2026-12-26: an account of one's projects got "LinkedIn").
+{ const { plannedValue: planned } = await import('../server/formfill.js'), me = { heard_about: 'LinkedIn' };
+  check('"open-source" is no question about where you heard of the job', planned('Tell us about two projects you are proud of, such as open-source work.', me, []) === null && planned('Do you write source code?', me, []) === null && planned('Source', me, []) === 'LinkedIn'); }
 // 4a. A country list in its own words: "United States" picks "USA" (OneImaging on Greenhouse, apply-p2's
 // j-sysadmin, 2026-11-07), and the user's country as a native select's answer works the same way. An answer
 // naming no country, or a list where two choices name it, picks nothing.

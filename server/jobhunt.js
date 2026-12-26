@@ -311,6 +311,8 @@ export async function formQuestions(app, { fresh = false } = {}) {
   if (form) formSchemas.set(`${coverageFile()}|${formUrl(app.apply)}`, digest(form.questions));
   return form;
 }
+// A question's choices: without them "Which best describes your work authorization?" counted as open (2026-12-25).
+export function choicesOf(q) { const options = (q.fields || []).flatMap((f) => f.values || []).map((v) => String(v?.label ?? '').trim()).filter(Boolean); return options.length && options.length <= 80 ? { options } : {}; }
 async function readFormQuestions(app, fresh) {
   const ttl = fresh ? 0 : 3 * 3600 * 1000;
   if (app?.ats === 'greenhouse') {
@@ -318,8 +320,8 @@ async function readFormQuestions(app, fresh) {
     if (!d) return null;
     const qs = [...(d.questions || []), ...(d.location_questions || []).map((q) => ({ ...q, label: q.label || 'Location' }))];
     for (const c of d.compliance || []) for (const q of c.questions || []) qs.push(q);
-    for (const q of d.demographic_questions?.questions || []) qs.push({ label: q.label, required: q.required, fields: [{ type: 'select' }] });
-    return { desc: d.content || '', questions: qs.map((q) => ({ label: String(q.label || '').replace(/<[^>]+>/g, '').trim(), required: !!q.required, file: (q.fields || []).some((f) => f.type === 'input_file') })) };
+    for (const q of d.demographic_questions?.questions || []) qs.push({ label: q.label, required: q.required, fields: [{ type: 'select', values: q.answer_options || [] }] });
+    return { desc: d.content || '', questions: qs.map((q) => ({ label: String(q.label || '').replace(/<[^>]+>/g, '').trim(), required: !!q.required, file: (q.fields || []).some((f) => f.type === 'input_file'), ...choicesOf(q) })) };
   }
   if (app?.ats === 'lever') {
     const html = await get(app.apply, { text: true, ttl });

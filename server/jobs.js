@@ -221,7 +221,7 @@ const STATE_NAMED = new RegExp(`\\b([A-Z][a-z]+(?:[ -][A-Z][a-z]+)?),?\\s+(${Obj
 const decode = (s) => String(s || '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&rsquo;/g, "'").replace(/&amp;/g, '&');
 const US_WIDE = /\b(u\.?s\.?a?\.?|united states|anywhere|any state|all (50 )?states|nationwide|the us|the u\.s)\b/i;
 export function postingNeeds(desc = '', title = '') {
-  const t = strip(decode(desc).replace(/<\/(li|p|h\d|div)>|<br\s*\/?>/gi, '. '));
+  const t = strip(decode(desc).replace(/&#(8211|8212|x2013|x2014);|&[nm]dash;/gi, '-').replace(/<\/(li|p|h\d|div)>|<br\s*\/?>/gi, '. '));
   const out = {};
   if (/\b(entry[- ]level|early[- ]career|no (prior |previous )?experience (is )?(required|needed|necessary)|new grads?|recent (college )?graduates?)\b/i.test(t)) out.early = true;
   // "N years ... experience", skipping the company's own history ("a company with more than 20 years of
@@ -229,7 +229,11 @@ export function postingNeeds(desc = '', title = '') {
   for (const m of t.matchAll(/\b(\d{1,2})\)?\s*\+?\s*(?:(?:-|–|to)\s*\(?\d{1,2}\)?\s*\+?\s*)?(?:years?|yrs?)\b['’]?\s*(?:of\s+)?(?:[\w/&,.()+-]+\s+){0,8}?(?:experience|exp\b)/gi)) {
     const before = t.slice(Math.max(0, m.index - 70), m.index);
     if (/\b(we|we're|our|company|firm|founded|history|has|have been)\b/i.test(before) && !/\b(you|candidates?|applicants?|requir|must|need|minimum|at least|qualif|bring|have:)/i.test(before)) continue;
-    out.years = Number(m[1]);
+    // "Three (3) to five (5) years": the lower end, which the pattern above missed for a closing bracket and a word between.
+    const low = before.match(/\b(\d{1,2})\)?\s*(?:-|–|to)\s*(?:[a-z-]+\s*)?\(?$/i);
+    // "An associate's degree or 5+ years": one or the other, and the degree is the shorter way.
+    if (/\bdegree\b[^.;]{0,60}\bor\s+(?:at least |a minimum of )?$/i.test(before) && !/\bmaster|\bph\.?d/i.test(before)) continue;
+    out.years = low ? Number(low[1]) : Number(m[1]);
     out.yearsText = m[0].replace(/\s+/g, ' ').slice(0, 90);
     break;
   }

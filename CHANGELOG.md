@@ -4,6 +4,9 @@ Versions follow `MAJOR.MINOR.PATCH`: a new minor version for new abilities, a pa
 release is tagged in git (`git tag -l`); the running version shows at the bottom of the sidebar.
 
 ## Unreleased
+- **Job search reads experience and forms more exactly.** "2&ndash;4 years" and "three (3) to five (5) years" count from their lower end, and
+  "a degree or 5+ years" asks for no five. A form question's own choices count when it is checked against your saved answers. Workday
+  boards are read one at a time, and no more once Workday says it is too much.
 - **Filling in forms: long lists and percentages.** Only the first 60 choices of a list were read, so "United States" was never found on a
   list of every country. And "up to 25%" picked "25-50%" where "10-25%" was offered.
 - **A web task no longer fails because its browser was closed as it started.** Ruvo shuts unused browsers once a minute, and one that had

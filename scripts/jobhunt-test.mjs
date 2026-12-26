@@ -26,6 +26,13 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} 
 }
 
 // Dealbreakers the postings themselves state.
+{ const years = (t) => postingNeeds(t).years; // written out as real postings do (2026-12-25: three jobs were lost to these)
+  check('a range of years counts from its lower end, however it is written', years('2&#8211;4 years of experience in a Service Desk role.') === 2 && years('Three (3) to five (5) years of verifiable related work experience.') === 3 && years('2 to 4 years of experience.') === 2 && years('3&ndash;5 years of IT experience') === 3);
+  check('"a degree or 5+ years" does not ask for five', years('May require an associate’s degree in a related area or 5+ years of experience in the field.') === undefined);
+  check('a plain demand still counts', years('Bachelor degree and 5+ years of experience.') === 5 && years('Requires 4+ years of experience in IT support.') === 4 && years("Master's degree or 5+ years of experience.") === 5); }
+{ const { choicesOf } = await import('../server/jobhunt.js'); check("a form question's choices are read with it; a plain box has none", JSON.stringify(choicesOf({ fields: [{ type: 'multi_value_single_select', values: [{ label: 'Yes', value: 1 }, { label: 'No', value: 2 }] }] })) === '{"options":["Yes","No"]}' && JSON.stringify(choicesOf({ fields: [{ type: 'input_text', values: [] }] })) === '{}'); }
+{ const { readBoards } = await import('../server/jobboards.js'); let n = 0, at = 0, most = 0; await readBoards([['it']], { boards: { workday: ['a.wd1.myworkdayjobs.com/X', 'b.wd1.myworkdayjobs.com/X', 'c.wd1.myworkdayjobs.com/X'] }, get: async () => ({}), post: async () => { n++; at++; most = Math.max(most, at); await new Promise((r) => setTimeout(r, 5)); at--; if (n === 2) throw Object.assign(new Error('429'), { status: 429 }); return { jobPostings: [] }; } });
+  check('Workday boards are read one at a time, and no more once it says it is too much', n === 2 && most === 1, `${n} ${most}`); }
 check('Makpar: "(Bilingual-Spanish)" in the title needs Spanish', postingNeeds('Help users with tickets.', 'Junior Help Desk Support Agent (Bilingual-Spanish)').languages?.includes('spanish'));
 check('"fluent in Spanish and English" needs Spanish', postingNeeds('Requirements: fluent in Spanish and English. 1 year of help desk experience.').languages?.includes('spanish'));
 check('"Spanish a plus" is not a requirement', !postingNeeds('Requirements: 1 year of help desk experience. Bilingual in Spanish is a plus.').languages);

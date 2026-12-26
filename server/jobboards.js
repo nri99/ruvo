@@ -75,10 +75,13 @@ export const READERS = {
 // how a reader gets shut out. One board failing costs only that board.
 export async function readBoards(titles, { get, post, boards = read(), atOnce = 6 } = {}) {
   const wanted = titles.slice(0, 3), out = [];
+  // Workday counts every request of a visitor together and shuts one out who asks too fast (2026-12-25): one board at a time
+  // there, and none after it says so.
+  const lanes = { workday: 1 };
   await Promise.all(Object.entries(READERS).map(async ([kind, reader]) => {
     const todo = [...(boards[kind] || [])];
-    await Promise.all(Array.from({ length: atOnce }, async () => {
-      while (todo.length) { const name = todo.shift(); try { out.push(...(await reader(name, wanted, get, post))); } catch { /* gone, moved or resting: the next one */ } }
+    await Promise.all(Array.from({ length: lanes[kind] || atOnce }, async () => {
+      while (todo.length) { const name = todo.shift(); try { out.push(...(await reader(name, wanted, get, post))); } catch (e) { if (e?.status === 429) todo.length = 0; /* else gone, moved or resting: the next one */ } }
     }));
   }));
   return out;

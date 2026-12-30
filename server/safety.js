@@ -112,6 +112,21 @@ const HIGH_IMPACT = [
   [/\b(remove-localuser|disable-localuser|remove-localgroupmember)\b|\bnet\s+(user|localgroup)\b[^|;]*\/(add|delete)\b/i, 'changes user accounts or group membership'],
   [/\bset-executionpolicy\b|\btakeown\b|\bicacls\b[^|;]*\/(grant|reset|setowner|remove)\b/i, 'changes system security permissions or policy'],
   [/\b(uninstall-package|winget\s+uninstall|choco\s+uninstall|msiexec\b[^|;]*\/x)\b/i, 'uninstalls software'],
+  // Recursive / destructive sync
+  [
+    /\brsync\b[^\n;|&]*--delete(?:-(?:before|during|delay|after|excluded))?\b/i,
+    'deletes files in the destination that are not in the source',
+  ],
+
+  // Infra destroy (add alongside terraform destroy / kubectl delete)
+  [
+    /\b(?:pulumi|cdk)\b[^|;&]*\sdestroy\b|\bfly(?:ctl)?\b[^|;&]*\s(?:apps?|volumes?)\s+destroy\b/i,
+    'deletes containers, volumes, clusters or cloud resources',
+  ],
+  [
+    /\b(?:prisma\b[^|;&]*\smigrate\s+reset|supabase\b[^|;&]*\sdb\s+reset)\b/i,
+    'drops or empties database tables',
+  ],
 ];
 
 // Quoted text is data (`grep "rm -rf"`, a commit message about a force push) unless the command hands it to
@@ -121,12 +136,24 @@ const RUNS_QUOTED = /\b(?:ba|z|da|k|fi)?sh\s+(?:-\S+\s+)*-\w*c\b|\beval\b|\bssh\
 const DB_CLIENT = /\b(psql|mysql|mariadb|sqlite3|sqlcmd|mongosh|mongo|clickhouse-client|cockroach|duckdb)\b/i;
 const DESTRUCTIVE_SQL = /\bdrop\s+(table|database|schema)\b|\btruncate\s+(table\s+)?[\w."`[\]]+|\bdelete\s+from\s+[\w."`[\]]+\s*(;|'|"|$)|\.drop(Database)?\(\)/i;
 
+const PYTHON_INLINE = /\b(?:python(?:\d+(?:\.\d+)?)?|py)\b[^\n;|&]*\s-c\b/i;
+const PYTHON_RMTREE = /\b(?:shutil\.)?rmtree\s*\(/;
+
+const NODE_INLINE = /\bnode\b[^\n;|&]*\s(?:-e|--eval)\b/i;
+const NODE_RM_RECURSIVE = /\b(?:rmSync|rmdirSync|rm)\s*\([^\n;|&]*recursive\s*:\s*true/;
+
 // Returns a reason string when the command is high-impact, else null.
 export function highImpactReason(command) {
   const cmd = String(command || '');
   const scan = RUNS_QUOTED.test(cmd) ? cmd : stripStrings(cmd);
   for (const [re, why] of HIGH_IMPACT) if (re.test(scan)) return why;
   if (DB_CLIENT.test(cmd) && DESTRUCTIVE_SQL.test(cmd)) return 'drops or empties database tables';
+  if (
+  (PYTHON_INLINE.test(cmd) && PYTHON_RMTREE.test(cmd)) ||
+  (NODE_INLINE.test(cmd) && NODE_RM_RECURSIVE.test(cmd))
+  ) {
+    return 'deletes a folder and everything in it';
+  }
   return null;
 }
 
